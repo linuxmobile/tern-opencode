@@ -328,7 +328,7 @@ func (a *App) renderLoop(ctx context.Context) {
 				version:      a.opts.Version,
 				logoBlob:     a.logoBlob,
 			}
-			sentDraft, sentCursor16 := a.model.Draft, utf16Offset(a.model.Draft, a.model.Cursor)
+			sentDraft, sentCursor16 := editorDisplay(&a.model, h)
 			view := render(&a.model, qv, pv, mv, a.sendable && qv == nil && pv == nil && mv == nil, h, pending)
 			var childView tern.View
 			childSF := a.childSurface

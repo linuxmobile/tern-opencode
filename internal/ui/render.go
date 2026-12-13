@@ -698,7 +698,7 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 	if meter := contextMeter(m); meter != nil {
 		children = append(children, meter)
 	}
-	cursor16 := utf16Offset(m.Draft, m.Cursor)
+	displayText, cursor16 := editorDisplay(m, h)
 	children = append(children,
 		ui.Row{
 			Common: ui.Common{Key: "body", Role: "omp.composer.line"},
@@ -718,7 +718,7 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 					},
 				},
 				Field: ui.Field{
-					Text:        m.Draft,
+					Text:        displayText,
 					Cursor:      &cursor16,
 					Placeholder: ui.T("Ask anything, / for commands, @ for context…"),
 					Sendable:    sendable,
@@ -890,6 +890,9 @@ type completionState struct {
 	query string
 	from  int // UTF-16 range of query in the draft
 	to    int
+	// Rune range of the query, for display splicing.
+	fromRune int
+	toRune   int
 }
 
 func (c completionState) dismissKey() string {
@@ -900,10 +903,10 @@ func activeCompletion(m *Model) (completionState, bool) {
 	runes := []rune(m.Draft)
 	cursor := clamp(m.Cursor, 0, len(runes))
 	if start, query, ok := atToken(m.Draft, cursor); ok {
-		return completionState{kind: "file", query: query, from: utf16Offset(m.Draft, start+1), to: utf16Offset(m.Draft, cursor)}, true
+		return completionState{kind: "file", query: query, from: utf16Offset(m.Draft, start+1), to: utf16Offset(m.Draft, cursor), fromRune: start + 1, toRune: cursor}, true
 	}
 	if strings.HasPrefix(m.Draft, "/") && !strings.ContainsAny(m.Draft, " \t\n") && cursor == len(runes) {
-		return completionState{kind: "command", query: string(runes[1:]), from: utf16Offset(m.Draft, 1), to: utf16Offset(m.Draft, cursor)}, true
+		return completionState{kind: "command", query: string(runes[1:]), from: utf16Offset(m.Draft, 1), to: utf16Offset(m.Draft, cursor), fromRune: 1, toRune: cursor}, true
 	}
 	return completionState{}, false
 }
@@ -971,6 +974,25 @@ func completionShown(m *Model, h handlers) (completionState, []completionItem, b
 		return completionState{}, nil, false
 	}
 	return c, its, true
+}
+
+// editorDisplay is the text/cursor the editor node shows: while
+// completion shows, the query range is spliced out (the pill
+// carries it). The draft itself is untouched.
+func editorDisplay(m *Model, h handlers) (string, int) {
+	c, _, shown := completionShown(m, h)
+	if !shown {
+		return m.Draft, utf16Offset(m.Draft, m.Cursor)
+	}
+	runes := []rune(m.Draft)
+	if c.fromRune < 0 || c.fromRune > len(runes) || c.toRune < c.fromRune || c.toRune > len(runes) {
+		return m.Draft, utf16Offset(m.Draft, m.Cursor)
+	}
+	out := make([]rune, 0, len(runes)-(c.toRune-c.fromRune))
+	out = append(out, runes[:c.fromRune]...)
+	out = append(out, runes[c.toRune:]...)
+	text := string(out)
+	return text, utf16Offset(text, c.fromRune)
 }
 
 func completionPicker(m *Model, h handlers) tern.Element {
@@ -1530,51 +1552,36 @@ func (a *App) tryTypingOps() bool {
 		return false
 	}
 	h := handlers{compDismiss: a.compDismiss, compSel: a.compSel}
-	c, its, shown := completionShown(&a.model, h)
-	if shown != a.compMounted || (shown && c.kind != a.compKind) {
+	_, _, shown := completionShown(&a.model, h)
+	if shown || a.compMounted {
+		// Completion frames go through full renders: the
+		// frontend editor corrupts under raw text ops while its
+		// buffer holds optimistic token chars (D39/D40).
 		return false
 	}
-	// While completion shows, the editor receives NO text ops:
-	// its frontend buffer mirrors keystrokes optimistically and
-	// resyncs on the next full render. Only the picker (and the
-	// cursor, for arrow keys) is updated here. Plain typing uses
-	// the reconciler's own op shapes against the last sent text.
-	draft := a.model.Draft
-	cursor16 := utf16Offset(draft, a.model.Cursor)
+	displayText, displayCursor := editorDisplay(&a.model, h)
 	ops := []tern.Op{}
-	if shown {
-		ops = append(ops, tern.OpSet("layer.complete", map[string]any{
-			"anchor":   map[string]any{"caret": composerFocusID},
-			"query":    c.query,
-			"selected": completionSelected(a.compSel, its),
-			"items":    completionPickerItems(c, its),
-		}))
-		if cursor16 != a.sentCursor16 {
-			ops = append(ops, tern.OpSet(composerFocusID, map[string]any{"cursor": cursor16}))
+	if displayCursor != a.sentCursor16 {
+		ops = append(ops, tern.OpSet(composerFocusID, map[string]any{"cursor": displayCursor}))
+	}
+	switch {
+	case a.sentDraft != "" && strings.HasPrefix(displayText, a.sentDraft):
+		if suffix := displayText[len(a.sentDraft):]; suffix != "" {
+			ops = append(ops, tern.OpText(composerFocusID, "append", suffix))
 		}
-	} else {
-		if cursor16 != a.sentCursor16 {
-			ops = append(ops, tern.OpSet(composerFocusID, map[string]any{"cursor": cursor16}))
-		}
-		switch {
-		case a.sentDraft != "" && strings.HasPrefix(draft, a.sentDraft):
-			if suffix := draft[len(a.sentDraft):]; suffix != "" {
-				ops = append(ops, tern.OpText(composerFocusID, "append", suffix))
-			}
-		case draft != a.sentDraft:
-			ops = append(ops, tern.OpText(composerFocusID, "replace", draft))
-		}
+	case displayText != a.sentDraft:
+		ops = append(ops, tern.OpText(composerFocusID, "replace", displayText))
 	}
 	if len(ops) == 0 {
-		a.sentDraft = draft
-		a.sentCursor16 = cursor16
+		a.sentDraft = displayText
+		a.sentCursor16 = displayCursor
 		return true
 	}
 	if err := a.surface.Send(ops...); err != nil {
 		return false
 	}
-	a.sentDraft = draft
-	a.sentCursor16 = cursor16
+	a.sentDraft = displayText
+	a.sentCursor16 = displayCursor
 	return true
 }
 

@@ -63,6 +63,30 @@ func TestCompletionKeysMovePickDismiss(t *testing.T) {
 	}
 }
 
+func TestEditorDisplaySplicesToken(t *testing.T) {
+	m := &Model{Files: []string{"internal/ui/model.go"}}
+	m.SetDraft("see @internal/ui/mo")
+	text, cursor := editorDisplay(m, handlers{})
+	if text != "see @" || cursor != 5 {
+		t.Fatalf("display = %q cursor %d, want %q/5", text, cursor, "see @")
+	}
+	m.SetDraft("/new")
+	text, cursor = editorDisplay(m, handlers{})
+	if text != "/" || cursor != 1 {
+		t.Fatalf("display = %q cursor %d, want %q/1", text, cursor, "/")
+	}
+	m.SetDraft("/new")
+	text, _ = editorDisplay(m, handlers{compDismiss: "command:new:4"})
+	if text != "/new" {
+		t.Fatalf("dismissed display = %q, want full draft", text)
+	}
+	m.SetDraft("hello world")
+	text, cursor = editorDisplay(m, handlers{})
+	if text != "hello world" || cursor != 11 {
+		t.Fatalf("plain display = %q cursor %d", text, cursor)
+	}
+}
+
 func TestTryTypingOpsFallbacks(t *testing.T) {
 	app := testApp()
 	app.model.SetDraft("/cl")
