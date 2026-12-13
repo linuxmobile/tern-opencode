@@ -2,7 +2,9 @@ package ui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/linuxmobile/tern-opencode/internal/acp"
 	"github.com/stencil-hq/tern-sdk/go/tern"
@@ -15,12 +17,61 @@ const (
 	roleApp         = "topencode"
 )
 
+// diffstat renders a tool head's +N −N fact from its diff text.
+func diffstat(diff string) string {
+	add, del := 0, 0
+	for _, line := range strings.Split(diff, "\n") {
+		switch {
+		case strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++"):
+			add++
+		case strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---"):
+			del++
+		}
+	}
+	switch {
+	case add > 0 && del > 0:
+		return fmt.Sprintf("+%d −%d", add, del)
+	case add > 0:
+		return fmt.Sprintf("+%d", add)
+	case del > 0:
+		return fmt.Sprintf("−%d", del)
+	}
+	return ""
+}
+
+// toolOutputNode picks the body kind for one tool's output: terminal
+// output stays ansi, file content stays code in its file's grammar.
+func toolOutputNode(t *Tool) tern.Element {
+	shell := t.Kind == "execute"
+	name := strings.ToLower(t.Name)
+	if name == "bash" || name == "shell" || name == "exec" {
+		shell = true
+	}
+	if shell || strings.Contains(t.Output, "\x1b[") {
+		return ui.Ansi{Common: ui.Common{Key: "out"}, Text: t.Output}
+	}
+	code := ui.Code{Common: ui.Common{Key: "out"}, Text: t.Output, Lang: "text"}
+	path := t.DiffPath
+	if path == "" && t.TargetKind == "path" {
+		path = t.Target
+	}
+	if path != "" {
+		code.Path = path
+		if ext := strings.TrimPrefix(filepath.Ext(path), "."); ext != "" {
+			code.Lang = ext
+		}
+	}
+	return code
+}
+
 func toolStatus(status string) ui.RunState {
 	switch status {
 	case "completed":
 		return ui.Done
 	case "failed":
 		return ui.Errored
+	case "cancelled":
+		return ui.Cancelled
 	case "in_progress", "pending":
 		return ui.Running
 	default:
@@ -179,7 +230,7 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 			children = append(children, ui.Diff{Path: t.DiffPath, Text: t.Diff})
 		}
 		if t.Output != "" {
-			children = append(children, ui.Code{Text: t.Output, Lang: "text"})
+			children = append(children, toolOutputNode(t))
 		}
 		if t.ChildID != "" {
 			toolID := t.ID
@@ -197,11 +248,20 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 		if title == "" {
 			title = t.Name
 		}
+		targetKind := ui.TargetKind(t.TargetKind)
+		if targetKind == "" {
+			targetKind = ui.TargetPath
+		}
+		target := t.Target
+		if target == "" {
+			target = t.DiffPath
+		}
 		collapsed := (t.Status == "completed" || t.Status == "failed") && t.ChildID == ""
 		tool := ui.Tool{
 			CommonWithoutTitle: ui.CommonWithoutTitle{
 				Key:  "tool-" + t.ID,
 				Role: "topencode.tool." + t.Name,
+				Href: t.Href,
 				OnAction: map[string]func(*tern.Action){
 					"allow":  func(act *tern.Action) { h.approve(t.ID, "allow", scopeValue(act.Value)) },
 					"always": func(act *tern.Action) { h.approve(t.ID, "always", scopeValue(act.Value)) },
@@ -215,14 +275,33 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 			},
 			Name:        t.Name,
 			Title:       ui.T(title),
-			Target:      ui.T(t.DiffPath),
-			TargetKind:  "path",
+			Target:      ui.T(target),
+			TargetKind:  targetKind,
 			Status:      toolStatus(t.Status),
 			Collapsible: true,
 			Collapsed:   &collapsed,
 			Preview:     ui.PreviewTail(4),
 			Approved:    approvedChip(t),
+			Intent:      t.Intent,
 			Children:    ui.Nodes(children...),
+		}
+		if stat := diffstat(t.Diff); stat != "" {
+			tool.Meta = []ui.Rich{ui.T(stat)}
+		}
+		if t.HasExit && t.Exit != 0 {
+			tool.Exit = t.Exit
+		}
+		switch t.Status {
+		case "completed", "failed", "cancelled":
+			if t.TookMs > 0 {
+				took := float64(t.TookMs)
+				tool.Took = &took
+			}
+		default:
+			if t.StartedMs > 0 {
+				age := float64(max(0, time.Now().UnixMilli()-t.StartedMs))
+				tool.Age = &age
+			}
 		}
 		if t.ChildID != "" {
 			tool.Tools = []ui.PickerAction{{ID: "child", Label: "Subagent"}}

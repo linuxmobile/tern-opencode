@@ -2,7 +2,9 @@ package ui
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/linuxmobile/tern-opencode/internal/acp"
 )
@@ -31,6 +33,10 @@ type Tool struct {
 	Title      string
 	Kind       string
 	Status     string
+	Target     string
+	TargetKind string
+	Href       string
+	Intent     string
 	Output     string
 	Diff       string
 	DiffPath   string
@@ -41,6 +47,9 @@ type Tool struct {
 	Approved   string
 	ChildID    string
 	ChildTitle string
+	StartedMs  int64
+	TookMs     int64
+	sawOpen    bool
 }
 
 // Choice is one option of a question.
@@ -170,7 +179,7 @@ func (m *Model) ApplyTool(b acp.UpdateBody) {
 		}
 	}
 	if tool == nil {
-		tool = &Tool{ID: b.ToolCallID}
+		tool = &Tool{ID: b.ToolCallID, StartedMs: time.Now().UnixMilli()}
 		m.Entries = append(m.Entries, Entry{Kind: EntryTool, ID: b.ToolCallID, Tool: tool})
 	}
 	if b.Name != "" {
@@ -183,8 +192,17 @@ func (m *Model) ApplyTool(b acp.UpdateBody) {
 		tool.Kind = b.ToolKind
 	}
 	if b.Status != "" {
+		switch b.Status {
+		case "completed", "failed", "cancelled":
+			if tool.sawOpen && tool.TookMs == 0 && tool.StartedMs > 0 {
+				tool.TookMs = max(0, time.Now().UnixMilli()-tool.StartedMs)
+			}
+		default:
+			tool.sawOpen = true
+		}
 		tool.Status = b.Status
 	}
+	tool.deriveTarget(m, b)
 	if tool.DiffPath == "" && len(b.Locations) > 0 {
 		tool.DiffPath = b.Locations[0].Path
 	}
@@ -212,6 +230,63 @@ func (m *Model) ApplyTool(b acp.UpdateBody) {
 		}
 		if out.Metadata.SessionID != "" {
 			tool.ChildID = out.Metadata.SessionID
+		}
+	}
+}
+
+// deriveTarget folds raw input and locations into the head target,
+// its drawing kind, href and intent. A later update with richer
+// input replaces an earlier derivation.
+func (tool *Tool) deriveTarget(m *Model, b acp.UpdateBody) {
+	var raw map[string]any
+	if len(b.RawInput) > 0 {
+		_ = json.Unmarshal(b.RawInput, &raw)
+	}
+	str := func(keys ...string) string {
+		for _, k := range keys {
+			if v, ok := raw[k].(string); ok && v != "" {
+				return v
+			}
+		}
+		return ""
+	}
+	if desc := str("description"); desc != "" {
+		tool.Intent = desc
+	}
+	target, kind := "", ""
+	switch {
+	case str("command") != "":
+		target, kind = str("command"), "command"
+	case str("path", "filePath", "file_path", "filepath", "file") != "":
+		target, kind = str("path", "filePath", "file_path", "filepath", "file"), "path"
+	case str("pattern") != "":
+		target, kind = str("pattern"), "pattern"
+	case str("query") != "":
+		target, kind = str("query"), "query"
+	case str("url") != "":
+		target, kind = str("url"), "text"
+	case tool.Intent != "":
+		target, kind = tool.Intent, "text"
+	}
+	if target == "" && len(b.Locations) > 0 && b.Locations[0].Path != "" {
+		target, kind = b.Locations[0].Path, "path"
+	}
+	if target == "" {
+		return
+	}
+	tool.Target, tool.TargetKind = target, kind
+	switch kind {
+	case "path":
+		abs := target
+		if !filepath.IsAbs(abs) && m != nil && m.Dir != "" {
+			abs = filepath.Join(m.Dir, abs)
+		}
+		if filepath.IsAbs(abs) {
+			tool.Href = fileURI(abs)
+		}
+	case "text":
+		if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") {
+			tool.Href = target
 		}
 	}
 }
