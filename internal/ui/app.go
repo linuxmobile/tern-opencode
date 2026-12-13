@@ -141,6 +141,7 @@ type App struct {
 	ownServe      *exec.Cmd
 	toolInputs    map[string]string
 	lastUsage     opserver.TokenUsage
+	lastStepUsage opserver.TokenUsage
 	haveUsage     bool
 	compactionBuf string
 	pendingModel  string
@@ -529,6 +530,9 @@ func (a *App) applySessionFieldsLocked(sess *opserver.Session) {
 	if sess.Agent != "" {
 		a.model.Mode = sess.Agent
 	}
+	// Seed the cumulative usage baseline so the next usage event's
+	// per-step delta is measured from the loaded session, not zero.
+	a.lastUsage = sess.Tokens
 	a.backfillContextLocked(sess)
 	a.sessionConfig = true
 }
@@ -1093,6 +1097,7 @@ func (a *App) questionAction(act, item string, values map[string]any) {
 			}
 		}
 	}
+	submit := act == "submit"
 	switch act {
 	case "next":
 		if pq.step < len(pq.items)-1 {
@@ -1106,9 +1111,12 @@ func (a *App) questionAction(act, item string, values map[string]any) {
 		if pq.step < len(pq.items)-1 {
 			pq.step++
 		}
-	case "submit":
 	}
 	a.mu.Unlock()
+	if submit {
+		a.questionSubmit()
+		return
+	}
 	a.render()
 }
 

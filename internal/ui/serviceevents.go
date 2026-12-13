@@ -194,10 +194,14 @@ func (a *App) applyServiceEvent(ev server.Event) {
 		}
 	case "session.usage.updated":
 		if u, ok := parseUsage(ev.Data); ok {
+			// The event carries session-cumulative tokens; the
+			// current prompt size is this step's delta.
+			a.lastStepUsage = usageDelta(a.lastUsage, u)
 			a.lastUsage = u
 			a.haveUsage = true
 			if !isChild {
-				used := int(u.Input + u.Cache.Read)
+				s := a.lastStepUsage
+				used := int(s.Input + s.Cache.Read + s.Cache.Write)
 				if target.ContextSize > 0 && used > target.ContextSize {
 					used = target.ContextSize
 				}
@@ -294,9 +298,27 @@ func (a *App) svcUsageNoticeLocked() string {
 	if !a.haveUsage {
 		return ""
 	}
-	u := a.lastUsage
+	u := a.lastStepUsage
 	return fmt.Sprintf("turn done · %s in, %s out, %s cached",
 		shortTokens(int(u.Input)), shortTokens(int(u.Output)), shortTokens(int(u.Cache.Read)))
+}
+
+// usageDelta is the per-step token delta between two cumulative
+// usage snapshots (components never go negative).
+func usageDelta(prev, cur server.TokenUsage) server.TokenUsage {
+	part := func(a, b int64) int64 {
+		if a > b {
+			return a - b
+		}
+		return 0
+	}
+	var d server.TokenUsage
+	d.Input = part(cur.Input, prev.Input)
+	d.Output = part(cur.Output, prev.Output)
+	d.Reasoning = part(cur.Reasoning, prev.Reasoning)
+	d.Cache.Read = part(cur.Cache.Read, prev.Cache.Read)
+	d.Cache.Write = part(cur.Cache.Write, prev.Cache.Write)
+	return d
 }
 
 func parseUsage(data json.RawMessage) (server.TokenUsage, bool) {

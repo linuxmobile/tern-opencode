@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -38,6 +39,44 @@ func TestServiceTextAndToolEvents(t *testing.T) {
 	tool := app.model.Entries[1].Tool
 	if tool.Name != "bash" || tool.Status != "completed" || tool.Output != "1\n2\n3\n" || tool.Target != "seq 1 3" {
 		t.Fatalf("tool = %+v", tool)
+	}
+}
+
+func TestServiceUsageMeterUsesStepDelta(t *testing.T) {
+	app := testApp()
+	app.setSession("ses_1")
+	app.svcMode = true
+	app.toolInputs = map[string]string{}
+	app.model.ContextSize = 1_000_000
+
+	usage := func(input, read int64) {
+		app.applyServiceEvent(svcEvent("session.usage.updated",
+			`{"sessionID":"ses_1","cost":0,"tokens":{"input":`+strconv.FormatInt(input, 10)+`,"output":10,"reasoning":0,"cache":{"read":`+strconv.FormatInt(read, 10)+`,"write":0}}}`))
+	}
+	// Cumulative events: step1 prompt 441+0, step2 prompt grows
+	// by the tool result (50 new input, 14196 cache warmed).
+	usage(441, 0)
+	app.mu.Lock()
+	got := app.model.ContextUsed
+	app.mu.Unlock()
+	if got != 441 {
+		t.Fatalf("after step1 ContextUsed = %d, want 441", got)
+	}
+	usage(491, 14196)
+	app.mu.Lock()
+	got = app.model.ContextUsed
+	app.mu.Unlock()
+	// Step delta: (491-441) + 14196 = 14246, NOT cumulative 14687.
+	if got != 14246 {
+		t.Fatalf("after step2 ContextUsed = %d, want 14246 (step delta)", got)
+	}
+	// A later turn's first event must not resurrect cumulative totals.
+	usage(600, 500000)
+	app.mu.Lock()
+	got = app.model.ContextUsed
+	app.mu.Unlock()
+	if got != 109+485804 {
+		t.Fatalf("next turn ContextUsed = %d, want %d", got, 109+485804)
 	}
 }
 
