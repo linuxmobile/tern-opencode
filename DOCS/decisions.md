@@ -297,3 +297,24 @@ superseded ones get a strike-through note pointing at the replacement.
   entry or its keybind while the plugin is ready; omp itself is
   untouched and still launchable by name. Revisit if Tern grows a
   plugin entry point for the chooser.
+
+## D18. Cross-client freshness: DB-signature watch + ACP reload
+
+- **Decision:** While idle, the companion polls the session DB and
+  its WAL (size+mtime signature, 3 s). A change reloads the
+  transcript through ACP `session/load`. The baseline refreshes
+  after loads and local turns so own writes never self-trigger;
+  reloads are throttled and never fire during a local turn,
+  question, picker, or child drill-in.
+- **Why:** ACP does not broadcast across server instances: our
+  private server's session list is in-memory and stays frozen when
+  another client (desktop, TUI, `opencode run -s`) drives the same
+  session — verified live (updatedAt never moved). The DB files are
+  the one signal that always moves, and ACP load remains the only
+  reload channel (D2 untouched: no DB scraping for control, no
+  credential access; the DB is statted, never read).
+- **Rejected:** polling `session/list` updatedAt (frozen for the
+  reason above); server-API SSE sync (D2's rejected trade —
+  coupling and a second prompt path for a background concern);
+  `sqlite3` CLI queries instead of stat (precise per-session
+  signal, but an external binary dependency for a coarse flag).
