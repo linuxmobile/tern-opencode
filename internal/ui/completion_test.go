@@ -1,0 +1,79 @@
+package ui
+
+import (
+	"testing"
+
+	"github.com/stencil-hq/tern-sdk/go/tern"
+)
+
+func TestActiveCompletionRanges(t *testing.T) {
+	m := &Model{}
+	m.SetDraft("hi 😀 @src/ma")
+	c, ok := activeCompletion(m)
+	if !ok || c.kind != "file" || c.query != "src/ma" {
+		t.Fatalf("completion = %+v ok=%v", c, ok)
+	}
+	// UTF-16: "hi " 3 + emoji 2 + " @" … query starts after the @.
+	if c.from != 7 || c.to != 13 {
+		t.Fatalf("range = [%d,%d], want [7,13]", c.from, c.to)
+	}
+	m.SetDraft("/cl")
+	c, ok = activeCompletion(m)
+	if !ok || c.kind != "command" || c.query != "cl" || c.from != 1 || c.to != 3 {
+		t.Fatalf("command completion = %+v ok=%v", c, ok)
+	}
+	m.SetDraft("plain text")
+	if _, ok := activeCompletion(m); ok {
+		t.Fatal("plain draft must not complete")
+	}
+}
+
+func TestCompletionKeysMovePickDismiss(t *testing.T) {
+	app := testApp()
+	app.model.Commands = []string{"clear", "clone", "compact"}
+	app.model.SetDraft("/cl")
+	// Down moves past the first match (local clear, then clone).
+	if !app.handleCompletionKey("down") {
+		t.Fatal("down not handled")
+	}
+	app.mu.Lock()
+	sel := app.compSel
+	app.mu.Unlock()
+	if sel != "clone" {
+		t.Fatalf("sel after down = %q, want clone", sel)
+	}
+	// Escape dismisses until the token changes.
+	if !app.handleCompletionKey("escape") {
+		t.Fatal("escape not handled")
+	}
+	if app.handleCompletionKey("down") {
+		t.Fatal("dismissed completion must not handle keys")
+	}
+	app.mu.Lock()
+	app.model.Insert("e") // token changes: /cle
+	app.mu.Unlock()
+	if !app.handleCompletionKey("enter") {
+		t.Fatal("enter not handled after token change")
+	}
+	app.mu.Lock()
+	draft := app.model.Draft
+	app.mu.Unlock()
+	if draft != "/clear " && draft != "/clone " {
+		t.Fatalf("draft after pick = %q", draft)
+	}
+}
+
+func TestCompletionTabPicksSelected(t *testing.T) {
+	app := testApp()
+	app.model.Files = []string{"src/main.go", "src/mail.go"}
+	app.model.SetDraft("see @src/ma")
+	if err := app.onKey(tern.Key{Name: "tab"}); err != nil {
+		t.Fatal(err)
+	}
+	app.mu.Lock()
+	draft := app.model.Draft
+	app.mu.Unlock()
+	if draft != "see @src/main.go " {
+		t.Fatalf("draft = %q, want first file picked with trailing space", draft)
+	}
+}

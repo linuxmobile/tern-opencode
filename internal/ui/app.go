@@ -125,6 +125,8 @@ type App struct {
 	prompting     bool
 	shellSeq      int
 	undoStack     []draftState
+	compSel       string
+	compDismiss   string
 	lastTitle     string
 	logoBlob      string
 	catalogModels []catalogModel
@@ -294,6 +296,9 @@ func (a *App) renderLoop(ctx context.Context) {
 				openChild:    a.openChild,
 				closeChild:   a.closeChild,
 				reconnect:    a.reconnect,
+				compSel:      a.compSel,
+				compDismiss:  a.compDismiss,
+				compSelect:   a.compSelect,
 				trayOpen:     a.trayOpen,
 				trayStop:     a.trayStop,
 				trayOK:       a.sess != nil && a.sess.Caps().HasFeature("tray"),
@@ -1916,6 +1921,71 @@ func (a *App) handle(input tern.Input) error {
 	return nil
 }
 
+// compSelect records a pointer selection in the completion picker.
+func (a *App) compSelect(id string) {
+	a.mu.Lock()
+	a.compSel = id
+	a.mu.Unlock()
+	a.render()
+}
+
+// handleCompletionKey drives the completion picker while it is
+// open: arrows move, Enter/Tab accept, Escape dismisses until the
+// token changes. Other keys fall through to the editor.
+func (a *App) handleCompletionKey(name string) bool {
+	if name != "up" && name != "down" && name != "enter" && name != "tab" && name != "escape" {
+		return false
+	}
+	a.mu.Lock()
+	c, ok := activeCompletion(&a.model)
+	if !ok || (a.compDismiss != "" && a.compDismiss == c.dismissKey()) {
+		a.mu.Unlock()
+		return false
+	}
+	items := completionItems(&a.model, c)
+	if len(items) == 0 {
+		a.mu.Unlock()
+		return false
+	}
+	sel := completionSelected(a.compSel, items)
+	kind := c.kind
+	switch name {
+	case "escape":
+		a.compDismiss = c.dismissKey()
+		a.mu.Unlock()
+		a.render()
+		return true
+	case "up", "down":
+		idx := 0
+		for i, it := range items {
+			if it.ID == sel {
+				idx = i
+				break
+			}
+		}
+		if name == "up" {
+			idx--
+			if idx < 0 {
+				idx = len(items) - 1
+			}
+		} else {
+			idx = (idx + 1) % len(items)
+		}
+		a.compSel = items[idx].ID
+		a.mu.Unlock()
+		a.render()
+		return true
+	default: // enter, tab
+		a.mu.Unlock()
+		if kind == "command" {
+			a.pickCommand(sel)
+		} else {
+			a.pickFile(sel)
+		}
+		return true
+	}
+}
+
 func (a *App) onKey(k tern.Key) error {
 	a.mu.Lock()
 	text := k.Text
@@ -2052,13 +2122,8 @@ func (a *App) onKey(k tern.Key) error {
 		return nil
 	}
 
-	a.mu.Lock()
-	plusOpen := a.plusOpen
-	a.mu.Unlock()
-	if plusOpen && !ctrl && len(name) == 1 && name[0] >= '1' && name[0] <= '9' {
-		if a.pickCompletionDigit(int(name[0] - '1')) {
-			return nil
-		}
+	if !ctrl && a.handleCompletionKey(name) {
+		return nil
 	}
 
 	if ctrl {
@@ -2138,9 +2203,6 @@ func (a *App) onKey(k tern.Key) error {
 		a.render()
 		return nil
 	case "tab":
-		if a.pickCompletionDigit(0) {
-			return nil
-		}
 		a.cycleMode()
 		return nil
 	}
@@ -2153,38 +2215,6 @@ func (a *App) onKey(k tern.Key) error {
 		a.render()
 	}
 	return nil
-}
-
-// pickCompletionDigit picks the nth completion row, as its keycap shows.
-func (a *App) pickCompletionDigit(idx int) bool {
-	a.mu.Lock()
-	draft, cursor := a.model.Draft, a.model.Cursor
-	files, commands, skills := a.model.Files, a.model.Commands, a.model.Skills
-	a.mu.Unlock()
-	if _, query, ok := atToken(draft, cursor); ok {
-		items := atCompletionItems(query, files, skills)
-		if idx < len(items) {
-			a.pickFile(items[idx].Insert)
-			return true
-		}
-		return false
-	}
-	hints := commandCompletions(draft, commands)
-	if idx < len(hints) {
-		a.pickCommand(hints[idx].Name)
-		return true
-	}
-	a.mu.Lock()
-	plusOpen := a.plusOpen
-	a.mu.Unlock()
-	if plusOpen {
-		acts := []string{"attach", "commands", "context", "shell"}
-		if idx < len(acts) {
-			a.plusAction(acts[idx])
-			return true
-		}
-	}
-	return false
 }
 
 func (a *App) isPrompting() bool {

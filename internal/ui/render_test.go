@@ -244,7 +244,7 @@ func TestComposerEditorFocusHandler(t *testing.T) {
 	}
 }
 
-func TestRenderCompletionIsOverlay(t *testing.T) {
+func TestRenderCompletionIsAnchoredPicker(t *testing.T) {
 	h := handlers{suggest: func(string) {}, cycleMode: func() {}, plusPick: func(string) {}}
 	m := &Model{Dir: "/tmp/ws"}
 	m.SetDraft("/h")
@@ -253,12 +253,22 @@ func TestRenderCompletionIsOverlay(t *testing.T) {
 	if !ok || len(layerNodes) != 1 {
 		t.Fatalf("layer = %T", view.Layer)
 	}
-	overlay, ok := layerNodes[0].(ui.Overlay)
+	pk, ok := layerNodes[0].(ui.Picker)
 	if !ok {
-		t.Fatalf("layer[0] = %T", layerNodes[0])
+		t.Fatalf("layer[0] = %T, want ui.Picker", layerNodes[0])
 	}
-	if overlay.Role != "topencode.complete" {
-		t.Fatalf("overlay role = %q", overlay.Role)
+	if pk.Props["search"] != "bar" || pk.Props["modal"] != false {
+		t.Fatalf("picker props = %v, want search=bar modal=false", pk.Props)
+	}
+	anchor, ok := pk.Props["anchor"].(map[string]any)
+	if !ok || anchor["caret"] != composerFocusID {
+		t.Fatalf("anchor = %v, want caret %q", pk.Props["anchor"], composerFocusID)
+	}
+	if q, ok := anchor["query"].([]int); !ok || len(q) != 2 || q[0] != 1 || q[1] != 2 {
+		t.Fatalf("anchor query = %v, want [1 2] UTF-16 range of h", anchor["query"])
+	}
+	if pk.Query == nil || *pk.Query != "h" || pk.Selected != "help" {
+		t.Fatalf("query/selected = %v/%q, want h/help", pk.Query, pk.Selected)
 	}
 	m.SetDraft("hello")
 	if view := render(m, nil, nil, nil, true, h, nil); view.Layer != nil {

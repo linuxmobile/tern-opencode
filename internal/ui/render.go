@@ -94,6 +94,9 @@ type handlers struct {
 	openChild    func(toolID string)
 	closeChild   func()
 	reconnect    func()
+	compSel      string
+	compDismiss  string
+	compSelect   func(id string)
 	trayOpen     func(ref string)
 	trayStop     func(ref string)
 	trayOK       bool
@@ -874,12 +877,121 @@ func modeMenu(m *Model, h handlers) tern.Element {
 	}
 }
 
-// popupOverlay anchors a completion/menu card above the caret.
-func popupOverlay(key string, sug tern.Element) tern.Element {
-	return ui.Overlay{
-		Common:   ui.Common{Key: key, Role: "topencode.complete"},
-		Anchor:   ui.AtCaret(composerFocusID),
-		Children: ui.Nodes(sug),
+// completionState is the editor token a completion picker is for:
+// kind "file" (@query) or "command" (/query), with the query's
+// UTF-16 range in the draft for the picker's caret anchor.
+type completionState struct {
+	kind  string
+	query string
+	from  int
+	to    int
+}
+
+func (c completionState) dismissKey() string {
+	return fmt.Sprintf("%s:%s:%d", c.kind, c.query, c.to)
+}
+
+func activeCompletion(m *Model) (completionState, bool) {
+	runes := []rune(m.Draft)
+	cursor := clamp(m.Cursor, 0, len(runes))
+	if start, query, ok := atToken(m.Draft, cursor); ok {
+		return completionState{kind: "file", query: query, from: utf16Offset(m.Draft, start+1), to: utf16Offset(m.Draft, cursor)}, true
+	}
+	if strings.HasPrefix(m.Draft, "/") && !strings.ContainsAny(m.Draft, " \t\n") && cursor == len(runes) {
+		return completionState{kind: "command", query: string(runes[1:]), from: utf16Offset(m.Draft, 1), to: utf16Offset(m.Draft, cursor)}, true
+	}
+	return completionState{}, false
+}
+
+type completionItem struct {
+	ID     string
+	Label  string
+	Detail string
+}
+
+func completionItems(m *Model, c completionState) []completionItem {
+	if c.kind == "command" {
+		hints := commandCompletions(m.Draft, m.Commands)
+		out := make([]completionItem, 0, len(hints))
+		for _, hint := range hints {
+			out = append(out, completionItem{ID: hint.Name, Label: "/" + hint.Name, Detail: hint.Detail})
+		}
+		return out
+	}
+	its := atCompletionItems(c.query, m.Files, m.Skills)
+	out := make([]completionItem, 0, len(its))
+	for _, it := range its {
+		out = append(out, completionItem{ID: it.Insert, Label: it.Text, Detail: it.Detail})
+	}
+	return out
+}
+
+func completionSelected(sel string, items []completionItem) string {
+	for _, it := range items {
+		if it.ID == sel {
+			return sel
+		}
+	}
+	if len(items) > 0 {
+		return items[0].ID
+	}
+	return ""
+}
+
+// completionPicker renders the inline Picker anchored at the
+// editor caret: search bar take over the @// token, sheet at the
+// caret line. Anchor/search/modal ride Props (no SDK fields yet).
+func completionPicker(m *Model, h handlers) tern.Element {
+	c, ok := activeCompletion(m)
+	if !ok || (h.compDismiss != "" && h.compDismiss == c.dismissKey()) {
+		return nil
+	}
+	its := completionItems(m, c)
+	if len(its) == 0 {
+		return nil
+	}
+	items := make([]ui.PickerItem, 0, len(its))
+	for _, it := range its {
+		items = append(items, ui.PickerItem{
+			ID:     it.ID,
+			Label:  ui.T(it.Label),
+			Detail: ui.T(it.Detail),
+			Hits:   queryHits(it.Label, c.query),
+		})
+	}
+	query := c.query
+	noun := c.kind
+	return ui.Picker{
+		PickerCommon: ui.PickerCommon{
+			Key:  "complete",
+			Role: "topencode.complete.picker",
+			Props: map[string]any{
+				"anchor": map[string]any{"caret": composerFocusID, "query": []int{c.from, c.to}},
+				"search": "bar",
+				"modal":  false,
+			},
+			OnSelect: func(ev *tern.Select) {
+				if h.compSelect != nil {
+					h.compSelect(ev.Item)
+				}
+			},
+			OnActivate: func(ev *tern.Activate) {
+				if c.kind == "command" {
+					if h.pickCommand != nil {
+						h.pickCommand(ev.Item)
+					}
+				} else if h.pickFile != nil {
+					h.pickFile(ev.Item)
+				}
+			},
+		},
+		Size:     ui.SizeMD,
+		Preview:  ui.PaneNone,
+		Query:    &query,
+		Noun:     noun,
+		Selected: completionSelected(h.compSel, its),
+		Items:    items,
+		Empty:    ui.T("No matches"),
 	}
 }
 
@@ -1078,53 +1190,6 @@ func questionsNode(q *questionView, h handlers) tern.Element {
 		Answers:  q.answers,
 		Submit:   "Send",
 		Children: children,
-	}
-}
-
-// commandSuggestions renders the / completion row for the current draft.
-func commandSuggestions(m *Model, h handlers) tern.Element {
-	hints := commandCompletions(m.Draft, m.Commands)
-	if len(hints) == 0 {
-		return nil
-	}
-	items := make([]ui.Suggestion, 0, len(hints))
-	for _, hint := range hints {
-		items = append(items, ui.Suggestion{ID: hint.Name, Text: "/" + hint.Name, Detail: hint.Detail, Keys: []string{}})
-	}
-	return ui.Suggestions{
-		Common: ui.Common{
-			Key: "commands",
-			OnActivate: func(ev *tern.Activate) {
-				h.pickCommand(ev.Item)
-			},
-		},
-		Variant: ui.SuggestRows,
-		Items:   items,
-	}
-}
-
-// fileSuggestions renders the @ completion row for the current draft.
-func fileSuggestions(m *Model, h handlers) tern.Element {
-	_, query, ok := atToken(m.Draft, m.Cursor)
-	if !ok {
-		return nil
-	}
-	var items []ui.Suggestion
-	for _, it := range atCompletionItems(query, m.Files, m.Skills) {
-		items = append(items, ui.Suggestion{ID: it.Insert, Text: it.Text, Detail: it.Detail, Keys: []string{}})
-	}
-	if len(items) == 0 {
-		return nil
-	}
-	return ui.Suggestions{
-		Common: ui.Common{
-			Key: "files",
-			OnActivate: func(ev *tern.Activate) {
-				h.pickFile(ev.Item)
-			},
-		},
-		Variant: ui.SuggestRows,
-		Items:   items,
 	}
 }
 
@@ -1406,11 +1471,7 @@ func render(m *Model, q *questionView, rv *resumeView, mv *modelPickerView, send
 	case mv != nil:
 		layer = modelPickerPanel(mv, h)
 	default:
-		if sug := fileSuggestions(m, h); sug != nil {
-			layer = popupOverlay("complete", sug)
-		} else if sug := commandSuggestions(m, h); sug != nil {
-			layer = popupOverlay("complete", sug)
-		}
+		layer = completionPicker(m, h)
 	}
 	if h.trayOK {
 		if cards := trayCards(m); len(cards) > 0 {
