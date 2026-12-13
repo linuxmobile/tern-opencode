@@ -76,11 +76,16 @@ type App struct {
 	approvals []*pendingApproval
 	questions []*pendingQuestion
 	picker    *resumeView
-	sendable  bool
-	prompting bool
-	shellSeq  int
-	lastDraft string
-	lastTitle string
+
+	childSurface *tern.Surface
+	childModel   Model
+	viewingChild string
+	resolving    map[string]bool
+	sendable     bool
+	prompting    bool
+	shellSeq     int
+	lastDraft    string
+	lastTitle    string
 }
 
 type pendingQuestion struct {
@@ -176,7 +181,7 @@ func (a *App) renderLoop(ctx context.Context) {
 			if a.picker != nil {
 				pv = a.picker
 			}
-			view := render(&a.model, qv, pv, a.sendable && qv == nil && pv == nil, handlers{
+			h := handlers{
 				approve:     a.resolveApproval,
 				change:      a.questionSetAnswer,
 				act:         a.questionAction,
@@ -186,7 +191,16 @@ func (a *App) renderLoop(ctx context.Context) {
 				unstage:     a.unstage,
 				attach:      func() { go a.stageClipboardImage() },
 				pickResume:  a.pickResume,
-			}, pending)
+				openChild:   a.openChild,
+				closeChild:  a.closeChild,
+			}
+			view := render(&a.model, qv, pv, a.sendable && qv == nil && pv == nil, h, pending)
+			var childView tern.View
+			childSF := a.childSurface
+			hasChild := childSF != nil
+			if hasChild {
+				childView = renderChild(&a.childModel, h)
+			}
 			title := a.model.Title
 			changed := title != "" && title != a.lastTitle
 			if changed {
@@ -194,6 +208,9 @@ func (a *App) renderLoop(ctx context.Context) {
 			}
 			a.mu.Unlock()
 			_ = a.surface.Render(view)
+			if hasChild {
+				_ = childSF.Render(childView)
+			}
 			if changed {
 				a.setTitle(title)
 			}
@@ -299,48 +316,90 @@ func (a *App) onUpdate(u acp.Update) {
 	}
 	a.mu.Lock()
 	b := u.Body
+	m := &a.model
+	isChild := false
+	if u.SessionID != "" {
+		switch {
+		case a.viewingChild != "" && u.SessionID == a.viewingChild:
+			m = &a.childModel
+			isChild = true
+		case u.SessionID != a.getSession():
+			a.mu.Unlock()
+			return
+		}
+	}
+	resolveTool := ""
 	switch b.Kind {
 	case "agent_message_chunk":
 		if blk := b.Chunk(); blk != nil {
-			a.model.AppendChunk(EntryReply, b.MessageID, blk.Text)
+			m.AppendChunk(EntryReply, b.MessageID, blk.Text)
 		}
 	case "agent_thought_chunk":
 		if blk := b.Chunk(); blk != nil {
-			a.model.AppendChunk(EntryThought, b.MessageID, blk.Text)
+			m.AppendChunk(EntryThought, b.MessageID, blk.Text)
 		}
 	case "user_message_chunk":
 		if blk := b.Chunk(); blk != nil {
-			a.model.AddUser(blk.Text, a.chunkAttachments(blk))
+			m.AddUser(blk.Text, a.chunkAttachments(blk))
 		}
 	case "tool_call", "tool_call_update":
-		a.model.ApplyTool(b)
+		m.ApplyTool(b)
+		if meta := u.ChildSession(); meta != nil && b.ToolCallID != "" {
+			if tool := findToolIn(m, b.ToolCallID); tool != nil {
+				tool.ChildID = meta.ID
+				tool.ChildTitle = meta.Title
+			}
+		}
+		if !isChild && b.ToolCallID != "" {
+			if tool := findToolIn(m, b.ToolCallID); tool != nil && (tool.Status == "completed" || tool.Status == "failed") {
+				resolveTool = b.ToolCallID
+			}
+		}
 	case "plan":
 		lines := ""
 		for _, p := range b.Plan {
 			lines += fmt.Sprintf("%s %s\n", planMark(p.Status), p.Content)
 		}
-		a.model.AddNotice(lines)
+		m.AddNotice(lines)
 	case "available_commands_update":
-		a.model.Commands = a.model.Commands[:0]
+		m.Commands = m.Commands[:0]
 		for _, c := range b.AvailableCommands {
-			a.model.Commands = append(a.model.Commands, c.Name)
+			m.Commands = append(m.Commands, c.Name)
 		}
 	case "config_option_update":
-		a.applyConfig(b.ConfigOptions)
+		if !isChild {
+			applyConfigTo(m, b.ConfigOptions)
+		}
 	case "session_info_update":
 		if b.Title != "" {
-			a.model.Title = b.Title
-			defer a.savePaneState()
+			m.Title = b.Title
+			if !isChild {
+				defer a.savePaneState()
+			}
 		}
 	case "usage_update":
-		a.model.ContextUsed = b.Used
-		a.model.ContextSize = b.Size
+		m.ContextUsed = b.Used
+		m.ContextSize = b.Size
 		if b.Cost != nil {
-			a.model.Cost = b.Cost.Amount
+			m.Cost = b.Cost.Amount
 		}
 	}
 	a.mu.Unlock()
+	if resolveTool != "" {
+		a.maybeResolveChild(resolveTool)
+	}
 	a.render()
+}
+
+// findToolIn locates a tool entry in a model, or nil.
+func findToolIn(m *Model, id string) *Tool {
+	for i := len(m.Entries) - 1; i >= 0; i-- {
+		e := m.Entries[i]
+		if e.Kind == EntryTool && e.Tool != nil && e.Tool.ID == id {
+			return e.Tool
+		}
+	}
+	return nil
 }
 
 // chunkAttachments maps a replayed user chunk's media to a card record.
@@ -646,17 +705,22 @@ func (a *App) cancelApprovals() {
 	}
 }
 
-func (a *App) applyConfig(opts []acp.ConfigOption) {
+// applyConfigTo folds config options into a model. Caller holds mu.
+func applyConfigTo(m *Model, opts []acp.ConfigOption) {
 	for _, o := range opts {
 		switch o.ID {
 		case "model":
-			a.model.Model = o.CurrentValue
+			m.Model = o.CurrentValue
 		case "effort":
-			a.model.Effort = o.CurrentValue
+			m.Effort = o.CurrentValue
 		case "mode":
-			a.model.Mode = o.CurrentValue
+			m.Mode = o.CurrentValue
 		}
 	}
+}
+
+func (a *App) applyConfig(opts []acp.ConfigOption) {
+	applyConfigTo(&a.model, opts)
 }
 
 func (a *App) onReverse(method string, params json.RawMessage) (any, error) {
@@ -907,6 +971,16 @@ func (a *App) onKey(k tern.Key) error {
 	name := k.Name
 	a.mu.Unlock()
 	debugf("key: name=%q ctrl=%v text=%q", name, ctrl, text)
+
+	a.mu.Lock()
+	viewing := a.viewingChild != ""
+	a.mu.Unlock()
+	if viewing {
+		if name == "escape" {
+			a.closeChild()
+		}
+		return nil
+	}
 
 	if a.hasApprovals() {
 		switch name {

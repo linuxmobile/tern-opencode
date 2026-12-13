@@ -37,6 +37,8 @@ type handlers struct {
 	unstage     func(name string)
 	attach      func()
 	pickResume  func(id string)
+	openChild   func(toolID string)
+	closeChild  func()
 }
 
 // attachmentNode renders one sent attachment as a tile or chip.
@@ -86,7 +88,7 @@ func hasKind(options []ApprovalOption, kind string) bool {
 	return false
 }
 
-func entryNode(i int, e Entry, onApproval func(toolID, act, scope string)) tern.Element {
+func entryNode(i int, e Entry, h handlers) tern.Element {
 	switch e.Kind {
 	case EntryUser:
 		children := []tern.Element{}
@@ -141,19 +143,36 @@ func entryNode(i int, e Entry, onApproval func(toolID, act, scope string)) tern.
 		if t.Output != "" {
 			children = append(children, ui.Code{Text: t.Output, Lang: "text"})
 		}
+		if t.ChildID != "" {
+			toolID := t.ID
+			children = append(children, ui.Button{
+				Common: ui.Common{
+					Key: "tool-" + t.ID + "-child",
+					OnAction: map[string]func(*tern.Action){
+						"click": func(*tern.Action) { h.openChild(toolID) },
+					},
+				},
+				Text: "View subagent chat",
+			})
+		}
 		title := t.Title
 		if title == "" {
 			title = t.Name
 		}
-		collapsed := t.Status == "completed" || t.Status == "failed"
+		collapsed := (t.Status == "completed" || t.Status == "failed") && t.ChildID == ""
 		tool := ui.Tool{
 			CommonWithoutTitle: ui.CommonWithoutTitle{
 				Key:  "tool-" + t.ID,
 				Role: "topencode.tool." + t.Name,
 				OnAction: map[string]func(*tern.Action){
-					"allow":  func(act *tern.Action) { onApproval(t.ID, "allow", scopeValue(act.Value)) },
-					"always": func(act *tern.Action) { onApproval(t.ID, "always", scopeValue(act.Value)) },
-					"deny":   func(act *tern.Action) { onApproval(t.ID, "deny", "") },
+					"allow":  func(act *tern.Action) { h.approve(t.ID, "allow", scopeValue(act.Value)) },
+					"always": func(act *tern.Action) { h.approve(t.ID, "always", scopeValue(act.Value)) },
+					"deny":   func(act *tern.Action) { h.approve(t.ID, "deny", "") },
+				},
+				OnActivate: func(ev *tern.Activate) {
+					if ev.Item == "child" {
+						h.openChild(t.ID)
+					}
 				},
 			},
 			Name:        t.Name,
@@ -167,6 +186,9 @@ func entryNode(i int, e Entry, onApproval func(toolID, act, scope string)) tern.
 			Approved:    approvedChip(t),
 			Children:    ui.Nodes(children...),
 		}
+		if t.ChildID != "" {
+			tool.Tools = []ui.PickerAction{{ID: "child", Label: "Subagent"}}
+		}
 		if t.Awaiting {
 			tool.Status = ui.Asking
 			tool.Ask = &ui.ToolAsk{Text: "Allow " + title + "?", Allow: "Allow", Deny: "Deny"}
@@ -179,7 +201,7 @@ func entryNode(i int, e Entry, onApproval func(toolID, act, scope string)) tern.
 	return ui.Text{Text: e.Text}
 }
 
-func transcript(m *Model, onApproval func(toolID, act, scope string)) []tern.Element {
+func transcript(m *Model, h handlers) []tern.Element {
 	if len(m.Entries) == 0 {
 		return []tern.Element{ui.Card{
 			Common: ui.Common{Key: "welcome", Role: "topencode.welcome"},
@@ -192,9 +214,31 @@ func transcript(m *Model, onApproval func(toolID, act, scope string)) []tern.Ele
 	}
 	nodes := make([]tern.Element, 0, len(m.Entries))
 	for i, e := range m.Entries {
-		nodes = append(nodes, entryNode(i, e, onApproval))
+		nodes = append(nodes, entryNode(i, e, h))
 	}
 	return nodes
+}
+
+// renderChild builds the drill-in view: back bar plus the child transcript.
+func renderChild(m *Model, h handlers) tern.View {
+	head := ui.Row{
+		Common: ui.Common{Key: "child-head", Role: "topencode.child.head"},
+		Children: ui.Nodes(
+			ui.Button{
+				Common: ui.Common{
+					Key: "child-back",
+					OnAction: map[string]func(*tern.Action){
+						"click": func(*tern.Action) { h.closeChild() },
+					},
+				},
+				Text: "← Back to chat",
+				Keys: []string{"esc"},
+			},
+			ui.Text{Common: ui.Common{Role: "topencode.child.title"}, Text: m.Title},
+		),
+	}
+	nodes := append([]tern.Element{head}, transcript(m, h)...)
+	return tern.View{Main: ui.Nodes(nodes...)}
 }
 
 func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handlers) tern.Element {
@@ -381,7 +425,7 @@ func resumeSuggestions(rv *resumeView, h handlers) tern.Element {
 }
 
 func render(m *Model, q *questionView, rv *resumeView, sendable bool, h handlers, pending []stagedAttachment) tern.View {
-	main := ui.Nodes(transcript(m, h.approve)...)
+	main := ui.Nodes(transcript(m, h)...)
 	dock := []tern.Element{}
 	switch {
 	case q != nil:

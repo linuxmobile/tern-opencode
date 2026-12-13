@@ -39,6 +39,8 @@ type Tool struct {
 	Awaiting   bool
 	AskOptions []ApprovalOption
 	Approved   string
+	ChildID    string
+	ChildTitle string
 }
 
 // Choice is one option of a question.
@@ -179,13 +181,17 @@ func (m *Model) ApplyTool(b acp.UpdateBody) {
 	}
 	var out struct {
 		Metadata struct {
-			Exit int `json:"exit"`
+			Exit      int    `json:"exit"`
+			SessionID string `json:"sessionID"`
 		} `json:"metadata"`
 	}
 	if len(b.RawOutput) > 0 && json.Unmarshal(b.RawOutput, &out) == nil {
 		if out.Metadata.Exit != 0 {
 			tool.Exit = out.Metadata.Exit
 			tool.HasExit = true
+		}
+		if out.Metadata.SessionID != "" {
+			tool.ChildID = out.Metadata.SessionID
 		}
 	}
 }
