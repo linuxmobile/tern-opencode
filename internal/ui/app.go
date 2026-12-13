@@ -86,6 +86,7 @@ type App struct {
 	reconnecting  bool
 	appDead       bool
 	lastRetry     string
+	lastCompact   string
 	checkoutShown bool
 	sendable      bool
 	prompting     bool
@@ -360,6 +361,7 @@ func (a *App) onUpdate(u acp.Update) {
 	case "agent_message_chunk":
 		if !isChild {
 			a.lastRetry = ""
+			a.lastCompact = ""
 		}
 		if blk := b.Chunk(); blk != nil {
 			m.AppendChunk(EntryReply, b.MessageID, blk.Text)
@@ -421,7 +423,22 @@ func (a *App) onUpdate(u acp.Update) {
 		}
 	default:
 		if isCompactionKind(b.Kind) {
-			m.AddNotice(compactionText(b.Kind))
+			summary := ""
+			if blk := b.Chunk(); blk != nil {
+				summary = blk.Text
+			}
+			if summary == "" && len(b.ContentRaw) > 0 {
+				var s struct {
+					Summary string `json:"summary"`
+				}
+				if json.Unmarshal(b.ContentRaw, &s) == nil {
+					summary = s.Summary
+				}
+			}
+			if text := compactionNotice(m, b.Kind, summary); text != a.lastCompact {
+				a.lastCompact = text
+				m.AddNotice(text)
+			}
 		}
 	}
 	a.mu.Unlock()

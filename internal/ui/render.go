@@ -460,6 +460,7 @@ func trayNode(cards []trayCard, m *Model, h handlers) tern.Element {
 				},
 				OnAction: map[string]func(*tern.Action){
 					"tray.open": func(*tern.Action) { h.trayOpen(ref) },
+					"tray.peek": func(*tern.Action) { h.trayOpen(ref) },
 					"tray.stop": func(*tern.Action) { h.trayStop(ref) },
 				},
 			},
@@ -485,6 +486,7 @@ func trayNode(cards []trayCard, m *Model, h handlers) tern.Element {
 			},
 			OnAction: map[string]func(*tern.Action){
 				"tray.open": func(ev *tern.Action) { h.trayOpen(scopeValue(ev.Value)) },
+				"tray.peek": func(ev *tern.Action) { h.trayOpen(scopeValue(ev.Value)) },
 				"tray.stop": func(ev *tern.Action) { h.trayStop(scopeValue(ev.Value)) },
 			},
 		},

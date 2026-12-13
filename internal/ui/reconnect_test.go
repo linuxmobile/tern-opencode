@@ -71,6 +71,26 @@ func TestCompactionNotice(t *testing.T) {
 	}
 }
 
+func TestCompactionPolish(t *testing.T) {
+	app := testApp()
+	app.model.ContextUsed = 870
+	app.model.ContextSize = 1000
+	start := acp.Update{Body: acp.UpdateBody{Kind: "compaction_start"}}
+	app.onUpdate(start)
+	app.onUpdate(start)
+	summaryRaw, _ := json.Marshal(map[string]any{"type": "text", "text": "We did things."})
+	app.onUpdate(acp.Update{Body: acp.UpdateBody{Kind: "compaction_complete", ContentRaw: summaryRaw}})
+	var texts []string
+	for _, e := range app.model.Entries {
+		if e.Kind == EntryNotice {
+			texts = append(texts, e.Text)
+		}
+	}
+	if len(texts) != 2 || !strings.Contains(texts[0], "was 87%") || texts[1] != "Context compacted: We did things." {
+		t.Fatalf("notices = %v", texts)
+	}
+}
+
 func TestRetryNoticeText(t *testing.T) {
 	meta, _ := json.Marshal(map[string]any{"opencode/retry": map[string]any{"delayMs": 500}})
 	if got := retryNotice(meta); got != "(retrying in 1s)" && got != "(retrying in 500ms)" {

@@ -45,11 +45,22 @@ func isCompactionKind(kind string) bool {
 	return strings.Contains(strings.ToLower(kind), "compact")
 }
 
-// compactionText renders a compaction notice for an update kind.
-func compactionText(kind string) string {
+// compactionNotice renders a compaction notice with context state and any
+// summary the update carried.
+func compactionNotice(m *Model, kind, summary string) string {
 	k := strings.ToLower(kind)
 	if strings.Contains(k, "complete") || strings.Contains(k, "done") || strings.Contains(k, "end") {
+		summary = strings.TrimSpace(summary)
+		if summary != "" {
+			if runes := []rune(summary); len(runes) > 600 {
+				summary = string(runes[:600]) + "…"
+			}
+			return "Context compacted: " + summary
+		}
 		return "Context compacted."
+	}
+	if m != nil && m.ContextSize > 0 {
+		return fmt.Sprintf("Compacting context… (was %d%% · %s)", m.ContextUsed*100/m.ContextSize, shortTokens(m.ContextUsed))
 	}
 	return "Compacting context…"
 }
