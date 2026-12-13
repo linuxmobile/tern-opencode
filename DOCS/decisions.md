@@ -605,3 +605,31 @@ superseded ones get a strike-through note pointing at the replacement.
   dedupe/picture-before-answer behavior identical, with
   natural sizes for Tern's own layout; chasing the extraction
   trigger further without the missing SDK props is guessing.
+
+## D31. Identity and anchoring: stable keys, native anchored sheet
+
+- **Decision:** Transcript node keys prefer upstream IDs
+  (snapshot parts now carry part IDs; streamed entries carry
+  message IDs) with position fallback, deduped in
+  `transcript()` for multi-segment replies sharing an ID —
+  replacing pure index keys so Tern keeps node identity
+  across append-merge reloads. The model sheet's display
+  order has one derivation (`modelDisplayGroups`) shared by
+  rendering and keyboard navigation, and rows carry `hits`
+  so query matches bold. The sheet anchors at the composer
+  (`anchor="composer"` via raw `Props`; the Go SDK Picker has
+  no Anchor field yet) — a drop-up sheet in docked panes,
+  dropping below in fresh panes, exactly as documented.
+  Gallery thumbnails gained omp's hover peek card
+  (`omp.reads.peek`: full picture + path) via the SDK's
+  `Hovercard` common prop. The refocus-after-modal state
+  machine was deleted: harness-proven the editor keeps its
+  `focused` caret through picker open/close (the Picker
+  draws no field; the focus op persists). The two-phase
+  `Selected` on open stays — probed: single-frame does not
+  move the selection bar (scroll works, bar adoption needs
+  a post-mount change).
+- **Why:** Index keys + prefix merging existed to protect
+  scroll position; stable IDs give Tern the identity it
+  needs natively. Anchoring is the documented Picker mode
+  omp's model switcher uses, replacing the centered sheet.
