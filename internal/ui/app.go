@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/linuxmobile/tern-opencode/internal/acp"
+	opserver "github.com/linuxmobile/tern-opencode/internal/server"
 	"github.com/stencil-hq/tern-sdk/go/tern"
 )
 
@@ -321,6 +322,7 @@ func (a *App) startClient(ctx context.Context) {
 	a.mu.Lock()
 	a.sendable = true
 	a.mu.Unlock()
+	go a.subscribeService(ctx)
 	a.render()
 	a.attach(ctx, client)
 }
@@ -1760,6 +1762,55 @@ func (a *App) refreshBaseline() {
 	}()
 }
 
+// subscribeService mirrors the shared service server's SSE feed:
+// events for the attached session trigger an immediate merge-reload
+// (the DB watch remains the fallback when no service is reachable).
+func (a *App) subscribeService(ctx context.Context) {
+	svc, err := opserver.Discover()
+	if err != nil {
+		debugf("sse: no service: %v", err)
+		return
+	}
+	client := svc.NewClient()
+	if !client.Healthy(ctx) {
+		debugf("sse: service at %s not answering", svc.URL)
+		return
+	}
+	debugf("sse: subscribed %s pid=%d version=%s", svc.URL, svc.PID, svc.Version)
+	client.Subscribe(ctx, func(ev opserver.Event) {
+		debugf("sse: %s sid=%s", ev.Type, ev.SessionID())
+		if ev.Type == "server.connected" {
+			a.triggerWatchReload()
+			return
+		}
+		if sid := ev.SessionID(); sid != "" && sid == a.getSession() {
+			a.triggerWatchReload()
+		}
+	})
+}
+
+// triggerWatchReload reloads the attached session when idle,
+// throttled, and never while a local turn, question, picker, or
+// child drill-in owns the surface. Shared by the DB watch and SSE.
+func (a *App) triggerWatchReload() {
+	sid := a.getSession()
+	if sid == "" || a.isPrompting() || a.hasPicker() || a.hasQuestion() {
+		return
+	}
+	a.mu.Lock()
+	viewingChild := a.viewingChild != ""
+	recent := time.Since(a.lastWatchLoad) < 6*time.Second
+	a.mu.Unlock()
+	if viewingChild || recent {
+		return
+	}
+	a.mu.Lock()
+	a.lastWatchLoad = time.Now()
+	a.mu.Unlock()
+	debugf("watch: reloading %s", sid)
+	go a.loadSessionByID(sid)
+}
+
 // watchSession notices when the shared session DB moves under an
 // idle pane (another client drove the session; ACP does not
 // broadcast across server instances) and reloads through ACP.
@@ -1775,13 +1826,7 @@ func (a *App) watchSession(ctx context.Context) {
 		case <-ticker.C:
 		}
 		sid := a.getSession()
-		if sid == "" || a.isPrompting() || a.hasPicker() || a.hasQuestion() {
-			continue
-		}
-		a.mu.Lock()
-		viewingChild := a.viewingChild != ""
-		a.mu.Unlock()
-		if viewingChild {
+		if sid == "" {
 			continue
 		}
 		sig := dbSignature()
@@ -1800,17 +1845,8 @@ func (a *App) watchSession(ctx context.Context) {
 		if sig == base {
 			continue
 		}
-		a.mu.Lock()
-		recent := time.Since(a.lastWatchLoad) < 6*time.Second
-		a.mu.Unlock()
-		if recent {
-			continue
-		}
-		a.mu.Lock()
-		a.lastWatchLoad = time.Now()
-		a.mu.Unlock()
-		debugf("watch: session DB changed externally, reloading %s", sid)
-		go a.loadSessionByID(sid)
+		debugf("watch: session DB changed externally (sid %s)", sid)
+		a.triggerWatchReload()
 	}
 }
 
