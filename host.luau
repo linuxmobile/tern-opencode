@@ -18,6 +18,10 @@ local cachedOpencodeBin: string? = nil
 local cachedGoBin: string? = nil
 local INHERITED_PATH = tern.getenv("PATH") or ""
 
+local function posixQuote(s: string): string
+	return "'" .. string.gsub(s, "'", "'\\''") .. "'"
+end
+
 local function fileExistsSafe(p: string): boolean
 	if IS_IOS then
 		return false
@@ -245,6 +249,15 @@ if not IS_IOS then
 		local noShim = spec.env["TOPENCODE_NO_SHIM"] == "1" or tern.getenv("TOPENCODE_NO_SHIM") == "1"
 		if not shimReady or noShim then
 			return spec
+		end
+		local noAgent = spec.env["TOPENCODE_NO_AGENT"] == "1" or tern.getenv("TOPENCODE_NO_AGENT") == "1"
+		if not noAgent and spec.args ~= nil then
+			for i = 1, #spec.args - 1 do
+				if spec.args[i] == "-c" and spec.args[i + 1] == "omp" then
+					spec.args[i + 1] = posixQuote(COMPANION) .. " --agent-block"
+					break
+				end
+			end
 		end
 		local pathKey = if IS_WINDOWS then "Path" else "PATH"
 		local basePath = ""
