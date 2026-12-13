@@ -70,6 +70,7 @@ type App struct {
 
 	mu              sync.Mutex
 	clientMu        sync.Mutex
+	sessionMu       sync.Mutex
 	writerMu        sync.Mutex
 	reportMu        sync.Mutex
 	lastReport      string
@@ -287,6 +288,45 @@ func (a *App) startClient(ctx context.Context) {
 	a.mu.Unlock()
 	a.render()
 	a.attach(ctx, client)
+	if !a.opts.Launch.OpenResume {
+		go a.warmSession()
+	}
+}
+
+// warmSession creates the first session ahead of the first prompt so the
+// composer's model and mode controls show real options right away.
+func (a *App) warmSession() {
+	client, err := a.waitClient()
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := a.ensureSession(ctx, client); err != nil {
+		debugf("warm: session error: %v", err)
+	}
+}
+
+// ensureSession returns the current session, creating one when absent.
+func (a *App) ensureSession(ctx context.Context, client *acp.Client) (string, error) {
+	a.sessionMu.Lock()
+	defer a.sessionMu.Unlock()
+	if sid := a.getSession(); sid != "" {
+		return sid, nil
+	}
+	debugf("prompt: session/new")
+	sid, opts, err := client.NewSession(ctx, a.cwd, nil)
+	if err != nil {
+		debugf("prompt: session/new error: %v", err)
+		return "", err
+	}
+	debugf("prompt: session/new ok %s", sid)
+	a.setSession(sid)
+	a.mu.Lock()
+	a.applyConfig(opts)
+	a.mu.Unlock()
+	a.render()
+	return sid, nil
 }
 
 // attach opens the session the command line named, the latest here, or
@@ -1391,22 +1431,13 @@ func (a *App) runPrompt(blocks []acp.Block) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if a.getSession() == "" {
-		debugf("prompt: session/new")
-		sid, opts, err := client.NewSession(ctx, a.cwd, nil)
-		if err != nil {
-			debugf("prompt: session/new error: %v", err)
-			a.finishPrompt("session error: " + err.Error())
-			return
-		}
-		debugf("prompt: session/new ok %s", sid)
-		a.setSession(sid)
-		a.mu.Lock()
-		a.applyConfig(opts)
-		a.mu.Unlock()
+	sid, err := a.ensureSession(ctx, client)
+	if err != nil {
+		a.finishPrompt("session error: " + err.Error())
+		return
 	}
 	debugf("prompt: send %d blocks", len(blocks))
-	res, err := client.Prompt(ctx, a.getSession(), blocks)
+	res, err := client.Prompt(ctx, sid, blocks)
 	debugf("prompt: result stop=%v err=%v", res != nil, err)
 	if err != nil && ctx.Err() == nil {
 		a.finishPrompt("prompt error: " + err.Error())

@@ -107,7 +107,11 @@ One binary, two personalities selected by `argv[0]` basename:
 - Warmup is asynchronous: the surface and composer render immediately,
   the session attaches in the background, and a prompt sent early queues
   (ACP allows one prompt per session; the companion owns the queue and
-  never sends a second `session/prompt` while one is active).
+  never sends a second `session/prompt` while one is active). A fresh
+  pane creates its first session at startup (and `/new` warms a new
+  one) so the composer's model and mode options render before the first
+  prompt; one session-creation lock keeps warmup and a racing prompt
+  from creating two.
 - Prompt blocks: images first (base64), then embedded file resources
   (text ≤128 KiB), then the text block last. Client-side slash handling
   intercepts `/new /resume /continue /fork /model /effort /mode /usage

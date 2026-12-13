@@ -157,6 +157,7 @@ func (a *App) runLocal(name, args string) error {
 		a.model.Cost = 0
 		a.mu.Unlock()
 		a.render()
+		go a.warmSession()
 	case "resume":
 		a.openPicker()
 	case "continue":

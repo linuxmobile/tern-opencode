@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"testing"
 
 	"github.com/linuxmobile/tern-opencode/internal/acp"
@@ -23,6 +24,16 @@ func TestApplyConfigStoresChoices(t *testing.T) {
 	got := m.ModelOpts[0]
 	if got.Label != "SubQ Savant 1.4 Free" || got.Detail != "OpenCode Go · Free" {
 		t.Fatalf("shortened choice = %+v", got)
+	}
+}
+
+func TestEnsureSessionExisting(t *testing.T) {
+	app := testApp()
+	app.setSession("ses_1")
+	// A nil client is safe while a session already exists.
+	sid, err := app.ensureSession(context.Background(), nil)
+	if err != nil || sid != "ses_1" {
+		t.Fatalf("ensureSession = %q,%v", sid, err)
 	}
 }
 
