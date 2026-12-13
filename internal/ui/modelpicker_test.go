@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stencil-hq/tern-sdk/go/tern"
@@ -45,37 +46,49 @@ func TestBuildModelOptionsSeparatesProviders(t *testing.T) {
 	}
 }
 
-func TestModelPickerNodeGroupsAndEffortChips(t *testing.T) {
+func panelSuggestions(t *testing.T, mv *modelPickerView, h handlers) []ui.Suggestion {
+	t.Helper()
+	el := modelPanel(mv, h)
+	ov, ok := el.(ui.Overlay)
+	if !ok {
+		t.Fatalf("panel = %T, want small anchored Overlay", el)
+	}
+	if ov.Anchor.IsZero() {
+		t.Fatal("panel must anchor to the model button")
+	}
+	nodes := ov.Children
+	if len(nodes) == 0 {
+		t.Fatal("panel has no children")
+	}
+	sug, ok := nodes[0].(ui.Suggestions)
+	if !ok {
+		t.Fatalf("panel body = %T, want Suggestions", nodes[0])
+	}
+	return sug.Items
+}
+
+func TestModelPanelSectionsAndEffortChips(t *testing.T) {
 	app := pickerFixtureApp()
+	app.histFavorites = []string{"openrouter/openai/gpt-x"}
+	app.histRecent = []string{"opencode-go/muse-ember-1.1-free", "openrouter/openai/gpt-x"}
 	app.openModelPicker()
 	if app.modelPicker == nil {
 		t.Fatal("panel did not open")
 	}
 	h := handlers{modelSelect: app.modelSelect, modelPick: app.modelActivate, modelEffort: app.modelEffortPick}
-	el := modelPickerNode(app.modelPicker, h)
-	p, ok := el.(ui.Picker)
-	if !ok {
-		t.Fatalf("element = %T", el)
-	}
-	groups := 0
-	for _, o := range p.Order {
-		if o.Group != "" {
-			groups++
+	items := panelSuggestions(t, app.modelPicker, h)
+	var sections []string
+	for _, it := range items {
+		if len(it.ID) > 8 && it.ID[:8] == "section:" {
+			sections = append(sections, it.Text)
 		}
 	}
-	if groups != 3 {
-		t.Fatalf("group headers = %d, want providers separated (%+v)", groups, p.Order)
+	want := []string{"Favorites", "Recent", "OpenCode", "OpenCode Go", "OpenRouter"}
+	if strings.Join(sections, ",") != strings.Join(want, ",") {
+		t.Fatalf("sections = %v, want Favorites, Recent, then providers separated", sections)
 	}
-	if len(p.Current) != 1 || p.Current[0] != "opencode-go/muse-ember-1.1-free" {
-		t.Fatalf("current = %v", p.Current)
-	}
-	// Navigate to the OpenRouter model and cycle effort in-panel.
+	// Navigate to the OpenRouter model and cycle effort with arrows semantics.
 	app.modelSelect("openrouter/openai/gpt-x")
-	el = modelPickerNode(app.modelPicker, h)
-	val, ok := el.(ui.Picker)
-	if !ok || val.Preview != ui.PaneBelow {
-		t.Fatalf("preview = %+v ok=%v", val.Preview, ok)
-	}
 	app.modelCycleEffort(1)
 	if app.modelPicker.effort == "" {
 		t.Fatal("effort cycle produced empty effort")
@@ -101,6 +114,52 @@ func TestModelPickerNodeGroupsAndEffortChips(t *testing.T) {
 	}
 }
 
+func TestRecordRecentAndFavoritesPersist(t *testing.T) {
+	app := pickerFixtureApp()
+	app.opts.DataDir = t.TempDir()
+	app.recordRecent("openrouter/openai/gpt-x")
+	app.recordRecent("opencode/muse-ember-1.1-free")
+	app.recordRecent("openrouter/openai/gpt-x")
+	want := []string{"openrouter/openai/gpt-x", "opencode/muse-ember-1.1-free"}
+	if strings.Join(app.histRecent, ",") != strings.Join(want, ",") {
+		t.Fatalf("recent = %v, want deduped newest-first %v", app.histRecent, want)
+	}
+	app.toggleFavorite("opencode-go/muse-ember-1.1-free")
+	app.toggleFavorite("opencode-go/muse-ember-1.1-free")
+
+	other := testApp()
+	other.opts.DataDir = app.opts.DataDir
+	other.loadModelHistory()
+	if strings.Join(other.histRecent, ",") != strings.Join(want, ",") {
+		t.Fatalf("reloaded recent = %v", other.histRecent)
+	}
+	if len(other.histFavorites) != 0 {
+		t.Fatalf("toggled-off favorite persisted: %v", other.histFavorites)
+	}
+}
+
+func TestTabAutocompletesCommand(t *testing.T) {
+	app := testApp()
+	app.model.Commands = []string{"model", "mode", "new"}
+	app.model.SetDraft("/mo")
+	app.model.Cursor = len([]rune("/mo"))
+	if err := app.onKey(tern.Key{Name: "tab"}); err != nil {
+		t.Fatal(err)
+	}
+	if app.pendingModel == "" && !strings.Contains(app.model.Draft, "model") && app.model.Draft == "/mo" {
+		t.Fatalf("tab did not autocomplete, draft = %q", app.model.Draft)
+	}
+	// Digits no longer pick completions: "1" is literal text now.
+	app2 := testApp()
+	app2.model.Commands = []string{"model", "mode"}
+	app2.model.SetDraft("/mo")
+	app2.model.Cursor = len([]rune("/mo"))
+	_ = app2.onKey(tern.Key{Name: "1", Text: "1"})
+	if app2.model.Draft != "/mo1" {
+		t.Fatalf("digit draft = %q, want literal insertion", app2.model.Draft)
+	}
+}
+
 func TestApplyModelEffortWithoutSessionQueues(t *testing.T) {
 	app := pickerFixtureApp()
 	app.modelPicker = &modelPickerView{current: app.model.Model}
@@ -114,6 +173,9 @@ func TestApplyModelEffortWithoutSessionQueues(t *testing.T) {
 	if app.model.Model != "openrouter/openai/gpt-x" || app.model.Effort != "high" {
 		t.Fatalf("model fields = %q/%q", app.model.Model, app.model.Effort)
 	}
+	if len(app.histRecent) != 1 || app.histRecent[0] != "openrouter/openai/gpt-x" {
+		t.Fatalf("recent after apply = %v", app.histRecent)
+	}
 }
 
 func TestModelPanelLayerPrecedence(t *testing.T) {
@@ -125,7 +187,7 @@ func TestModelPanelLayerPrecedence(t *testing.T) {
 	if !ok || len(nodes) == 0 {
 		t.Fatalf("layer = %T", view.Layer)
 	}
-	if _, ok := nodes[0].(ui.Picker); !ok {
-		t.Fatalf("layer[0] = %T, want model Picker", nodes[0])
+	if _, ok := nodes[0].(ui.Overlay); !ok {
+		t.Fatalf("layer[0] = %T, want small anchored Overlay", nodes[0])
 	}
 }

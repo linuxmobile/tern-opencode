@@ -2,6 +2,9 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -23,11 +26,151 @@ type modelOption struct {
 
 // modelPickerView is the model panel snapshot the renderer draws.
 type modelPickerView struct {
-	items    []modelOption
-	query    string
-	selected string
-	effort   string
-	current  string
+	items         []modelOption
+	query         string
+	selected      string
+	effort        string
+	current       string
+	currentEffort string
+	recent        []string
+	favorites     []string
+}
+
+func (mv *modelPickerView) isFavorite(value string) bool {
+	for _, f := range mv.favorites {
+		if f == value {
+			return true
+		}
+	}
+	return false
+}
+
+type modelHistory struct {
+	Recent    []string `json:"recent,omitempty"`
+	Favorites []string `json:"favorites,omitempty"`
+}
+
+func (a *App) modelHistoryPath() string {
+	if a.opts.DataDir == "" {
+		return ""
+	}
+	return filepath.Join(a.dataDir(), "model-history.json")
+}
+
+func (a *App) loadModelHistory() {
+	path := a.modelHistoryPath()
+	if path == "" {
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var h modelHistory
+	if json.Unmarshal(data, &h) != nil {
+		return
+	}
+	a.mu.Lock()
+	a.histRecent = h.Recent
+	a.histFavorites = h.Favorites
+	a.mu.Unlock()
+}
+
+func (a *App) saveModelHistory() {
+	path := a.modelHistoryPath()
+	if path == "" {
+		return
+	}
+	a.mu.Lock()
+	h := modelHistory{Recent: append([]string{}, a.histRecent...), Favorites: append([]string{}, a.histFavorites...)}
+	a.mu.Unlock()
+	data, err := json.Marshal(h)
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	_ = os.WriteFile(path, data, 0o644)
+}
+
+const maxRecentModels = 12
+
+func (a *App) recordRecent(value string) {
+	if value == "" {
+		return
+	}
+	a.mu.Lock()
+	out := []string{value}
+	for _, v := range a.histRecent {
+		if v != value {
+			out = append(out, v)
+		}
+	}
+	if len(out) > maxRecentModels {
+		out = out[:maxRecentModels]
+	}
+	a.histRecent = out
+	if a.modelPicker != nil && !a.modelPicker.isFavorite(value) {
+		rec := []string{value}
+		for _, v := range a.modelPicker.recent {
+			if v != value {
+				rec = append(rec, v)
+			}
+		}
+		if len(rec) > maxRecentModels {
+			rec = rec[:maxRecentModels]
+		}
+		a.modelPicker.recent = rec
+	}
+	a.mu.Unlock()
+	a.saveModelHistory()
+}
+
+func (a *App) toggleFavorite(value string) {
+	if value == "" {
+		return
+	}
+	a.mu.Lock()
+	found := false
+	var out []string
+	for _, f := range a.histFavorites {
+		if f == value {
+			found = true
+			continue
+		}
+		out = append(out, f)
+	}
+	if !found {
+		out = append(out, value)
+	}
+	a.histFavorites = out
+	if a.modelPicker != nil {
+		if found {
+			var favs []string
+			for _, f := range a.modelPicker.favorites {
+				if f != value {
+					favs = append(favs, f)
+				}
+			}
+			a.modelPicker.favorites = favs
+		} else {
+			a.modelPicker.favorites = append(a.modelPicker.favorites, value)
+		}
+	}
+	a.mu.Unlock()
+	a.saveModelHistory()
+	a.render()
+}
+
+func (a *App) toggleFavoriteSelected() {
+	a.mu.Lock()
+	var sel string
+	if a.modelPicker != nil {
+		sel = effectiveModelSelected(a.modelPicker, filteredModels(a.modelPicker))
+	}
+	a.mu.Unlock()
+	if sel != "" {
+		a.toggleFavorite(sel)
+	}
 }
 
 func (mv *modelPickerView) item(id string) *modelOption {
@@ -163,7 +306,14 @@ func (a *App) openModelPicker() {
 	}
 	a.mu.Lock()
 	a.picker = nil
-	mv := &modelPickerView{items: items, current: a.model.Model, selected: a.model.Model}
+	mv := &modelPickerView{
+		items:         items,
+		current:       a.model.Model,
+		currentEffort: a.model.Effort,
+		selected:      a.model.Model,
+		recent:        append([]string{}, a.histRecent...),
+		favorites:     append([]string{}, a.histFavorites...),
+	}
 	if mv.item(mv.selected) == nil {
 		mv.selected = items[0].Value
 	}
@@ -285,6 +435,9 @@ func (a *App) modelEffortPick(effort string) {
 
 // modelActivate applies the selected (or activated) model.
 func (a *App) modelActivate(id string) {
+	if strings.HasPrefix(id, "section:") {
+		return
+	}
 	a.mu.Lock()
 	mv := a.modelPicker
 	if mv == nil {
@@ -293,6 +446,10 @@ func (a *App) modelActivate(id string) {
 	}
 	if id == "" {
 		id = effectiveModelSelected(mv, filteredModels(mv))
+	} else if id != effectiveModelSelected(mv, filteredModels(mv)) {
+		if it := mv.item(id); it != nil {
+			mv.effort = mv.defaultEffort(it)
+		}
 	}
 	effort := mv.effort
 	a.mu.Unlock()
@@ -305,6 +462,7 @@ func (a *App) modelActivate(id string) {
 // pending before a session, one REST call in service mode, two
 // ordered ACP calls on the fallback path.
 func (a *App) applyModelEffort(model, effort string) {
+	a.recordRecent(model)
 	a.closeModelPicker()
 	sid := a.getSession()
 	if sid == "" {

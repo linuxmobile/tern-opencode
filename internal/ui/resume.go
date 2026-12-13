@@ -308,6 +308,9 @@ func (a *App) loadSessionByIDSvc(id string) {
 	a.applySessionFieldsLocked(sess)
 	a.model.FinishStreaming()
 	a.mu.Unlock()
+	if sess != nil && sess.Model != nil {
+		a.recordRecent(sess.Model.String())
+	}
 	a.refreshBaseline()
 	a.savePaneState()
 	a.render()

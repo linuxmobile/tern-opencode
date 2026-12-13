@@ -86,6 +86,8 @@ type App struct {
 	picker          *resumeView
 	modelPicker     *modelPickerView
 	providerNames   map[string]string
+	histRecent      []string
+	histFavorites   []string
 
 	childSurface  *tern.Surface
 	detailSurface *tern.Surface
@@ -187,6 +189,7 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 	app.sess = sess
 	app.model.Dir = app.cwd
 	app.loadPaneConfig()
+	app.loadModelHistory()
 	app.captureResumeToken()
 	if exe, err := os.Executable(); err == nil {
 		app.exePath = exe
@@ -1807,10 +1810,17 @@ func (a *App) onKey(k tern.Key) error {
 			a.modelMove(1)
 		case "enter":
 			a.modelActivate("")
-		case "tab", "right":
+		case "right":
 			a.modelCycleEffort(1)
 		case "left":
 			a.modelCycleEffort(-1)
+		case "tab":
+		case "f":
+			if ctrl {
+				a.toggleFavoriteSelected()
+			} else if text != "" {
+				a.modelType(text, false)
+			}
 		case "backspace":
 			a.modelType("", true)
 		default:
@@ -1875,7 +1885,10 @@ func (a *App) onKey(k tern.Key) error {
 		return nil
 	}
 
-	if !ctrl && len(name) == 1 && name[0] >= '1' && name[0] <= '9' {
+	a.mu.Lock()
+	plusOpen := a.plusOpen
+	a.mu.Unlock()
+	if plusOpen && !ctrl && len(name) == 1 && name[0] >= '1' && name[0] <= '9' {
 		if a.pickCompletionDigit(int(name[0] - '1')) {
 			return nil
 		}
@@ -1955,6 +1968,9 @@ func (a *App) onKey(k tern.Key) error {
 		a.render()
 		return nil
 	case "tab":
+		if a.pickCompletionDigit(0) {
+			return nil
+		}
 		a.cycleMode()
 		return nil
 	}

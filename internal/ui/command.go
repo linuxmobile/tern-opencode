@@ -415,6 +415,9 @@ func (a *App) setConfigArg(name, args string) {
 		return
 	}
 	if a.getSession() == "" {
+		if name == "model" {
+			a.recordRecent(args)
+		}
 		a.mu.Lock()
 		if name == "model" {
 			a.pendingModel = args
@@ -445,6 +448,9 @@ func (a *App) setConfigArg(name, args string) {
 				a.notice("/" + name + " failed: " + err.Error())
 				return
 			}
+			if name == "model" {
+				a.recordRecent(args)
+			}
 			a.mu.Lock()
 			if name == "model" {
 				a.model.Model = args
@@ -471,6 +477,9 @@ func (a *App) setConfigArg(name, args string) {
 		if err := client.SetConfigOption(ctx, sid, name, args); err != nil {
 			a.notice("/" + name + " failed: " + err.Error())
 			return
+		}
+		if name == "model" {
+			a.recordRecent(args)
 		}
 		a.mu.Lock()
 		if name == "model" {

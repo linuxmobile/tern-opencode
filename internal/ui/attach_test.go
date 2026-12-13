@@ -146,15 +146,15 @@ func TestPickCompletionDigit(t *testing.T) {
 	app := testApp()
 	app.model.Commands = []string{"help", "usage"}
 	app.model.SetDraft("/h")
-	app.onKey(ternKeyDigit("1"))
+	app.onKey(tern.Key{Name: "tab"})
 	if app.model.Draft != "/help " {
-		t.Fatalf("draft after digit command pick = %q", app.model.Draft)
+		t.Fatalf("draft after tab command pick = %q", app.model.Draft)
 	}
 	app.model.Files = []string{"docs/roadmap.md", "main.go"}
 	app.model.SetDraft("see @ma")
-	app.onKey(ternKeyDigit("1"))
+	app.onKey(tern.Key{Name: "tab"})
 	if app.model.Draft != "see @main.go " {
-		t.Fatalf("draft after digit file pick = %q", app.model.Draft)
+		t.Fatalf("draft after tab file pick = %q", app.model.Draft)
 	}
 	app.plusOpen = true
 	app.model.SetDraft("")
