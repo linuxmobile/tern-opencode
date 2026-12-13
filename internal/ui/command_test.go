@@ -22,6 +22,7 @@ func TestParseCommand(t *testing.T) {
 		{"!ls -la", "shell", "ls -la", true},
 		{"/compact", "", "", false},
 		{"/resume", "resume", "", true},
+		{"/link", "link", "", true},
 		{"hello world", "", "", false},
 		{"/", "", "", false},
 		{"/us", "", "", false},
@@ -31,6 +32,14 @@ func TestParseCommand(t *testing.T) {
 		if name != tc.name || args != tc.args || ok != tc.ok {
 			t.Errorf("parseCommand(%q) = %q,%q,%v want %q,%q,%v", tc.text, name, args, ok, tc.name, tc.args, tc.ok)
 		}
+	}
+}
+
+func TestSessionLink(t *testing.T) {
+	got := sessionLink("ses_1", "/tmp/my dir")
+	want := "topencode://session/ses_1?cwd=%2Ftmp%2Fmy+dir"
+	if got != want {
+		t.Fatalf("sessionLink = %q want %q", got, want)
 	}
 }
 

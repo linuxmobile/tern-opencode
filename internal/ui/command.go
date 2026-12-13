@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,7 +16,7 @@ import (
 
 // localCommands are the slash commands the surface handles itself.
 var localCommands = []string{
-	"help", "usage", "context", "diff", "export", "copy",
+	"help", "usage", "context", "diff", "export", "copy", "link",
 	"clear", "new", "resume", "continue", "model", "effort", "mode", "exit", "quit",
 }
 
@@ -27,6 +28,7 @@ var commandHelp = map[string]string{
 	"diff":     "file changes from this session",
 	"export":   "write the transcript to a markdown file",
 	"copy":     "copy the last reply to the clipboard",
+	"link":     "copy a link that reopens this session",
 	"clear":    "clear the transcript",
 	"new":      "start a new session",
 	"resume":   "pick a session to resume",
@@ -137,6 +139,8 @@ func (a *App) runLocal(name, args string) error {
 		a.exportTranscript(args)
 	case "copy":
 		a.copyLastReply()
+	case "link":
+		a.copySessionLink()
 	case "clear":
 		a.mu.Lock()
 		a.model.Entries = nil
@@ -336,6 +340,30 @@ func (a *App) exportMarkdownLocked() string {
 	return b.String()
 }
 
+// sessionLink builds the topencode:// link that reopens a session.
+func sessionLink(id, cwd string) string {
+	return "topencode://session/" + id + "?cwd=" + url.QueryEscape(cwd)
+}
+
+// writeClipboard puts text on the clipboard via OSC 52.
+func (a *App) writeClipboard(text string) {
+	a.writerMu.Lock()
+	fmt.Fprintf(os.Stdout, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(text)))
+	a.writerMu.Unlock()
+}
+
+// copySessionLink copies a reopen link for the current session.
+func (a *App) copySessionLink() {
+	sid := a.getSession()
+	if sid == "" {
+		a.notice("/link: no session yet — send a message first")
+		return
+	}
+	link := sessionLink(sid, a.cwd)
+	a.writeClipboard(link)
+	a.commandCard("/link", link)
+}
+
 // copyLastReply puts the last assistant reply on the clipboard via OSC 52.
 func (a *App) copyLastReply() {
 	a.mu.Lock()
@@ -355,9 +383,7 @@ func (a *App) copyLastReply() {
 		a.notice("/copy: reply too large to copy")
 		return
 	}
-	a.writerMu.Lock()
-	fmt.Fprintf(os.Stdout, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(text)))
-	a.writerMu.Unlock()
+	a.writeClipboard(text)
 	a.commandCard("/copy", fmt.Sprintf("copied last reply (%d chars)", len([]rune(text))))
 }
 

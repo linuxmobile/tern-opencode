@@ -223,4 +223,22 @@ if not IS_IOS then
 	tern.carly.context(function(cx: WindowCx): string?
 		return "OpenCode native chats via plugins.opencode exports: new_chat(cwd?), split_chat(cwd?), resume_last(cwd?), resume_chat(cwd?), chats(cwd?). Focused pane cwd: " .. focusedCwd(cx)
 	end)
+
+	local function urlDecode(s: string): string
+		local out = string.gsub(s, "+", " ")
+		out = string.gsub(out, "%%(%x%x)", function(hex: string): string
+			return string.char(tonumber(hex, 16) or 63)
+		end)
+		return out
+	end
+
+	tern.route.link(function(link: LinkRequest, cx: WindowCx): RouteDecision?
+		local id, query = string.match(link.url, "^topencode://session/([%w_%-]+)%??(.*)$")
+		if id == nil then
+			return nil
+		end
+		local dir = string.match(query or "", "cwd=([^&]+)")
+		launchChat(cx, "tab", " --session " .. posixQuote(id), if dir ~= nil then urlDecode(dir) else nil)
+		return { handled = true }
+	end)
 end
