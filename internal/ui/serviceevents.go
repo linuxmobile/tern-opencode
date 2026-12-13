@@ -163,12 +163,25 @@ func (a *App) applyServiceEvent(ev server.Event) {
 				out.WriteString(d.Error)
 			}
 			var meta struct {
-				Exit int `json:"exit"`
+				Exit  int `json:"exit"`
+				Files []struct {
+					File  string `json:"file"`
+					Patch string `json:"patch"`
+				} `json:"files"`
 			}
 			if len(d.Metadata) > 0 {
 				_ = json.Unmarshal(d.Metadata, &meta)
 			}
 			finishedTool = target.FinishToolEvent(d.ID, status, out.String(), media, meta.Exit, meta.Exit != 0)
+			if finishedTool != nil {
+				for _, f := range meta.Files {
+					if f.Patch != "" {
+						finishedTool.Diff = stripPatchPreamble(f.Patch)
+						finishedTool.DiffPath = f.File
+						break
+					}
+				}
+			}
 		}
 	case "session.execution.started":
 		target.Working = true

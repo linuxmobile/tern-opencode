@@ -215,29 +215,14 @@ func (a *App) usageText(full bool) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// createdDiff synthesizes an added-lines diff for a file a write tool
-// created without sending diff items, or "" when not applicable.
+// createdDiff renders an added-lines diff for a file a write tool
+// created, from the content the tool itself sent, or "" when not
+// applicable.
 func (a *App) createdDiff(t *Tool) string {
-	if t.Diff != "" || t.DiffPath == "" || !strings.Contains(t.Output, "Created file") {
+	if t.Diff != "" || t.DiffPath == "" || t.InputContent == "" || !strings.Contains(t.Output, "Created file") {
 		return ""
 	}
-	path := t.DiffPath
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(a.cwd, path)
-	}
-	path = filepath.Clean(path)
-	if !withinDir(a.cwd, path) {
-		return ""
-	}
-	data, err := os.ReadFile(path)
-	if err != nil || len(data) > 128<<10 {
-		return ""
-	}
-	var b strings.Builder
-	for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
-		b.WriteString("+" + line + "\n")
-	}
-	return b.String()
+	return buildUnifiedDiff("", t.InputContent)
 }
 
 // showDiff adds a card with every tool diff of the session.

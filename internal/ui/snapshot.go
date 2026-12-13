@@ -118,10 +118,13 @@ func (m *Model) addSnapshotTool(msg server.Message, part server.Part) {
 	}
 	tool.Status = snapshotToolStatus(part.State.Status)
 	var input struct {
-		Path     string `json:"path"`
-		FilePath string `json:"filePath"`
-		OldText  string `json:"oldText"`
-		NewText  string `json:"newText"`
+		Path      string `json:"path"`
+		FilePath  string `json:"filePath"`
+		OldText   string `json:"oldText"`
+		NewText   string `json:"newText"`
+		OldString string `json:"oldString"`
+		NewString string `json:"newString"`
+		Content   string `json:"content"`
 	}
 	if len(part.State.Input) > 0 {
 		_ = json.Unmarshal(part.State.Input, &input)
@@ -162,6 +165,11 @@ func (m *Model) addSnapshotTool(msg server.Message, part server.Part) {
 		Exit      int    `json:"exit"`
 		SessionID string `json:"sessionID"`
 		Title     string `json:"title"`
+		Files     []struct {
+			File   string `json:"file"`
+			Patch  string `json:"patch"`
+			Status string `json:"status"`
+		} `json:"files"`
 	}
 	if len(part.State.Metadata) > 0 {
 		_ = json.Unmarshal(part.State.Metadata, &meta)
@@ -176,9 +184,27 @@ func (m *Model) addSnapshotTool(msg server.Message, part server.Part) {
 	if meta.Title != "" {
 		tool.Title = meta.Title
 	}
-	if input.OldText != "" || input.NewText != "" {
-		tool.Diff = buildUnifiedDiff(input.OldText, input.NewText)
-		tool.DiffPath = input.Path
+	tool.InputContent = input.Content
+	for _, f := range meta.Files {
+		if f.Patch != "" {
+			tool.Diff = stripPatchPreamble(f.Patch)
+			tool.DiffPath = f.File
+			break
+		}
+	}
+	if tool.Diff == "" {
+		oldText, newText := input.OldString, input.NewString
+		if oldText == "" && newText == "" {
+			oldText, newText = input.OldText, input.NewText
+		}
+		switch {
+		case oldText != "" || newText != "":
+			tool.Diff = buildUnifiedDiff(oldText, newText)
+			tool.DiffPath = input.Path
+		case tool.Name == "write" && input.Content != "" && strings.Contains(output.String(), "Created file"):
+			tool.Diff = buildUnifiedDiff("", input.Content)
+			tool.DiffPath = input.Path
+		}
 	}
 	body := acp.UpdateBody{Name: part.Name, ToolCallID: part.ID, RawInput: part.State.Input, Status: tool.Status}
 	if items := tool.deriveTarget(m, body); len(items) > 0 {

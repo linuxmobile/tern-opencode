@@ -138,21 +138,17 @@ func TestDiffCard(t *testing.T) {
 }
 
 func TestDiffCardCreatedFile(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("one\ntwo\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	app := testApp()
-	app.cwd = dir
 	app.model.Entries = []Entry{
-		{Kind: EntryTool, Tool: &Tool{ID: "c1", DiffPath: filepath.Join(dir, "new.txt"), Output: "Created file successfully: new.txt"}},
+		{Kind: EntryTool, Tool: &Tool{ID: "c1", DiffPath: "new.txt", InputContent: "one\ntwo\n", Output: "Created file successfully: new.txt"}},
 	}
 	if err := app.runLocal("diff", ""); err != nil {
 		t.Fatal(err)
 	}
 	last := app.model.Entries[len(app.model.Entries)-1]
-	if last.Kind != EntryCommand || len(last.Diffs) != 1 || last.Diffs[0].Text != "+one\n+two\n" {
-		t.Fatalf("created diff card = %+v", last)
+	want := "@@ -0,0 +1,2 @@\n+one\n+two\n"
+	if last.Kind != EntryCommand || len(last.Diffs) != 1 || last.Diffs[0].Text != want {
+		t.Fatalf("created diff card = %+v, want diff %q", last, want)
 	}
 }
 

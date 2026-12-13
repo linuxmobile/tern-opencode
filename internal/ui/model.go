@@ -49,6 +49,9 @@ type Tool struct {
 	Media      []entryAttachment
 	Diff       string
 	DiffPath   string
+	// InputContent is a write tool's full new content, kept so a
+	// created file can render its added-lines diff without disk.
+	InputContent string
 	Exit       int
 	HasExit    bool
 	Awaiting   bool
@@ -490,6 +493,9 @@ func (tool *Tool) deriveTarget(m *Model, b acp.UpdateBody) []planItem {
 	if desc := str("description"); desc != "" {
 		tool.Intent = desc
 	}
+	if c := str("content"); c != "" && strings.EqualFold(tool.Name, "write") {
+		tool.InputContent = c
+	}
 	var plan []planItem
 	if strings.EqualFold(tool.Name, "todowrite") {
 		plan = parseTodoList(raw)
@@ -677,16 +683,150 @@ func clamp(v, lo, hi int) int {
 	return v
 }
 
+type diffOp struct {
+	kind byte // ' ', '-', '+'
+	line string
+}
+
+// splitDiffLines splits text into lines without a trailing phantom.
+func splitDiffLines(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+}
+
+// diffLineOps computes a minimal line edit script (LCS) from a to
+// b. Oversized inputs fall back to one replace-all hunk.
+func diffLineOps(a, b []string) []diffOp {
+	if len(a)*len(b) > 1_000_000 {
+		ops := make([]diffOp, 0, len(a)+len(b))
+		for _, l := range a {
+			ops = append(ops, diffOp{'-', l})
+		}
+		for _, l := range b {
+			ops = append(ops, diffOp{'+', l})
+		}
+		return ops
+	}
+	n, m := len(a), len(b)
+	dp := make([][]int, n+1)
+	for i := range dp {
+		dp[i] = make([]int, m+1)
+	}
+	for i := n - 1; i >= 0; i-- {
+		for j := m - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				dp[i][j] = dp[i+1][j+1] + 1
+			} else if dp[i+1][j] >= dp[i][j+1] {
+				dp[i][j] = dp[i+1][j]
+			} else {
+				dp[i][j] = dp[i][j+1]
+			}
+		}
+	}
+	ops := []diffOp{}
+	i, j := 0, 0
+	for i < n && j < m {
+		switch {
+		case a[i] == b[j]:
+			ops = append(ops, diffOp{' ', a[i]})
+			i++
+			j++
+		case dp[i+1][j] >= dp[i][j+1]:
+			ops = append(ops, diffOp{'-', a[i]})
+			i++
+		default:
+			ops = append(ops, diffOp{'+', b[j]})
+			j++
+		}
+	}
+	for ; i < n; i++ {
+		ops = append(ops, diffOp{'-', a[i]})
+	}
+	for ; j < m; j++ {
+		ops = append(ops, diffOp{'+', b[j]})
+	}
+	return ops
+}
+
+// buildUnifiedDiff renders oldText → newText as unified hunks with
+// three lines of context and @@ headers.
 func buildUnifiedDiff(oldText, newText string) string {
 	if oldText == newText {
 		return ""
 	}
-	var b strings.Builder
-	for _, line := range strings.Split(oldText, "\n") {
-		b.WriteString("-" + line + "\n")
+	ops := diffLineOps(splitDiffLines(oldText), splitDiffLines(newText))
+	const ctx = 3
+	// Line numbers before each op, for hunk headers.
+	oldAt := make([]int, len(ops)+1)
+	newAt := make([]int, len(ops)+1)
+	oldAt[0], newAt[0] = 1, 1
+	for i, op := range ops {
+		oldAt[i+1], newAt[i+1] = oldAt[i], newAt[i]
+		if op.kind != '+' {
+			oldAt[i+1]++
+		}
+		if op.kind != '-' {
+			newAt[i+1]++
+		}
 	}
-	for _, line := range strings.Split(newText, "\n") {
-		b.WriteString("+" + line + "\n")
+	changes := []int{}
+	for i, op := range ops {
+		if op.kind != ' ' {
+			changes = append(changes, i)
+		}
+	}
+	if len(changes) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	prevEnd := 0
+	for ci := 0; ci < len(changes); {
+		first := changes[ci]
+		last := first
+		for ci+1 < len(changes) && changes[ci+1]-last <= 2*ctx {
+			ci++
+			last = changes[ci]
+		}
+		ci++
+		start := max(prevEnd, first-ctx)
+		end := min(len(ops), last+ctx+1)
+		oldCount, newCount := 0, 0
+		for _, op := range ops[start:end] {
+			if op.kind != '+' {
+				oldCount++
+			}
+			if op.kind != '-' {
+				newCount++
+			}
+		}
+		oldStart, newStart := oldAt[start], newAt[start]
+		if oldCount == 0 {
+			oldStart--
+		}
+		if newCount == 0 {
+			newStart--
+		}
+		fmt.Fprintf(&b, "@@ -%d,%d +%d,%d @@\n", oldStart, oldCount, newStart, newCount)
+		for _, op := range ops[start:end] {
+			b.WriteByte(op.kind)
+			b.WriteString(op.line)
+			b.WriteByte('\n')
+		}
+		prevEnd = end
 	}
 	return b.String()
+}
+
+// stripPatchPreamble drops an upstream patch's Index:/=== banner,
+// keeping the standard unified diff from its --- header on.
+func stripPatchPreamble(patch string) string {
+	if idx := strings.Index(patch, "\n--- "); idx >= 0 {
+		return patch[idx+1:]
+	}
+	if strings.HasPrefix(patch, "--- ") {
+		return patch
+	}
+	return patch
 }

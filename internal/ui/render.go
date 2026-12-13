@@ -47,7 +47,7 @@ func toolOutputNode(t *Tool) tern.Element {
 	if name == "bash" || name == "shell" || name == "exec" {
 		shell = true
 	}
-	if shell || strings.Contains(t.Output, "\x1b[") {
+	if shell {
 		return ui.Ansi{Common: ui.Common{Key: "out"}, Text: t.Output}
 	}
 	code := ui.Code{Common: ui.Common{Key: "out"}, Text: t.Output, Lang: "text"}
