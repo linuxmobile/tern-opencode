@@ -313,6 +313,7 @@ func welcomeNode(m *Model, h handlers) tern.Element {
 			logo,
 			ui.Col{
 				Common: ui.Common{Key: "brand"},
+				Gap:    ui.GapXS,
 				Children: ui.Nodes(
 					ui.Text{
 						Common: ui.Common{Key: "wordmark", Role: "omp.welcome.wordmark"},
@@ -332,13 +333,15 @@ func welcomeNode(m *Model, h handlers) tern.Element {
 		Common: ui.Common{Key: "welcome", Role: "omp.welcome"},
 		Children: ui.Nodes(
 			lockup,
+			ui.Spacer{Common: ui.Common{Key: "gap1"}, Size: ui.GapSM},
 			ui.Row{
 				Common:   ui.Common{Key: "meta", Role: "topencode.welcome.meta"},
 				Align:    ui.AlignCenter,
-				Gap:      ui.GapXS,
+				Gap:      ui.GapSM,
 				Wrap:     true,
 				Children: ui.Nodes(meta...),
 			},
+			ui.Spacer{Common: ui.Common{Key: "gap2"}, Size: ui.GapSM},
 			suggestions,
 		),
 	}
@@ -346,7 +349,15 @@ func welcomeNode(m *Model, h handlers) tern.Element {
 
 func transcript(m *Model, h handlers) []tern.Element {
 	if len(m.Entries) == 0 {
-		return []tern.Element{welcomeNode(m, h)}
+		return []tern.Element{
+			ui.Spacer{Common: ui.Common{Key: "welcome-top", Grow: 1}, Size: ui.GapLG},
+			ui.Col{
+				Common:   ui.Common{Key: "welcome-col"},
+				Align:    ui.AlignCenter,
+				Children: ui.Nodes(welcomeNode(m, h)),
+			},
+			ui.Spacer{Common: ui.Common{Key: "welcome-bottom", Grow: 1}, Size: ui.GapLG},
+		}
 	}
 	nodes := make([]tern.Element, 0, len(m.Entries))
 	for i, e := range m.Entries {

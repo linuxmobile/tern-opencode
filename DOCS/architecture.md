@@ -137,7 +137,10 @@ One binary, two personalities selected by `argv[0]` basename:
 | `session/request_permission` | in-place approval on the tool card (`y/a/n`) |
 | `elicitation/create` (form) | `questions` flow in the dock; decline on cancel |
 
-**Surface** (`internal/ui`): inline surface, `Chat: true`,
+**Surface** (`internal/ui`): screen surface (fills the pane: composer
+pinned at the bottom, the welcome hero centered; an inline surface leaves
+the composer right under the hero when launched at a prompt, which crowds
+the intro art), `Chat: true`,
 `Role: "topencode.chat"`, sans font, title `OpenCode · <dir>` until the
 session title lands by OSC 0 after open. Regions
 `main` (transcript) / `dock` (composer: editor + model/effort chips +

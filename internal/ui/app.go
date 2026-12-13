@@ -162,7 +162,7 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 	go app.loadFiles()
 
 	sf, err := sess.Open(tern.SurfaceOptions{
-		Mode:  tern.Inline,
+		Mode:  tern.Screen,
 		Title: "OpenCode · " + filepath.Base(app.cwd),
 		Role:  roleApp + ".chat",
 		Chat:  true,
