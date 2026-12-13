@@ -131,6 +131,7 @@ type App struct {
 	compKind      string
 	sentDraft     string
 	sentCursor16  int
+	fastDirty     bool
 	lastTitle     string
 	logoBlob      string
 	catalogModels []catalogModel
@@ -350,6 +351,14 @@ func (a *App) renderLoop(ctx context.Context) {
 			a.mu.Unlock()
 			_ = surface.Render(view)
 			a.mu.Lock()
+			// Fast-path text ops moved the frontend buffer past
+			// the SDK's sent tree; if this render's text differs,
+			// the diff may emit nothing (submit-clear), leaving
+			// stuck optimistic text. Force an authoritative replace.
+			if a.fastDirty && a.sentDraft != sentDraft {
+				_ = surface.Send(tern.OpText(composerFocusID, "replace", sentDraft))
+			}
+			a.fastDirty = false
 			a.sentDraft, a.sentCursor16 = sentDraft, sentCursor16
 			a.compMounted = false
 			a.compKind = ""

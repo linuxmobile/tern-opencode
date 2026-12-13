@@ -1564,13 +1564,16 @@ func (a *App) tryTypingOps() bool {
 	if displayCursor != a.sentCursor16 {
 		ops = append(ops, tern.OpSet(composerFocusID, map[string]any{"cursor": displayCursor}))
 	}
+	textOps := 0
 	switch {
 	case a.sentDraft != "" && strings.HasPrefix(displayText, a.sentDraft):
 		if suffix := displayText[len(a.sentDraft):]; suffix != "" {
 			ops = append(ops, tern.OpText(composerFocusID, "append", suffix))
+			textOps++
 		}
 	case displayText != a.sentDraft:
 		ops = append(ops, tern.OpText(composerFocusID, "replace", displayText))
+		textOps++
 	}
 	if len(ops) == 0 {
 		a.sentDraft = displayText
@@ -1582,6 +1585,9 @@ func (a *App) tryTypingOps() bool {
 	}
 	a.sentDraft = displayText
 	a.sentCursor16 = displayCursor
+	if textOps > 0 {
+		a.fastDirty = true
+	}
 	return true
 }
 
