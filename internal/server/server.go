@@ -146,7 +146,12 @@ func (c *Client) subscribeOnce(ctx context.Context, onEvent func(Event)) error {
 		return err
 	}
 	req.Header.Set("Accept", "text/event-stream")
-	resp, err := c.do(req)
+	if c.Password != "" {
+		req.SetBasicAuth(c.Username, c.Password)
+	}
+	// No total timeout here: an event stream is open-ended and the
+	// request context governs its lifetime.
+	resp, err := (&http.Client{}).Do(req)
 	if err != nil {
 		return err
 	}

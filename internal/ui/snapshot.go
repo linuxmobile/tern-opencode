@@ -1,0 +1,167 @@
+package ui
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/linuxmobile/tern-opencode/internal/acp"
+	server "github.com/linuxmobile/tern-opencode/internal/server"
+)
+
+// buildSnapshot fills m's entries from a session's messages
+// (newest-first as served) in chronological order. Unknown part
+// types are skipped; empty reasoning parts (encrypted provider
+// content) produce no entry.
+func buildSnapshot(m *Model, msgs []server.Message) {
+	m.Entries = nil
+	for i := len(msgs) - 1; i >= 0; i-- {
+		msg := msgs[i]
+		switch msg.Type {
+		case "user":
+			text := msg.Text
+			var atts []entryAttachment
+			for _, part := range msg.Content {
+				switch part.Type {
+				case "text":
+					text += part.Text
+				case "file":
+					name := part.Filename
+					if name == "" {
+						name = part.Name
+					}
+					if name == "" {
+						name = "file"
+					}
+					atts = append(atts, entryAttachment{Name: name, Mime: part.Mime})
+				}
+			}
+			m.AddUser(text, atts)
+		case "assistant":
+			for _, part := range msg.Content {
+				switch part.Type {
+				case "reasoning":
+					if strings.TrimSpace(part.Text) == "" {
+						continue
+					}
+					m.Entries = append(m.Entries, Entry{
+						Kind: EntryThought, ID: msg.ID, Text: part.Text,
+						StartedMs: partStart(part, msg), FinishedMs: partEnd(part, msg),
+					})
+				case "text":
+					if part.Text == "" {
+						continue
+					}
+					m.Entries = append(m.Entries, Entry{
+						Kind: EntryReply, ID: msg.ID, Text: part.Text,
+						StartedMs: partStart(part, msg), FinishedMs: partEnd(part, msg),
+					})
+				case "tool":
+					m.addSnapshotTool(msg, part)
+				}
+			}
+		}
+	}
+}
+
+func partStart(part server.Part, msg server.Message) int64 {
+	if part.Time != nil && part.Time.Created > 0 {
+		return part.Time.Created
+	}
+	return msg.Time.Created
+}
+
+func partEnd(part server.Part, msg server.Message) int64 {
+	if part.Time != nil && part.Time.Completed > 0 {
+		return part.Time.Completed
+	}
+	return msg.Time.Completed
+}
+
+// addSnapshotTool folds one tool part into a tool entry, reusing
+// the live target derivation (including todowrite plan extraction).
+func (m *Model) addSnapshotTool(msg server.Message, part server.Part) {
+	tool := &Tool{
+		ID:         part.ID,
+		Name:       part.Name,
+		Kind:       snapshotToolKind(part.Name),
+		StartedMs:  partStart(part, msg),
+		TargetKind: "text",
+	}
+	if tool.StartedMs == 0 {
+		tool.StartedMs = msg.Time.Created
+	}
+	entry := Entry{Kind: EntryTool, ID: part.ID, Tool: tool}
+	m.Entries = append(m.Entries, entry)
+	if part.State == nil {
+		return
+	}
+	tool.Status = snapshotToolStatus(part.State.Status)
+	var output strings.Builder
+	for _, c := range part.State.Content {
+		if c.Type == "text" {
+			output.WriteString(c.Text)
+		}
+	}
+	tool.Output = output.String()
+	var meta struct {
+		Exit      int    `json:"exit"`
+		SessionID string `json:"sessionID"`
+		Title     string `json:"title"`
+	}
+	if len(part.State.Metadata) > 0 {
+		_ = json.Unmarshal(part.State.Metadata, &meta)
+	}
+	if meta.Exit != 0 {
+		tool.Exit = meta.Exit
+		tool.HasExit = true
+	}
+	if meta.SessionID != "" {
+		tool.ChildID = meta.SessionID
+	}
+	if meta.Title != "" {
+		tool.Title = meta.Title
+	}
+	var input struct {
+		Path    string `json:"path"`
+		OldText string `json:"oldText"`
+		NewText string `json:"newText"`
+	}
+	if len(part.State.Input) > 0 {
+		_ = json.Unmarshal(part.State.Input, &input)
+	}
+	if input.OldText != "" || input.NewText != "" {
+		tool.Diff = buildUnifiedDiff(input.OldText, input.NewText)
+		tool.DiffPath = input.Path
+	}
+	body := acp.UpdateBody{Name: part.Name, ToolCallID: part.ID, RawInput: part.State.Input, Status: tool.Status}
+	if items := tool.deriveTarget(m, body); len(items) > 0 {
+		m.SetPlan(items)
+	}
+	if end := partEnd(part, msg); end > tool.StartedMs {
+		tool.TookMs = end - tool.StartedMs
+	}
+}
+
+func snapshotToolKind(name string) string {
+	switch strings.ToLower(name) {
+	case "shell", "bash":
+		return "execute"
+	case "webfetch", "websearch":
+		return "fetch"
+	case "task":
+		return "think"
+	default:
+		return "other"
+	}
+}
+
+func snapshotToolStatus(status string) string {
+	switch status {
+	case "completed", "failed", "cancelled":
+		return status
+	case "running", "in_progress", "pending":
+		return "in_progress"
+	default:
+		return "pending"
+	}
+}

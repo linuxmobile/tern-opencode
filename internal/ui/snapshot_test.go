@@ -1,0 +1,87 @@
+package ui
+
+import (
+	"encoding/json"
+	"testing"
+
+	server "github.com/linuxmobile/tern-opencode/internal/server"
+)
+
+func snapshotFixture(t *testing.T) []server.Message {
+	t.Helper()
+	raw := `[
+	 {"id":"msg_a2","time":{"created":2000,"completed":2600},"type":"assistant","agent":"build","model":{"id":"m1","providerID":"p1"},"content":[
+	   {"type":"reasoning","text":"thinking silently"},
+	   {"type":"tool","id":"call_1","name":"shell","state":{"status":"completed","input":{"command":"seq 1 3"},"content":[{"type":"text","text":"1\n2\n3\n"}],"metadata":{"exit":0}},"time":{"created":2100,"completed":2400}},
+	   {"type":"text","text":"Done."}
+	 ]},
+	 {"id":"msg_a1","time":{"created":1000,"completed":1500},"type":"assistant","content":[
+	   {"type":"reasoning","text":""},
+	   {"type":"text","text":"Running that command now."}
+	 ]},
+	 {"id":"msg_u1","time":{"created":500},"type":"user","text":"Run seq 1 3. Then say done."}
+	]`
+	var msgs []server.Message
+	if err := json.Unmarshal([]byte(raw), &msgs); err != nil {
+		t.Fatal(err)
+	}
+	return msgs
+}
+
+func TestBuildSnapshot(t *testing.T) {
+	m := &Model{Dir: "/ws"}
+	buildSnapshot(m, snapshotFixture(t))
+	kinds := []string{}
+	for _, e := range m.Entries {
+		kinds = append(kinds, e.Kind)
+	}
+	want := []string{EntryUser, EntryReply, EntryThought, EntryTool, EntryReply}
+	if len(kinds) != len(want) {
+		t.Fatalf("entry kinds = %v, want %v (all: %+v)", kinds, want, m.Entries)
+	}
+	for i := range want {
+		if kinds[i] != want[i] {
+			t.Fatalf("entry[%d] = %s, want %s", i, kinds[i], want[i])
+		}
+	}
+	tool := m.Entries[3].Tool
+	if tool.Name != "shell" || tool.Kind != "execute" || tool.Status != "completed" {
+		t.Fatalf("tool = %+v", tool)
+	}
+	if tool.Target != "seq 1 3" || tool.TargetKind != "command" {
+		t.Fatalf("tool target = %+v", tool)
+	}
+	if tool.Output != "1\n2\n3\n" || tool.TookMs != 300 {
+		t.Fatalf("tool output/took = %q/%d", tool.Output, tool.TookMs)
+	}
+	reply := m.Entries[4]
+	if reply.FinishedMs != 2600 || reply.Streaming {
+		t.Fatalf("final reply = %+v", reply)
+	}
+}
+
+func TestBuildSnapshotTodowrite(t *testing.T) {
+	raw := `[
+	 {"id":"msg_t","time":{"created":100},"type":"assistant","content":[
+	   {"type":"tool","id":"call_t","name":"todowrite","state":{"status":"completed","input":{"todos":[{"content":"One","status":"completed"},{"content":"Two","status":"in_progress"}]},"content":[{"type":"text","text":"ok"}]},"time":{"created":100,"completed":200}}
+	 ]}
+	]`
+	var msgs []server.Message
+	if err := json.Unmarshal([]byte(raw), &msgs); err != nil {
+		t.Fatal(err)
+	}
+	m := &Model{Dir: "/ws"}
+	buildSnapshot(m, msgs)
+	plans := 0
+	for _, e := range m.Entries {
+		if e.Kind == EntryPlan {
+			plans++
+			if len(e.Plan) != 2 || e.Plan[1].Status != "in_progress" {
+				t.Fatalf("plan = %+v", e.Plan)
+			}
+		}
+	}
+	if plans != 1 {
+		t.Fatalf("plan entries = %d, entries=%+v", plans, m.Entries)
+	}
+}

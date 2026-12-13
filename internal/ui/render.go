@@ -72,7 +72,7 @@ func toolStatus(status string) ui.RunState {
 		return ui.Errored
 	case "cancelled":
 		return ui.Cancelled
-	case "in_progress", "pending":
+	case "in_progress", "pending", "running":
 		return ui.Running
 	default:
 		return ui.Pending

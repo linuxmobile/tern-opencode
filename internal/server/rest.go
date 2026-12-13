@@ -1,0 +1,332 @@
+package server
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// ModelRef is a session's selected model (effort rides as variant).
+type ModelRef struct {
+	ID         string `json:"id"`
+	ProviderID string `json:"providerID"`
+	Variant    string `json:"variant,omitempty"`
+}
+
+// String renders the ref as provider/model for the bar selects.
+func (r ModelRef) String() string {
+	if r.ProviderID == "" {
+		return r.ID
+	}
+	return r.ProviderID + "/" + r.ID
+}
+
+// Session is one v2 session record (lenient subset).
+type Session struct {
+	ID       string     `json:"id"`
+	Title    string     `json:"title"`
+	Agent    string     `json:"agent"`
+	Model    *ModelRef  `json:"model"`
+	Cost     float64    `json:"cost"`
+	Tokens   TokenUsage `json:"tokens"`
+	Location struct {
+		Directory string `json:"directory"`
+	} `json:"location"`
+	Time struct {
+		Created int64 `json:"created"`
+		Updated int64 `json:"updated"`
+	} `json:"time"`
+}
+
+// TokenUsage is a session's cumulative token accounting.
+type TokenUsage struct {
+	Input     int64 `json:"input"`
+	Output    int64 `json:"output"`
+	Reasoning int64 `json:"reasoning"`
+	Cache     struct {
+		Read  int64 `json:"read"`
+		Write int64 `json:"write"`
+	} `json:"cache"`
+}
+
+// PartTime carries a tool part's lifecycle timestamps (ms).
+type PartTime struct {
+	Created   int64 `json:"created"`
+	Ran       int64 `json:"ran"`
+	Completed int64 `json:"completed"`
+}
+
+// Part is one message content part (lenient subset).
+type Part struct {
+	Type     string         `json:"type"`
+	ID       string         `json:"id"`
+	Name     string         `json:"name"`
+	Text     string         `json:"text"`
+	State    *ToolPartState `json:"state"`
+	Time     *PartTime      `json:"time"`
+	Filename string         `json:"filename"`
+	Mime     string         `json:"mime"`
+}
+
+// ToolPartState is a tool part's execution state.
+type ToolPartState struct {
+	Status   string          `json:"status"`
+	Input    json.RawMessage `json:"input"`
+	Content  []Part          `json:"content"`
+	Metadata json.RawMessage `json:"metadata"`
+}
+
+// Message is one v2 session message (lenient subset).
+type Message struct {
+	ID      string     `json:"id"`
+	Type    string     `json:"type"`
+	Text    string     `json:"text"`
+	Agent   string     `json:"agent"`
+	Model   *ModelRef  `json:"model"`
+	Cost    float64    `json:"cost"`
+	Tokens  TokenUsage `json:"tokens"`
+	Finish  string     `json:"finish"`
+	Content []Part     `json:"content"`
+	Time    struct {
+		Created   int64 `json:"created"`
+		Completed int64 `json:"completed"`
+	} `json:"time"`
+}
+
+func (c *Client) getJSON(ctx context.Context, path string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Base+path, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("GET %s: status %d", path, resp.StatusCode)
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+func (c *Client) sendJSON(ctx context.Context, method, path string, body any, out any) error {
+	var reader *strings.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		reader = strings.NewReader(string(data))
+	} else {
+		reader = strings.NewReader("{}")
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.Base+path, reader)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("%s %s: status %d", method, path, resp.StatusCode)
+	}
+	if out != nil && resp.ContentLength != 0 {
+		return json.NewDecoder(resp.Body).Decode(out)
+	}
+	return nil
+}
+
+type listResponse[T any] struct {
+	Data []T `json:"data"`
+}
+
+type oneResponse[T any] struct {
+	Data T `json:"data"`
+}
+
+// CreateSession creates a session located in dir.
+func (c *Client) CreateSession(ctx context.Context, dir string) (*Session, error) {
+	body := map[string]any{}
+	if dir != "" {
+		body["location"] = map[string]string{"directory": dir}
+	}
+	var resp oneResponse[Session]
+	if err := c.sendJSON(ctx, http.MethodPost, "/api/session", body, &resp); err != nil {
+		return nil, err
+	}
+	return &resp.Data, nil
+}
+
+// GetSession fetches one session record.
+func (c *Client) GetSession(ctx context.Context, id string) (*Session, error) {
+	var resp oneResponse[Session]
+	if err := c.getJSON(ctx, "/api/session/"+id, &resp); err != nil {
+		return nil, err
+	}
+	return &resp.Data, nil
+}
+
+// ListSessions lists recent sessions (one page is enough for the
+// caller here; the server orders newest first).
+func (c *Client) ListSessions(ctx context.Context) ([]Session, error) {
+	var resp listResponse[Session]
+	if err := c.getJSON(ctx, "/api/session?limit=100", &resp); err != nil {
+		return nil, err
+	}
+	return resp.Data, nil
+}
+
+// Messages returns the session's messages, newest first.
+func (c *Client) Messages(ctx context.Context, id string) ([]Message, error) {
+	var resp listResponse[Message]
+	if err := c.getJSON(ctx, "/api/session/"+id+"/message?limit=1000", &resp); err != nil {
+		return nil, err
+	}
+	return resp.Data, nil
+}
+
+// PromptFile is one file attachment for a prompt.
+type PromptFile struct {
+	URI  string
+	Name string
+	Data string // base64 inline data, when URI is empty
+	Mime string
+}
+
+// Prompt sends a prompt turn (enqueue; completion arrives via SSE).
+func (c *Client) Prompt(ctx context.Context, id, text string, files []PromptFile, skills []string) error {
+	body := map[string]any{"text": text}
+	if len(files) > 0 {
+		attachments := make([]map[string]any, 0, len(files))
+		for _, f := range files {
+			entry := map[string]any{}
+			if f.Data != "" {
+				entry["data"] = f.Data
+				entry["mime"] = f.Mime
+				entry["source"] = map[string]string{"type": "inline"}
+			} else {
+				entry["uri"] = f.URI
+				entry["source"] = map[string]string{"type": "uri", "uri": f.URI}
+			}
+			if f.Name != "" {
+				entry["name"] = f.Name
+			}
+			attachments = append(attachments, entry)
+		}
+		body["files"] = attachments
+	}
+	if len(skills) > 0 {
+		sk := make([]map[string]string, 0, len(skills))
+		for _, s := range skills {
+			sk = append(sk, map[string]string{"id": s})
+		}
+		body["skills"] = sk
+	}
+	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/prompt", body, nil)
+}
+
+// Interrupt aborts the session's running turn.
+func (c *Client) Interrupt(ctx context.Context, id string) error {
+	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/interrupt", map[string]any{}, nil)
+}
+
+// SetModel switches the session model (variant carries effort).
+func (c *Client) SetModel(ctx context.Context, id string, ref ModelRef) error {
+	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/model", map[string]any{"model": ref}, nil)
+}
+
+// SetAgent switches the session agent (mode).
+func (c *Client) SetAgent(ctx context.Context, id, agent string) error {
+	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/agent", map[string]any{"agent": agent}, nil)
+}
+
+// ReplyPermission answers a permission request: once|always|reject.
+func (c *Client) ReplyPermission(ctx context.Context, sessionID, requestID, decision string) error {
+	path := "/api/session/" + sessionID + "/permission/" + requestID + "/reply"
+	return c.sendJSON(ctx, http.MethodPost, path, map[string]any{"decision": decision}, nil)
+}
+
+// ReplyForm answers a form (question) with a key→value answer map.
+func (c *Client) ReplyForm(ctx context.Context, sessionID, formID string, answer map[string]any) error {
+	path := "/api/session/" + sessionID + "/form/" + formID + "/reply"
+	return c.sendJSON(ctx, http.MethodPost, path, map[string]any{"answer": answer}, nil)
+}
+
+// CancelForm dismisses a pending form.
+func (c *Client) CancelForm(ctx context.Context, sessionID, formID string) error {
+	path := "/api/session/" + sessionID + "/form/" + formID
+	return c.sendJSON(ctx, http.MethodDelete, path, nil, nil)
+}
+
+var serveURLPattern = regexp.MustCompile(`http://127\.0\.0\.1:\d+`)
+
+// Spawn starts a private long-lived serve in dir with a random
+// password and returns its client and process (caller stops it).
+func Spawn(ctx context.Context, bin, dir string) (*Client, *exec.Cmd, error) {
+	if bin == "" {
+		return nil, nil, fmt.Errorf("no opencode binary")
+	}
+	secret := make([]byte, 16)
+	if _, err := rand.Read(secret); err != nil {
+		return nil, nil, err
+	}
+	password := hex.EncodeToString(secret)
+	cmd := exec.CommandContext(ctx, bin, "serve", "--port", "0", "--hostname", "127.0.0.1", "--log-level", "warn")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "OPENCODE_SERVER_PASSWORD="+password)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, nil, err
+	}
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Start(); err != nil {
+		return nil, nil, err
+	}
+	base, err := readServeURL(ctx, stdout)
+	if err != nil {
+		_ = cmd.Process.Kill()
+		return nil, nil, err
+	}
+	user := os.Getenv("OPENCODE_SERVER_USERNAME")
+	if user == "" {
+		user = "opencode"
+	}
+	client := &Client{Base: base, Username: user, Password: password, HTTP: &http.Client{Timeout: 30 * time.Second}}
+	return client, cmd, nil
+}
+
+func readServeURL(ctx context.Context, r interface{ Read([]byte) (int, error) }) (string, error) {
+	type result struct {
+		url string
+		err error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		scanner := bufio.NewScanner(r)
+		for scanner.Scan() {
+			if loc := serveURLPattern.FindString(scanner.Text()); loc != "" {
+				ch <- result{url: loc}
+				return
+			}
+		}
+		ch <- result{err: fmt.Errorf("serve exited before listening")}
+	}()
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case res := <-ch:
+		return res.url, res.err
+	}
+}
