@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/linuxmobile/tern-opencode/internal/acp"
 	"github.com/stencil-hq/tern-sdk/go/tern"
 	"github.com/stencil-hq/tern-sdk/go/tern/ui"
 )
@@ -143,6 +144,35 @@ func TestBarNodeHasNoCwdText(t *testing.T) {
 	}
 }
 
+func TestBarShortModelLabels(t *testing.T) {
+	choices := optionChoices(acp.ConfigOption{ID: "model", Options: []acp.OptionItem{
+		{Value: "opencode-go/muse-ember-1.1-free", Name: "opencode-go/muse-ember-1.1-free"},
+		{Value: "anthropic/claude-sonnet-4-5", Name: "Anthropic / Claude Sonnet 4.5"},
+	}})
+	if choices[0].Label != "muse-ember-1.1-free" || choices[0].Detail != "opencode-go" {
+		t.Fatalf("full-id choice = %+v", choices[0])
+	}
+	if choices[1].Label != "Claude Sonnet 4.5" || choices[1].Detail != "Anthropic" {
+		t.Fatalf("named choice = %+v", choices[1])
+	}
+
+	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "x/y-z-long-model", ModelOpts: choices}
+	h := handlers{setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
+	row := barNode(m, h).(ui.Row)
+	found := false
+	for _, child := range row.Children {
+		if sel, ok := child.(ui.Select); ok && sel.Key == "omp.composer.model" {
+			found = true
+			if sel.Placeholder != "y-z-long-model" {
+				t.Fatalf("placeholder = %q, want shortened id", sel.Placeholder)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("model select missing")
+	}
+}
+
 func TestComposerEditorFocusHandler(t *testing.T) {
 	var focusedID string
 	h := handlers{
@@ -198,7 +228,7 @@ func TestRenderCompletionIsOverlay(t *testing.T) {
 }
 
 func TestSurfaceCSS(t *testing.T) {
-	for _, want := range []string{"topencode.notice", "topencode.child.head", ".sf-in-end", "omp.composer.bar", ".sf-place"} {
+	for _, want := range []string{"topencode.notice", "topencode.child.head", ".sf-in-end", "omp.composer.bar", ".sf-place", ".sf-select-v", "text-overflow: ellipsis"} {
 		if !strings.Contains(surfaceCSS, want) {
 			t.Fatalf("surfaceCSS missing %s", want)
 		}

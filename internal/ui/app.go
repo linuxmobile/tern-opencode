@@ -896,6 +896,14 @@ func optionChoices(o acp.ConfigOption) []configChoice {
 				} else {
 					detail = provider + " · " + detail
 				}
+			} else if i := strings.LastIndex(label, "/"); i > 0 && !strings.Contains(label, " ") {
+				provider := label[:i]
+				label = label[i+1:]
+				if detail == "" {
+					detail = provider
+				} else {
+					detail = provider + " · " + detail
+				}
 			}
 			if detail == "" || !strings.Contains(detail, "Free") {
 				if strings.Contains(it.Name, "Free") && !strings.Contains(detail, "Free") {

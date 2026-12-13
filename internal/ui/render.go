@@ -626,6 +626,9 @@ func configSelect(role, value string, opts []configChoice, onChange func(string)
 		return barBadge(role, value, role[strings.LastIndex(role, ".")+1:])
 	}
 	label := value
+	if i := strings.LastIndex(label, "/"); i > 0 && !strings.Contains(label, " ") {
+		label = label[i+1:]
+	}
 	options := make([]ui.SelectOption, 0, len(opts))
 	for _, o := range opts {
 		options = append(options, ui.SelectOption{Value: o.Value, Label: o.Label, Detail: o.Detail})

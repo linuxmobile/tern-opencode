@@ -14,7 +14,7 @@ func TestApplyConfigStoresChoices(t *testing.T) {
 		ID: "model", CurrentValue: "p/m",
 		Options: []acp.OptionItem{{Value: "p/m", Name: "Pretty"}, {Value: "p/x"}},
 	}})
-	if len(m.ModelOpts) != 2 || m.ModelOpts[0].Label != "Pretty" || m.ModelOpts[1].Label != "p/x" {
+	if len(m.ModelOpts) != 2 || m.ModelOpts[0].Label != "Pretty" || m.ModelOpts[1].Label != "x" || m.ModelOpts[1].Detail != "p" {
 		t.Fatalf("ModelOpts = %+v", m.ModelOpts)
 	}
 	applyConfigTo(m, []acp.ConfigOption{{
