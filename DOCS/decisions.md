@@ -1,0 +1,122 @@
+# Decisions
+
+Recorded so future phases do not re-litigate them. New decisions append;
+superseded ones get a strike-through note pointing at the replacement.
+
+## D1. Phased delivery: Luau plugin first, native surface second
+
+- **Decision:** Phase 1 ships a Luau-only plugin (palette launches stock
+  OpenCode, spawn env groundwork). Phase 3 ships the Go companion.
+- **Why:** The Luau scaffold is verifiable in Tern today (`tern plugin
+  list`, palette commands) and de-risks install/shim mechanics before the
+  large surface work. Each phase is one feature, one commit.
+- **Rejected:** companion-only (leaves launch/shim/build mechanics to the
+  end, where they are hardest to debug); Luau-only forever (never native).
+
+## D2. Backend: `opencode acp` subprocess, not the server API
+
+- **Decision:** The companion spawns and speaks ACP (protocol v1) to a
+  private OpenCode server owned by that subprocess.
+- **Why:** Proven shape (`tern-agy` over `agy acp`); OpenCode's ACP covers
+  sessions, permissions with diffs, questions, child sessions, compaction,
+  and usage; no port, service discovery, or SSE coupling; the user's
+  shared service, TUI, and Rune desktop are never touched.
+- **Rejected:** server API + SSE (live cross-client sync, but couples us
+  to V2 API shapes and a second prompt path while a session is busy);
+  scraping `opencode.db` (tern-projects already shows it is a read cache,
+  not a control plane; writes would race the real client).
+- **Revisit if:** the phase-2 spike shows an ACP fidelity gap that blocks
+  a phase-4 feature. A hybrid (ACP for control, DB read-only for history
+  richness) is the documented escape hatch.
+
+## D3. Trigger: PATH shim in Tern panes, with layered opt-outs
+
+- **Decision:** `host.luau`'s spawn filter prepends the plugin shim dir to
+  pane PATH (only when the binary is built and ready). Typing `opencode`
+  in Tern opens the native surface; anywhere else it is the stock CLI.
+- **Why:** This is what "native" feels like (`tern-agy` pattern): zero
+  behaviour change outside Tern, no new command to learn.
+- **Opt-outs:** `--plain`, `TERN_TSP=0`, `TOPENCODE_NATIVE=0`,
+  `TOPENCODE_NO_SHIM=1`, non-chat subcommands, non-TTY stdio.
+- **Rejected:** explicit-binary-only (`topencode` in PATH, stock
+  `opencode` untouched in Tern) — safer, but the user must remember a
+  second name forever and palette-only launching is the lesser product.
+
+## D4. Agent-block treatment requires `Chat: true`
+
+- **Decision:** The companion opens its surface with `chat: true` (newer
+  tern-sdk), like `tern-agy`, not like `tern-agents-ui`'s pinned older SDK
+  which omits it.
+- **Why:** `Chat: true` is what makes Tern treat the pane as an agent:
+  chat styles, folding, inbox/attention cards, Agents widget, prompt
+  delivery via the composer `send` event, workplane sheets. Without it a
+  TSP surface is only a styled terminal pane.
+- **Consequence:** pin a current tern-sdk and re-check the
+  `Chat`/features surface at every Tern upgrade (`tern plugin types`,
+  protocol docs).
+
+## D5. Naming: plugin `opencode`, binary `topencode`, role `topencode.chat`
+
+- **Decision:** `plugin.toml` id `opencode` (actions
+  `plugin.opencode.*`, data dir `plugin-data/opencode`); binary
+  `topencode` (follows `tagy`/`tclaude`); surface role `topencode.chat`;
+  env prefix `TOPENCODE_`.
+- **Rejected:** id `tern-opencode` (redundant prefix in every action id);
+  binary `toc` (cryptic); role `omp.*` impersonation (tclaude borrows
+  `omp.*` CSS hooks — fragile and it lies about which agent is running).
+
+## D6. Lean scope: reuse the neighbouring plugins
+
+- **Decision:** Quota stays in `tern-quotadeck`, project/history sidebar
+  in `tern-projects`, restart-typing for stock panes in
+  `tern-agent-resume`. This plugin owns: native surface, shim, launch,
+  resume of its own panes, build status.
+- **Why:** Each neighbour already owns that column for OpenCode
+  (`research.md`); duplicates double-poll endpoints, double-index the DB,
+  and race resume typing.
+- **Accepted gap:** users without those plugins get no quota/history UI
+  from this one. That is the documented trade, revisit after v0.3.
+
+## D7. No OpenCode-side plugin; user config is read-only territory
+
+- **Decision:** Nothing is installed into `~/.config/opencode` or project
+  `.opencode/`. The companion never reads credentials and never writes
+  user config; auth and settings remain OpenCode's, reached via ACP.
+- **Why:** A companion that mutates user config breaks on upgrades and
+  fights the user's own setup (their `cli.json` already loads other TUI
+  plugins). ACP was designed for exactly this client role.
+- **Rejected:** herdr-style OpenCode server plugin reporting state to
+  Tern (useful for the stock TUI, but a second integration to maintain,
+  and the native surface makes it unnecessary for our panes).
+
+## D8. Platforms: Linux + macOS first, Windows/iOS fall back to stock
+
+- **Decision:** POSIX shim (symlink), POSIX quoting in Luau launches.
+  Windows gets no shim and stock launched panes; iOS gets no commands.
+- **Why:** `tern-agy`'s Windows machinery (`.exe` copies, `.cmd` hot-swap,
+  PowerShell quoting, Defender retries) is a large share of its host code;
+  it earns its place only after the POSIX product works.
+- **Revisit if:** phase 5 distribution shows Windows demand; the binary
+  dispatch is already argv[0]-based, the work is packaging/quoting only.
+
+## D9. Language: Go companion, Luau glue
+
+- **Decision:** Companion in Go on `stencil-hq/tern-sdk/go/tern`; plugin
+  glue in Luau. One `go.mod` at repo root.
+- **Why:** Both reference companions are Go; the host-build stamp/shim
+  machinery is written around `go build`; Go gives one static binary for
+  the shim on every POSIX arch. TypeScript (`@stencil-hq/tern`) would make
+  the Luau-adjacent story nicer but adds a Node runtime dependency inside
+  every pane.
+- **Rejected:** Rust (no reference companion to pattern-match, heaviest
+  build); Python (startup + distribution friction in panes).
+
+## D10. Build-on-load first, release binaries at distribution time
+
+- **Decision:** Phase 3 builds via `host.luau` into plugin-data (tagy
+  model) behind a build-state segment; phase 5 decides whether prebuilt
+  binaries ship alongside.
+- **Why:** Build-on-load works from a plain `tern plugin install` of the
+  repo with no release pipeline. Its known cost — Go required at install,
+  first-launch latency, stamp correctness — is managed by the stamp design
+  in `architecture.md` and the stock fallback while building.
