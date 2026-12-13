@@ -102,7 +102,10 @@ type App struct {
 	lastTitle     string
 	logoBlob      string
 	catalogModels []catalogModel
+	catalogDone   bool
 	sessionConfig bool
+	booted        chan struct{}
+	bootOnce      sync.Once
 	watchBaseline string
 	lastWatchLoad time.Time
 	svc           *opserver.Client
@@ -171,6 +174,7 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 		startErr:     make(chan error, 1),
 		renderCh:     make(chan struct{}, 1),
 		focusPending: true,
+		booted:       make(chan struct{}),
 	}
 	app.cwd = opts.Launch.CWD
 	if app.cwd == "" {
@@ -183,7 +187,10 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 	if exe, err := os.Executable(); err == nil {
 		app.exePath = exe
 	}
-	go app.startClient(ctx)
+	joinedSvc := app.tryDiscoveredService(ctx)
+	if !joinedSvc {
+		go app.startClient(ctx)
+	}
 	go app.loadFiles()
 	go app.loadCatalog()
 
@@ -209,6 +216,9 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 	go app.watchSession(ctx)
 	go app.renderLoop(ctx)
 	app.render()
+	if joinedSvc {
+		go app.startServiceLoops(ctx)
+	}
 	err = sess.Run(ctx, app.handle)
 	app.mu.Lock()
 	app.appDead = true
@@ -307,6 +317,40 @@ func (a *App) renderLoop(ctx context.Context) {
 	}
 }
 
+func (a *App) markBooted() {
+	a.bootOnce.Do(func() { close(a.booted) })
+}
+
+// tryDiscoveredService joins the already-running shared service and
+// seeds the composer catalog from it synchronously, so the first
+// frame already carries real model/mode/effort values. Bounded and
+// only attempted with a discovered, healthy service; every other
+// path falls through to the async boot.
+func (a *App) tryDiscoveredService(ctx context.Context) bool {
+	svc, err := opserver.Discover()
+	if err != nil {
+		return false
+	}
+	c := svc.NewClient()
+	hctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	healthy := c.Healthy(hctx)
+	cancel()
+	if !healthy {
+		debugf("client: discovered service at %s not healthy", svc.URL)
+		return false
+	}
+	cctx, ccancel := context.WithTimeout(ctx, 4*time.Second)
+	cat, err := fetchCatalogSvc(cctx, c, a.cwd)
+	ccancel()
+	if err == nil {
+		a.applyCatalog(cat)
+	} else {
+		debugf("catalog: service seed: %v", err)
+	}
+	a.joinService(c, nil)
+	return true
+}
+
 // tryServiceMode joins the user's running opencode service when
 // reachable, else spawns a private long-lived serve. Either way the
 // REST+SSE client drives the surface; ACP is only the fallback when
@@ -315,14 +359,16 @@ func (a *App) tryServiceMode(ctx context.Context) bool {
 	if svc, err := opserver.Discover(); err == nil {
 		c := svc.NewClient()
 		if c.Healthy(ctx) {
-			a.enterServiceMode(ctx, c, nil)
+			a.joinService(c, nil)
+			a.startServiceLoops(ctx)
 			return true
 		}
 		debugf("client: discovered service at %s not healthy", svc.URL)
 	}
 	if a.opts.OpencodeBin != "" {
 		if c, cmd, err := opserver.Spawn(ctx, a.opts.OpencodeBin, a.cwd); err == nil && c.Healthy(ctx) {
-			a.enterServiceMode(ctx, c, cmd)
+			a.joinService(c, cmd)
+			a.startServiceLoops(ctx)
 			return true
 		} else if err != nil {
 			debugf("client: own serve failed: %v", err)
@@ -331,18 +377,22 @@ func (a *App) tryServiceMode(ctx context.Context) bool {
 	return false
 }
 
-func (a *App) enterServiceMode(ctx context.Context, c *opserver.Client, own *exec.Cmd) {
+func (a *App) joinService(c *opserver.Client, own *exec.Cmd) {
+	debugf("client: service mode %s", c.Base)
 	a.svc = c
 	a.svcMode = true
 	a.ownServe = own
 	a.toolInputs = map[string]string{}
-	debugf("client: service mode %s", c.Base)
 	a.started <- nil
 	a.mu.Lock()
 	a.sendable = true
 	a.mu.Unlock()
+	a.markBooted()
+}
+
+func (a *App) startServiceLoops(ctx context.Context) {
 	a.attachService(ctx)
-	go a.subscribeEvents(ctx, c)
+	go a.subscribeEvents(ctx, a.svc)
 	a.render()
 }
 
@@ -356,6 +406,7 @@ func (a *App) startClient(ctx context.Context) {
 		debugf("client: start error: %v", err)
 		a.reportState("error", "", err.Error())
 		a.showReconnectCard("OpenCode ACP could not start: " + err.Error())
+		a.markBooted()
 		a.startErr <- err
 		return
 	}
@@ -371,10 +422,12 @@ func (a *App) startClient(ctx context.Context) {
 		debugf("client: initialize error: %v", err)
 		a.reportState("error", "", err.Error())
 		a.showReconnectCard("OpenCode ACP could not initialize: " + err.Error())
+		a.markBooted()
 		a.startErr <- err
 		return
 	}
 	debugf("client: ready")
+	a.markBooted()
 	a.started <- client
 	a.mu.Lock()
 	a.sendable = true
@@ -394,6 +447,12 @@ func (a *App) applySessionFieldsLocked(sess *opserver.Session) {
 		a.model.Model = sess.Model.String()
 		if sess.Model.Variant != "" {
 			a.model.Effort = sess.Model.Variant
+		}
+		if opt, ok := effortOption(a.catalogModels, a.model.Model); ok {
+			a.model.EffortOpts = optionChoices(opt)
+			if a.model.Effort == "" {
+				a.model.Effort = opt.CurrentValue
+			}
 		}
 	}
 	if sess.Agent != "" {
@@ -1155,7 +1214,7 @@ func optionChoices(o acp.ConfigOption) []configChoice {
 				label = label[i+len(" / "):]
 				if detail == "" {
 					detail = provider
-				} else {
+				} else if !strings.HasPrefix(detail, provider) {
 					detail = provider + " · " + detail
 				}
 			} else if i := strings.LastIndex(label, "/"); i > 0 && !strings.Contains(label, " ") {
@@ -1260,19 +1319,30 @@ func (a *App) rebuildEffortLocked() {
 	a.model.Effort = opt.CurrentValue
 }
 
-// loadCatalog fills model/mode/effort from the server catalog API
-// without creating a session; session-derived config always wins.
-func (a *App) loadCatalog() {
-	if a.opts.OpencodeBin == "" {
+// effortChoicesFor rebuilds the effort choices for the current
+// model, preserving a still-valid current effort. Caller holds mu.
+func (a *App) effortChoicesFor() {
+	opt, ok := effortOption(a.catalogModels, a.model.Model)
+	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
-	defer cancel()
-	cat, err := fetchCatalog(ctx, a.opts.OpencodeBin, a.cwd)
-	if err != nil {
-		debugf("catalog: %v", err)
+	a.model.EffortOpts = optionChoices(opt)
+	if a.model.Effort == "" {
+		a.model.Effort = opt.CurrentValue
 		return
 	}
+	for _, o := range a.model.EffortOpts {
+		if o.Value == a.model.Effort {
+			return
+		}
+	}
+	a.model.Effort = opt.CurrentValue
+}
+
+// applyCatalog folds a catalog snapshot into the composer: option
+// lists always populate; current values come from the catalog only
+// until a session's own config lands (session always wins).
+func (a *App) applyCatalog(cat *catalogData) {
 	opts := cat.configOptions()
 	var catalogSkills []skillEntry
 	for _, s := range cat.Skills {
@@ -1281,8 +1351,21 @@ func (a *App) loadCatalog() {
 		}
 	}
 	a.mu.Lock()
+	a.catalogDone = true
 	a.catalogModels = cat.Models
 	a.model.Skills = mergeSkills(a.model.Skills, catalogSkills)
+	for _, o := range opts {
+		switch o.ID {
+		case "model":
+			if len(o.Options) > 0 {
+				a.model.ModelOpts = optionChoices(o)
+			}
+		case "mode":
+			if len(o.Options) > 0 {
+				a.model.ModeOpts = optionChoices(o)
+			}
+		}
+	}
 	if !a.sessionConfig {
 		applyConfigTo(&a.model, opts)
 		if a.pendingModel != "" {
@@ -1295,9 +1378,46 @@ func (a *App) loadCatalog() {
 		if a.pendingMode != "" {
 			a.model.Mode = a.pendingMode
 		}
+	} else {
+		a.effortChoicesFor()
 	}
 	a.mu.Unlock()
 	a.render()
+}
+
+// loadCatalog fills model/mode/effort options without creating a
+// session. In service mode it reads the joined service directly;
+// the ephemeral private serve runs only on the ACP fallback path.
+func (a *App) loadCatalog() {
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	if a.booted != nil {
+		select {
+		case <-a.booted:
+		case <-ctx.Done():
+			return
+		}
+	}
+	a.mu.Lock()
+	done := a.catalogDone
+	a.mu.Unlock()
+	if done {
+		return
+	}
+	var cat *catalogData
+	var err error
+	if a.svcMode && a.svc != nil {
+		cat, err = fetchCatalogSvc(ctx, a.svc, a.cwd)
+	} else if a.opts.OpencodeBin != "" {
+		cat, err = fetchCatalog(ctx, a.opts.OpencodeBin, a.cwd)
+	} else {
+		return
+	}
+	if err != nil {
+		debugf("catalog: %v", err)
+		return
+	}
+	a.applyCatalog(cat)
 }
 
 func (a *App) onReverse(method string, params json.RawMessage) (any, error) {

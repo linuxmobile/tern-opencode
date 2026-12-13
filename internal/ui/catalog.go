@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/linuxmobile/tern-opencode/internal/acp"
+	opserver "github.com/linuxmobile/tern-opencode/internal/server"
 )
 
 type catalogVariant struct {
@@ -29,6 +30,18 @@ type catalogModel struct {
 	Name       string           `json:"name"`
 	Enabled    bool             `json:"enabled"`
 	Variants   []catalogVariant `json:"variants"`
+	Cost       []catalogCost    `json:"cost"`
+	Limit      *catalogLimit    `json:"limit"`
+}
+
+type catalogCost struct {
+	Input  float64 `json:"input"`
+	Output float64 `json:"output"`
+}
+
+type catalogLimit struct {
+	Context int64 `json:"context"`
+	Output  int64 `json:"output"`
 }
 
 type catalogAgent struct {
@@ -136,8 +149,8 @@ func pollCatalog(ctx context.Context, base, password, cwd string) (*catalogData,
 	if user == "" {
 		user = "opencode"
 	}
+	q := url.Values{"location[directory]": {cwd}}.Encode()
 	get := func(path string, out any) error {
-		q := url.Values{"location[directory]": {cwd}}.Encode()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path+"?"+q, nil)
 		if err != nil {
 			return err
@@ -153,7 +166,20 @@ func pollCatalog(ctx context.Context, base, password, cwd string) (*catalogData,
 		}
 		return json.NewDecoder(resp.Body).Decode(out)
 	}
+	return readCatalog(ctx, get)
+}
 
+// fetchCatalogSvc reads the catalog from an already-joined service;
+// no private server is spawned.
+func fetchCatalogSvc(ctx context.Context, c *opserver.Client, cwd string) (*catalogData, error) {
+	q := url.Values{"location[directory]": {cwd}}.Encode()
+	get := func(path string, out any) error {
+		return c.GetJSON(ctx, path+"?"+q, out)
+	}
+	return readCatalog(ctx, get)
+}
+
+func readCatalog(ctx context.Context, get func(path string, out any) error) (*catalogData, error) {
 	deadline := time.Now().Add(20 * time.Second)
 	var models []catalogModel
 	var agents []catalogAgent
@@ -297,6 +323,39 @@ func effortOption(models []catalogModel, advertised string) (acp.ConfigOption, b
 	return opt, true
 }
 
+func shortContext(n int64) string {
+	switch {
+	case n >= 1_000_000:
+		s := strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1_000_000), ".0")
+		return s + "M ctx"
+	case n >= 1_000:
+		return fmt.Sprintf("%dk ctx", n/1_000)
+	default:
+		return fmt.Sprintf("%d ctx", n)
+	}
+}
+
+func modelDetail(m catalogModel, providerName string) string {
+	parts := []string{}
+	if providerName != "" {
+		parts = append(parts, providerName)
+	} else if m.ProviderID != "" {
+		parts = append(parts, m.ProviderID)
+	}
+	if m.Limit != nil && m.Limit.Context > 0 {
+		parts = append(parts, shortContext(m.Limit.Context))
+	}
+	if len(m.Cost) > 0 {
+		c := m.Cost[0]
+		if c.Input == 0 && c.Output == 0 {
+			parts = append(parts, "Free")
+		} else {
+			parts = append(parts, fmt.Sprintf("$%g/$%g", c.Input, c.Output))
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
 // configOptions mirrors the ACP layer's session config options for a
 // fresh selection: model (+effort when the default model has variants)
 // and mode, with catalog defaults as current values.
@@ -335,7 +394,7 @@ func (c *catalogData) configOptions() []acp.ConfigOption {
 		if pn := names[m.ProviderID]; pn != "" {
 			name = pn + " / " + m.Name
 		}
-		modelOpt.Options = append(modelOpt.Options, acp.OptionItem{Value: advertisedModel(m), Name: name})
+		modelOpt.Options = append(modelOpt.Options, acp.OptionItem{Value: advertisedModel(m), Name: name, Description: modelDetail(m, names[m.ProviderID])})
 	}
 	opts := []acp.ConfigOption{modelOpt}
 	if eff, ok := effortOption(models, advertisedModel(*def)); ok {

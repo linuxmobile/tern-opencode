@@ -276,6 +276,13 @@ func (a *App) loadSessionByIDSvc(id string) {
 	prev := a.getSession()
 	debugf("resume: load %s (service)", id)
 	a.setSession(id)
+	sess, _ := a.svc.GetSession(ctx, id)
+	if sess != nil {
+		a.mu.Lock()
+		a.applySessionFieldsLocked(sess)
+		a.mu.Unlock()
+		a.render()
+	}
 	msgs, err := a.svc.Messages(ctx, id)
 	if err != nil {
 		debugf("resume: messages error: %v", err)
@@ -285,7 +292,6 @@ func (a *App) loadSessionByIDSvc(id string) {
 	}
 	tmp := &Model{Dir: a.cwd}
 	buildSnapshot(tmp, msgs)
-	sess, _ := a.svc.GetSession(ctx, id)
 	tmp.FinishStreaming()
 	a.mu.Lock()
 	a.model.Entries = mergeReplayEntries(a.model.Entries, tmp.Entries)

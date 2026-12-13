@@ -8,12 +8,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	opserver "github.com/linuxmobile/tern-opencode/internal/server"
 )
 
 func catalogFixture() *catalogData {
 	models := []catalogModel{
-		{ProviderID: "zeta", ID: "new", Name: "Newest", Enabled: true, Variants: []catalogVariant{{ID: "low"}, {ID: "high"}}},
-		{ProviderID: "alpha", ID: "old", Name: "Oldest", Enabled: true},
+		{ProviderID: "zeta", ID: "new", Name: "Newest", Enabled: true, Variants: []catalogVariant{{ID: "low"}, {ID: "high"}}, Cost: []catalogCost{{Input: 3, Output: 15}}, Limit: &catalogLimit{Context: 200_000}},
+		{ProviderID: "alpha", ID: "old", Name: "Oldest", Enabled: true, Cost: []catalogCost{{Input: 0, Output: 0}}, Limit: &catalogLimit{Context: 1_000_000}},
 		{ProviderID: "alpha", ID: "off", Name: "Disabled", Enabled: false},
 	}
 	modes := primaryAgents([]catalogAgent{
@@ -42,6 +44,9 @@ func TestCatalogConfigOptions(t *testing.T) {
 	if len(model.Options) != 2 || model.Options[0].Value != "alpha/old" || model.Options[0].Name != "Alpha / Oldest" || model.Options[1].Name != "Zeta Inc / Newest" {
 		t.Fatalf("model options = %+v", model.Options)
 	}
+	if model.Options[0].Description != "Alpha · 1M ctx · Free" || model.Options[1].Description != "Zeta Inc · 200k ctx · $3/$15" {
+		t.Fatalf("model details = %q, %q", model.Options[0].Description, model.Options[1].Description)
+	}
 	effort := opts[1]
 	if effort.CurrentValue != "default" || len(effort.Options) != 3 || effort.Options[2].Value != "default" || effort.Options[0].Name != "Low" {
 		t.Fatalf("effort = %+v", effort)
@@ -49,6 +54,72 @@ func TestCatalogConfigOptions(t *testing.T) {
 	mode := opts[2]
 	if mode.CurrentValue != "build" || len(mode.Options) != 2 || mode.Options[1].Description != "read only" {
 		t.Fatalf("mode = %+v", mode)
+	}
+}
+
+func TestApplyCatalogDefaultsAndSessionWins(t *testing.T) {
+	app := testApp()
+	app.applyCatalog(catalogFixture())
+	if app.model.Model != "zeta/new" || app.model.Mode != "build" || app.model.Effort != "default" {
+		t.Fatalf("defaults = model %q mode %q effort %q", app.model.Model, app.model.Mode, app.model.Effort)
+	}
+	if len(app.model.ModelOpts) != 2 || app.model.ModelOpts[0].Label != "Oldest" || app.model.ModelOpts[0].Detail != "Alpha · 1M ctx · Free" {
+		t.Fatalf("model opts = %+v", app.model.ModelOpts)
+	}
+	if len(app.model.ModeOpts) != 2 || len(app.model.EffortOpts) != 3 {
+		t.Fatalf("mode/effort opts = %+v %+v", app.model.ModeOpts, app.model.EffortOpts)
+	}
+
+	app2 := testApp()
+	app2.sessionConfig = true
+	app2.model.Model = "zeta/new"
+	app2.model.Effort = "high"
+	app2.model.Mode = "plan"
+	app2.applyCatalog(catalogFixture())
+	if app2.model.Model != "zeta/new" || app2.model.Effort != "high" || app2.model.Mode != "plan" {
+		t.Fatalf("session preserved = model %q effort %q mode %q", app2.model.Model, app2.model.Effort, app2.model.Mode)
+	}
+	if len(app2.model.ModelOpts) != 2 || len(app2.model.EffortOpts) != 3 || len(app2.model.ModeOpts) != 2 {
+		t.Fatalf("session opts = model %+v effort %+v mode %+v", app2.model.ModelOpts, app2.model.EffortOpts, app2.model.ModeOpts)
+	}
+}
+
+func TestFetchCatalogSvc(t *testing.T) {
+	var sawLocation string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawLocation = r.URL.Query().Get("location[directory]")
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/model":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []catalogModel{
+				{ProviderID: "p", ID: "def", Name: "Def", Enabled: true, Variants: []catalogVariant{{ID: "high"}}},
+			}})
+		case "/api/agent":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []catalogAgent{{ID: "build", Name: "Build", Mode: "primary"}}})
+		case "/api/provider":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []catalogProvider{{ID: "p", Name: "P"}}})
+		case "/api/skill":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []catalogSkill{{ID: "s1", Path: "/tmp/s1/SKILL.md"}}})
+		case "/api/model/default":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": &catalogModel{ProviderID: "p", ID: "def", Enabled: true}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	c := &opserver.Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cat, err := fetchCatalogSvc(ctx, c, "/tmp/ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sawLocation != "/tmp/ws" {
+		t.Fatalf("location = %q", sawLocation)
+	}
+	if cat.Default == nil || advertisedModel(*cat.Default) != "p/def" || len(cat.Skills) != 1 {
+		t.Fatalf("catalog = %+v default %+v", cat, cat.Default)
 	}
 }
 

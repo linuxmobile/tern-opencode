@@ -104,6 +104,11 @@ type Message struct {
 	} `json:"time"`
 }
 
+// GetJSON fetches one JSON path (query string included by caller).
+func (c *Client) GetJSON(ctx context.Context, path string, out any) error {
+	return c.getJSON(ctx, path, out)
+}
+
 func (c *Client) getJSON(ctx context.Context, path string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Base+path, nil)
 	if err != nil {
