@@ -17,18 +17,28 @@ const (
 	EntryCommand = "command"
 )
 
+// ApprovalOption is one choice of a pending permission request.
+type ApprovalOption struct {
+	ID   string
+	Kind string
+	Name string
+}
+
 // Tool is one tool call, folded by its id across updates.
 type Tool struct {
-	ID       string
-	Name     string
-	Title    string
-	Kind     string
-	Status   string
-	Output   string
-	Diff     string
-	DiffPath string
-	Exit     int
-	HasExit  bool
+	ID         string
+	Name       string
+	Title      string
+	Kind       string
+	Status     string
+	Output     string
+	Diff       string
+	DiffPath   string
+	Exit       int
+	HasExit    bool
+	Awaiting   bool
+	AskOptions []ApprovalOption
+	Approved   string
 }
 
 // Entry is one transcript block.

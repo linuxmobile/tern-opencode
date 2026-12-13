@@ -26,7 +26,35 @@ func toolStatus(status string) ui.RunState {
 	}
 }
 
-func entryNode(i int, e Entry) tern.Element {
+func scopeValue(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+func approvedChip(t *Tool) ui.Approval {
+	switch t.Approved {
+	case "once":
+		return ui.ApprovedOnce
+	case "session":
+		return ui.ApprovedSession
+	case "always":
+		return ui.ApprovedAlways
+	case "denied":
+		return ui.Denied
+	}
+	return ""
+}
+
+func hasKind(options []ApprovalOption, kind string) bool {
+	for _, o := range options {
+		if o.Kind == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func entryNode(i int, e Entry, onApproval func(toolID, act, scope string)) tern.Element {
 	switch e.Kind {
 	case EntryUser:
 		return ui.Card{
@@ -66,23 +94,40 @@ func entryNode(i int, e Entry) tern.Element {
 			title = t.Name
 		}
 		collapsed := t.Status == "completed" || t.Status == "failed"
-		return ui.Tool{
-			CommonWithoutTitle: ui.CommonWithoutTitle{Key: "tool-" + t.ID, Role: "topencode.tool." + t.Name},
-			Name:               t.Name,
-			Title:              ui.T(title),
-			Target:             ui.T(t.DiffPath),
-			TargetKind:         "path",
-			Status:             toolStatus(t.Status),
-			Collapsible:        true,
-			Collapsed:          &collapsed,
-			Preview:            ui.PreviewTail(4),
-			Children:           ui.Nodes(children...),
+		tool := ui.Tool{
+			CommonWithoutTitle: ui.CommonWithoutTitle{
+				Key:  "tool-" + t.ID,
+				Role: "topencode.tool." + t.Name,
+				OnAction: map[string]func(*tern.Action){
+					"allow":  func(act *tern.Action) { onApproval(t.ID, "allow", scopeValue(act.Value)) },
+					"always": func(act *tern.Action) { onApproval(t.ID, "always", scopeValue(act.Value)) },
+					"deny":   func(act *tern.Action) { onApproval(t.ID, "deny", "") },
+				},
+			},
+			Name:        t.Name,
+			Title:       ui.T(title),
+			Target:      ui.T(t.DiffPath),
+			TargetKind:  "path",
+			Status:      toolStatus(t.Status),
+			Collapsible: true,
+			Collapsed:   &collapsed,
+			Preview:     ui.PreviewTail(4),
+			Approved:    approvedChip(t),
+			Children:    ui.Nodes(children...),
 		}
+		if t.Awaiting {
+			tool.Status = ui.Asking
+			tool.Ask = &ui.ToolAsk{Text: "Allow " + title + "?", Allow: "Allow", Deny: "Deny"}
+			if !hasKind(t.AskOptions, "allow_always") {
+				tool.Ask.Always = ui.NoAlways
+			}
+		}
+		return tool
 	}
 	return ui.Text{Text: e.Text}
 }
 
-func transcript(m *Model) []tern.Element {
+func transcript(m *Model, onApproval func(toolID, act, scope string)) []tern.Element {
 	if len(m.Entries) == 0 {
 		return []tern.Element{ui.Card{
 			Common: ui.Common{Key: "welcome", Role: "topencode.welcome"},
@@ -95,7 +140,7 @@ func transcript(m *Model) []tern.Element {
 	}
 	nodes := make([]tern.Element, 0, len(m.Entries))
 	for i, e := range m.Entries {
-		nodes = append(nodes, entryNode(i, e))
+		nodes = append(nodes, entryNode(i, e, onApproval))
 	}
 	return nodes
 }
@@ -145,8 +190,8 @@ func shortTokens(n int) string {
 	}
 }
 
-func render(m *Model, sendable bool) tern.View {
-	main := ui.Nodes(transcript(m)...)
+func render(m *Model, sendable bool, onApproval func(toolID, act, scope string)) tern.View {
+	main := ui.Nodes(transcript(m, onApproval)...)
 	dock := ui.Nodes(composerNode(m, sendable))
 	return tern.View{Main: main, Dock: dock}
 }

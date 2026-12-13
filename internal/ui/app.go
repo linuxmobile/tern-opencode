@@ -64,10 +64,22 @@ type App struct {
 	writerMu  sync.Mutex
 	renderCh  chan struct{}
 	model     Model
+	approvals []*pendingApproval
 	sendable  bool
 	prompting bool
 	lastDraft string
 	lastTitle string
+}
+
+type pendingApproval struct {
+	toolCallID string
+	options    []ApprovalOption
+	answer     chan approvalAnswer
+}
+
+type approvalAnswer struct {
+	optionID  string
+	cancelled bool
 }
 
 // Run starts the ACP client in the background and runs the surface loop
@@ -116,7 +128,7 @@ func (a *App) renderLoop(ctx context.Context) {
 				continue
 			}
 			a.mu.Lock()
-			view := render(&a.model, a.sendable)
+			view := render(&a.model, a.sendable, a.resolveApproval)
 			title := a.model.Title
 			changed := title != "" && title != a.lastTitle
 			if changed {
@@ -243,6 +255,120 @@ func planMark(status string) string {
 	}
 }
 
+func (a *App) findToolLocked(id string) *Tool {
+	for i := len(a.model.Entries) - 1; i >= 0; i-- {
+		e := a.model.Entries[i]
+		if e.Kind == EntryTool && e.Tool != nil && e.Tool.ID == id {
+			return e.Tool
+		}
+	}
+	return nil
+}
+
+// chooseOption maps an approval act to the ACP option it answers with.
+func chooseOption(options []ApprovalOption, act, scope string) string {
+	want := []string{}
+	switch act {
+	case "allow":
+		want = []string{"allow_once", "allow_always"}
+	case "always":
+		want = []string{"allow_always", "allow_once"}
+	case "deny":
+		want = []string{"reject_once", "reject_always"}
+	}
+	for _, kind := range want {
+		for _, o := range options {
+			if o.Kind == kind {
+				return o.ID
+			}
+		}
+	}
+	if len(options) > 0 {
+		return options[0].ID
+	}
+	return ""
+}
+
+// resolveApproval answers the pending approval of a tool and updates its card.
+func (a *App) resolveApproval(toolCallID, act, scope string) {
+	a.mu.Lock()
+	idx := -1
+	var ap *pendingApproval
+	for i, p := range a.approvals {
+		if p.toolCallID == toolCallID {
+			idx = i
+			ap = p
+			break
+		}
+	}
+	if ap == nil {
+		a.mu.Unlock()
+		return
+	}
+	a.approvals = append(a.approvals[:idx], a.approvals[idx+1:]...)
+	optionID := chooseOption(ap.options, act, scope)
+	if tool := a.findToolLocked(toolCallID); tool != nil {
+		tool.Awaiting = false
+		switch {
+		case act == "deny":
+			tool.Approved = "denied"
+		case act == "always":
+			if scope == "session" {
+				tool.Approved = "session"
+			} else {
+				tool.Approved = "always"
+			}
+		default:
+			tool.Approved = "once"
+		}
+	}
+	a.mu.Unlock()
+	select {
+	case ap.answer <- approvalAnswer{optionID: optionID}:
+	default:
+	}
+	a.render()
+}
+
+// frontApproval resolves the oldest pending approval.
+func (a *App) frontApproval(act, scope string) bool {
+	a.mu.Lock()
+	var id string
+	if len(a.approvals) > 0 {
+		id = a.approvals[0].toolCallID
+	}
+	a.mu.Unlock()
+	if id == "" {
+		return false
+	}
+	a.resolveApproval(id, act, scope)
+	return true
+}
+
+func (a *App) hasApprovals() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.approvals) > 0
+}
+
+func (a *App) cancelApprovals() {
+	a.mu.Lock()
+	pending := a.approvals
+	a.approvals = nil
+	for _, p := range pending {
+		if tool := a.findToolLocked(p.toolCallID); tool != nil {
+			tool.Awaiting = false
+		}
+	}
+	a.mu.Unlock()
+	for _, p := range pending {
+		select {
+		case p.answer <- approvalAnswer{cancelled: true}:
+		default:
+		}
+	}
+}
+
 func (a *App) applyConfig(opts []acp.ConfigOption) {
 	for _, o := range opts {
 		switch o.ID {
@@ -262,11 +388,13 @@ func (a *App) onReverse(method string, params json.RawMessage) (any, error) {
 	case "session/request_permission":
 		var req struct {
 			ToolCall struct {
-				Title string `json:"title"`
+				ToolCallID string `json:"toolCallId"`
+				Title      string `json:"title"`
 			} `json:"toolCall"`
 			Options []struct {
 				OptionID string `json:"optionId"`
 				Kind     string `json:"kind"`
+				Name     string `json:"name"`
 			} `json:"options"`
 		}
 		if err := json.Unmarshal(params, &req); err != nil {
@@ -281,13 +409,32 @@ func (a *App) onReverse(method string, params json.RawMessage) (any, error) {
 			}
 			return acp.PermissionCancelled(), nil
 		}
-		a.notice("permission requested, rejected (--auto allows): " + req.ToolCall.Title)
-		for _, o := range req.Options {
-			if o.Kind == "reject_once" || o.Kind == "reject_always" {
-				return acp.PermissionSelected(o.OptionID), nil
-			}
+		ap := &pendingApproval{
+			toolCallID: req.ToolCall.ToolCallID,
+			answer:     make(chan approvalAnswer, 1),
 		}
-		return acp.PermissionCancelled(), nil
+		for _, o := range req.Options {
+			ap.options = append(ap.options, ApprovalOption{ID: o.OptionID, Kind: o.Kind, Name: o.Name})
+		}
+		a.mu.Lock()
+		a.approvals = append(a.approvals, ap)
+		tool := a.findToolLocked(req.ToolCall.ToolCallID)
+		if tool == nil {
+			tool = &Tool{ID: req.ToolCall.ToolCallID, Title: req.ToolCall.Title, Status: "pending"}
+			a.model.Entries = append(a.model.Entries, Entry{Kind: EntryTool, ID: req.ToolCall.ToolCallID, Tool: tool})
+		}
+		if tool.Title == "" {
+			tool.Title = req.ToolCall.Title
+		}
+		tool.Awaiting = true
+		tool.AskOptions = ap.options
+		a.mu.Unlock()
+		a.render()
+		ans := <-ap.answer
+		if ans.cancelled || ans.optionID == "" {
+			return acp.PermissionCancelled(), nil
+		}
+		return acp.PermissionSelected(ans.optionID), nil
 	case "elicitation/create":
 		var req struct {
 			Message         string `json:"message"`
@@ -416,6 +563,7 @@ func (a *App) handle(input tern.Input) error {
 		a.mu.Unlock()
 		a.render()
 	case *tern.Gone:
+		a.cancelApprovals()
 		return tern.ErrStop
 	}
 	return nil
@@ -427,6 +575,18 @@ func (a *App) onKey(k tern.Key) error {
 	ctrl := k.Ctrl
 	name := k.Name
 	a.mu.Unlock()
+
+	if a.hasApprovals() {
+		switch name {
+		case "y", "enter":
+			a.frontApproval("allow", "once")
+		case "a":
+			a.frontApproval("always", "always")
+		case "n", "escape":
+			a.frontApproval("deny", "")
+		}
+		return nil
+	}
 
 	if ctrl {
 		switch name {

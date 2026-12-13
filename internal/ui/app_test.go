@@ -1,0 +1,80 @@
+package ui
+
+import "testing"
+
+func testApp() *App {
+	return &App{renderCh: make(chan struct{}, 1)}
+}
+
+func TestChooseOption(t *testing.T) {
+	options := []ApprovalOption{
+		{ID: "o1", Kind: "allow_once"},
+		{ID: "o2", Kind: "allow_always"},
+		{ID: "o3", Kind: "reject_once"},
+	}
+	cases := []struct{ act, scope, want string }{
+		{"allow", "once", "o1"},
+		{"always", "always", "o2"},
+		{"always", "session", "o2"},
+		{"deny", "", "o3"},
+	}
+	for _, tc := range cases {
+		if got := chooseOption(options, tc.act, tc.scope); got != tc.want {
+			t.Errorf("chooseOption(%s,%s) = %s, want %s", tc.act, tc.scope, got, tc.want)
+		}
+	}
+	if got := chooseOption(nil, "allow", ""); got != "" {
+		t.Errorf("empty options = %q, want empty", got)
+	}
+}
+
+func TestResolveApproval(t *testing.T) {
+	app := testApp()
+	tool := &Tool{ID: "call_1"}
+	app.model.Entries = append(app.model.Entries, Entry{Kind: EntryTool, ID: "call_1", Tool: tool})
+	ap := &pendingApproval{
+		toolCallID: "call_1",
+		options:    []ApprovalOption{{ID: "o1", Kind: "allow_once"}, {ID: "o2", Kind: "allow_always"}},
+		answer:     make(chan approvalAnswer, 1),
+	}
+	app.approvals = append(app.approvals, ap)
+	tool.Awaiting = true
+
+	app.resolveApproval("call_1", "always", "always")
+
+	if len(app.approvals) != 0 {
+		t.Fatalf("approval not removed: %d left", len(app.approvals))
+	}
+	if tool.Awaiting {
+		t.Fatal("tool still awaiting")
+	}
+	if tool.Approved != "always" {
+		t.Fatalf("approved = %q, want always", tool.Approved)
+	}
+	select {
+	case ans := <-ap.answer:
+		if ans.optionID != "o2" {
+			t.Fatalf("option = %q, want o2", ans.optionID)
+		}
+	default:
+		t.Fatal("no answer delivered")
+	}
+}
+
+func TestCancelApprovals(t *testing.T) {
+	app := testApp()
+	ap := &pendingApproval{toolCallID: "call_1", answer: make(chan approvalAnswer, 1)}
+	app.approvals = append(app.approvals, ap)
+	app.cancelApprovals()
+	if len(app.approvals) != 0 {
+		t.Fatal("approvals not cleared")
+	}
+	select {
+	case ans := <-ap.answer:
+		if !ans.cancelled {
+			t.Fatal("answer not cancelled")
+		}
+	default:
+		t.Fatal("no cancel delivered")
+	}
+}
