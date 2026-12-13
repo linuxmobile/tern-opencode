@@ -10,7 +10,8 @@ const surfaceCSS = `
 .sf-row[data-role='omp.composer.bar'] .sf-button { flex-shrink: 1; min-width: 0; }
 .sf-row[data-role='omp.composer.bar'] .sf-menu-trigger { flex-shrink: 1; min-width: 0; }
 .sf-row[data-role='omp.composer.bar'] .sf-btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sf-row[data-role='omp.composer.bar'] .sf-place { display: none; }
+.sf-place { display: none; }
+.sf-caption { display: none; }
 .sf-row[data-role='omp.composer.bar'] [data-role='omp.composer.working'] { order: 9; }
 .sf-row[data-role='omp.composer.bar'] [data-role='topencode.composer.send'] { order: 10; }
 
