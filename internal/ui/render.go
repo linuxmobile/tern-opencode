@@ -370,8 +370,12 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 	}
 }
 
-// barBadge renders one composer-bar badge when it has text.
-func barBadge(role, text string) []tern.Element {
+// barBadge renders one composer-bar badge, falling back to a placeholder
+// label while the value is unknown.
+func barBadge(role, text, fallback string) []tern.Element {
+	if text == "" {
+		text = fallback
+	}
 	if text == "" {
 		return nil
 	}
@@ -394,7 +398,7 @@ func sendFieldButton(m *Model, sendable bool) ui.FieldButton {
 // a badge while its options are unknown.
 func configSelect(role, value string, opts []configChoice, onChange func(string), search bool) []tern.Element {
 	if len(opts) == 0 {
-		return barBadge(role, value)
+		return barBadge(role, value, role[strings.LastIndex(role, ".")+1:])
 	}
 	label := value
 	options := make([]ui.SelectOption, 0, len(opts))

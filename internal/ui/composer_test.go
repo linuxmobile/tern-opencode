@@ -56,13 +56,20 @@ func TestBarNodeSelects(t *testing.T) {
 	// Without options the model/mode fall back to badges, plus stays a select.
 	row = barNode(&Model{}, h).(ui.Row)
 	selects = 0
+	badges := 0
 	for _, c := range row.Children {
 		if _, ok := c.(ui.Select); ok {
 			selects++
 		}
+		if b, ok := c.(ui.Badge); ok && b.Text != "" {
+			badges++
+		}
 	}
 	if selects != 1 {
 		t.Fatalf("fallback selects = %d want 1 (plus only)", selects)
+	}
+	if badges < 2 {
+		t.Fatalf("fallback badges = %d want model+mode placeholders", badges)
 	}
 }
 

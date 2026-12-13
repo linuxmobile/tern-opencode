@@ -31,6 +31,8 @@ func TestPaneStateRoundTrip(t *testing.T) {
 	app := testApp()
 	app.opts.DataDir = dir
 	app.cwd = "/work/proj"
+	app.model.Model = "p/m"
+	app.model.Mode = "plan"
 	app.setSession("ses_42")
 
 	other := testApp()
@@ -42,6 +44,11 @@ func TestPaneStateRoundTrip(t *testing.T) {
 	other.cwd = "/work/elsewhere"
 	if got := other.paneStateSession(); got != "" {
 		t.Fatalf("foreign cwd session = %q", got)
+	}
+	other.cwd = "/work/proj"
+	other.loadPaneConfig()
+	if other.model.Model != "p/m" || other.model.Mode != "plan" {
+		t.Fatalf("seeded config = %q/%q", other.model.Model, other.model.Mode)
 	}
 }
 

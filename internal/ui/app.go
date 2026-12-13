@@ -151,6 +151,7 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 	}
 	app.sess = sess
 	app.model.Dir = app.cwd
+	app.loadPaneConfig()
 	app.captureResumeToken()
 	if exe, err := os.Executable(); err == nil {
 		app.exePath = exe

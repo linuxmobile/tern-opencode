@@ -29,6 +29,9 @@ type paneState struct {
 	Session string `json:"session"`
 	CWD     string `json:"cwd"`
 	Title   string `json:"title,omitempty"`
+	Model   string `json:"model,omitempty"`
+	Mode    string `json:"mode,omitempty"`
+	Effort  string `json:"effort,omitempty"`
 	Updated int64  `json:"updated"`
 }
 
@@ -84,7 +87,7 @@ func (a *App) savePaneState() {
 		return
 	}
 	a.mu.Lock()
-	st := paneState{Session: a.getSession(), CWD: a.cwd, Title: a.model.Title, Updated: time.Now().Unix()}
+	st := paneState{Session: a.getSession(), CWD: a.cwd, Title: a.model.Title, Model: a.model.Model, Mode: a.model.Mode, Effort: a.model.Effort, Updated: time.Now().Unix()}
 	a.mu.Unlock()
 	data, err := json.Marshal(st)
 	if err != nil {
@@ -100,21 +103,50 @@ func (a *App) savePaneState() {
 	_ = os.Rename(tmp, path)
 }
 
-// paneStateSession returns the recorded session when it belongs to this cwd.
-func (a *App) paneStateSession() string {
+// readPaneState loads this pane's record, if it belongs to this cwd.
+func (a *App) readPaneState() (paneState, bool) {
 	path := a.paneStatePath()
 	if path == "" {
-		return ""
+		return paneState{}, false
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return ""
+		return paneState{}, false
 	}
 	var st paneState
 	if json.Unmarshal(data, &st) != nil || st.CWD != a.cwd {
+		return paneState{}, false
+	}
+	return st, true
+}
+
+// paneStateSession returns the recorded session when it belongs to this cwd.
+func (a *App) paneStateSession() string {
+	st, ok := a.readPaneState()
+	if !ok {
 		return ""
 	}
 	return st.Session
+}
+
+// loadPaneConfig seeds the last-known model/mode/effort for the composer
+// bar before the first session reports its options.
+func (a *App) loadPaneConfig() {
+	st, ok := a.readPaneState()
+	if !ok {
+		return
+	}
+	a.mu.Lock()
+	if st.Model != "" {
+		a.model.Model = st.Model
+	}
+	if st.Mode != "" {
+		a.model.Mode = st.Mode
+	}
+	if st.Effort != "" {
+		a.model.Effort = st.Effort
+	}
+	a.mu.Unlock()
 }
 
 // isChildSession reports whether a session/list entry is a subagent child.
