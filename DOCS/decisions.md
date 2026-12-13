@@ -824,3 +824,20 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Why:** Any split between reconciler-sent state and
   raw-op state must be reconciled at every full render, or
   the editor silently diverges from the model.
+
+## D42. Narrow composer bar: shrink, fold, pinned place
+
+- **Decision:** At small pane widths the bar overlapped
+  itself and pushed send out of the card. The shrink CSS
+  still targeted `.sf-select` elements from before the
+  native-menu migration (D26); buttons/menus now get
+  `flex-shrink: 1; min-width: 0` with ellipsis labels, the
+  cwd `.sf-place` gets shrink + `order: 8` (it had jumped
+  to the left end when Tern's insertion point shifted),
+  and the plus/mode menus carry `composerPart="extras"` so
+  Tern's responsive folding can drop them (effort `effort`
+  and model `model` parts already did). Verified at
+  460/420/340px: labels ellipsize, send stays inside.
+- **Why:** Folding parts + shrinkable buttons is the
+  documented bar contract; without parts or shrink room the
+  row overflows instead of folding.
