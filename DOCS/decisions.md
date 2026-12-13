@@ -510,3 +510,31 @@ superseded ones get a strike-through note pointing at the replacement.
   mode/effort choices both read as foreign; the menu element is
   the documented native dropdown (frosted sheet, radio groups,
   outside-press dismissal) matching omp/Rune proportions.
+
+## D27. Tool-result media: file content items, reads gallery
+
+- **Decision:** Upstream tool results carry files as content
+  items `{type:"file", uri, mime, name?}` beside the text
+  (`Tool.Content` union; REST snapshot `state.content`, DB
+  `state.attachments[]`, SSE `session.tool.success`, ACP
+  image/file blocks). The companion keeps them as `Tool.Media`:
+  ingest binds `uri` (not `url`), dedupes, and registers Tern
+  blobs at load/merge (16 MiB cap, data dropped after). The
+  expanded tool body renders pictures as native `image` nodes
+  (height-bounded, click-to-zoom) and other files as
+  `attachment` chips. Each run of tools' media also renders
+  omp's reads gallery after the run: `col[role="omp.reads",
+  chatPart="reply"]` with a wrapping row of `image` thumbnails
+  (deduped by path) plus attachment chips, flushed before the
+  next reply or prompt, so pictures a session showed are
+  visible without expanding anything. Replay merges enrich
+  matched entries' media instead of rebuilding.
+- **Why:** Assistant `read` results held only the text
+  `"Image read successfully"` on screen because ingest bound
+  `url` instead of `uri` and kept only text — pictures the
+  model saw never reached Tern. Note: Tern's fold-head
+  extraction (`sf-work-shots`, pictures over the "Worked for…"
+  head) did not trigger for our sibling gallery in the
+  harness; it renders inline. Moving the gallery inside the
+  ending reply (omp's structure) is queued with the native
+  audit batch 4.
