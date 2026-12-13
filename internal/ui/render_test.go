@@ -150,7 +150,7 @@ func TestComposerEditorFocusHandler(t *testing.T) {
 		plusPick:    func(string) {},
 		focusEditor: func(id string) { focusedID = id },
 	}
-	col, ok := composerNode(&Model{Dir: "/tmp/ws"}, true, nil, h).(ui.Col)
+	col, ok := composerNode(&Model{Dir: "/tmp/ws"}, true, nil, h, false).(ui.Col)
 	if !ok || len(col.Children) < 1 {
 		t.Fatal("composer node shape")
 	}

@@ -169,19 +169,34 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 			children = append(children, ui.Text{Text: e.Text})
 		}
 		return ui.Message{
-			CommonWithoutActions: ui.CommonWithoutActions{Key: fmt.Sprintf("u%d", i), Role: "topencode.user"},
-			Variant:              ui.MessageBubble,
-			Side:                 ui.MessageEnd,
-			Author:               "You",
-			Children:             ui.Nodes(children...),
+			CommonWithoutActions: ui.CommonWithoutActions{
+				Key:   fmt.Sprintf("u%d", i),
+				Role:  "topencode.user",
+				Props: map[string]any{"chatPart": "prompt"},
+			},
+			Variant:  ui.MessageBubble,
+			Side:     ui.MessageEnd,
+			Author:   "You",
+			Children: ui.Nodes(children...),
 		}
 	case EntryReply:
+		props := map[string]any{"chatPart": "reply"}
+		if e.Interrupted {
+			props["interrupted"] = true
+		}
+		if e.StartedMs > 0 {
+			props["at"] = e.StartedMs
+		}
 		return ui.Message{
-			CommonWithoutActions: ui.CommonWithoutActions{Key: fmt.Sprintf("r%d", i), Role: "topencode.assistant"},
-			Side:                 ui.MessageStart,
-			Author:               "OpenCode",
-			Actions:              []ui.IconAction{{Act: "copy", Icon: "clipboard", Title: "Copy"}},
-			Pending:              e.Streaming,
+			CommonWithoutActions: ui.CommonWithoutActions{
+				Key:   fmt.Sprintf("r%d", i),
+				Role:  "topencode.assistant",
+				Props: props,
+			},
+			Side:    ui.MessageStart,
+			Author:  "OpenCode",
+			Actions: []ui.IconAction{{Act: "copy", Icon: "clipboard", Title: "Copy"}},
+			Pending: e.Streaming,
 			Children: ui.Nodes(ui.Md{
 				Common: ui.Common{Key: "body"},
 				Text:   e.Text,
@@ -189,15 +204,42 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 			}),
 		}
 	case EntryThought:
-		return ui.Section{
-			Common:   ui.Common{Key: fmt.Sprintf("t%d", i), Role: "topencode.thinking"},
-			Head:     ui.T("Thought"),
-			Children: ui.Nodes(ui.Text{Text: e.Text}),
+		props := map[string]any{"chatPart": "thought"}
+		if e.Streaming {
+			props["live"] = true
+		}
+		if e.StartedMs > 0 && e.FinishedMs >= e.StartedMs {
+			props["took"] = e.FinishedMs - e.StartedMs
+		}
+		wrapProps := map[string]any{"chatPart": "reply"}
+		if e.StartedMs > 0 {
+			wrapProps["at"] = e.StartedMs
+		}
+		return ui.Col{
+			Common: ui.Common{
+				Key:   fmt.Sprintf("t%d", i),
+				Props: wrapProps,
+			},
+			Children: ui.Nodes(ui.Section{
+				Common:      ui.Common{Key: "body", Role: "topencode.thinking", Props: props},
+				Head:        ui.T("Thought"),
+				Collapsible: true,
+				Children: ui.Nodes(ui.Md{
+					Common: ui.Common{Key: "text"},
+					Text:   e.Text,
+					Stream: e.Streaming,
+				}),
+			}),
 		}
 	case EntryNotice:
 		return ui.Text{
-			Common: ui.Common{Key: fmt.Sprintf("n%d", i), Role: "topencode.notice", Tone: ui.ToneMuted},
-			Text:   e.Text,
+			Common: ui.Common{
+				Key:   fmt.Sprintf("n%d", i),
+				Role:  "topencode.notice",
+				Tone:  ui.ToneMuted,
+				Props: map[string]any{"chatPart": "notice"},
+			},
+			Text: e.Text,
 		}
 	case EntryCommand:
 		children := []tern.Element{}
@@ -219,7 +261,11 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 			})
 		}
 		return ui.Card{
-			Common:   ui.Common{Key: fmt.Sprintf("c%d", i), Role: "topencode.command"},
+			Common: ui.Common{
+				Key:   fmt.Sprintf("c%d", i),
+				Role:  "topencode.command",
+				Props: map[string]any{"chatPart": "note"},
+			},
 			Head:     ui.T(e.Title),
 			Children: ui.Nodes(children...),
 		}
@@ -259,9 +305,10 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 		collapsed := (t.Status == "completed" || t.Status == "failed") && t.ChildID == ""
 		tool := ui.Tool{
 			CommonWithoutTitle: ui.CommonWithoutTitle{
-				Key:  "tool-" + t.ID,
-				Role: "topencode.tool." + t.Name,
-				Href: t.Href,
+				Key:   "tool-" + t.ID,
+				Role:  "topencode.tool." + t.Name,
+				Href:  t.Href,
+				Props: map[string]any{"at": t.StartedMs},
 				OnAction: map[string]func(*tern.Action){
 					"allow":  func(act *tern.Action) { h.approve(t.ID, "allow", scopeValue(act.Value)) },
 					"always": func(act *tern.Action) { h.approve(t.ID, "always", scopeValue(act.Value)) },
@@ -419,7 +466,7 @@ func welcomeNode(m *Model, h handlers) tern.Element {
 		Children: ui.Nodes(logoNode, brandCol),
 	}
 	return ui.Card{
-		Common: ui.Common{Key: "welcome", Role: "omp.welcome"},
+		Common: ui.Common{Key: "welcome", Role: "omp.welcome", Props: map[string]any{"chatPart": "welcome"}},
 		Children: ui.Nodes(
 			lockup,
 			ui.Row{
@@ -467,7 +514,7 @@ func renderChild(m *Model, h handlers) tern.View {
 	return tern.View{Main: ui.Nodes(nodes...)}
 }
 
-func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handlers) tern.Element {
+func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handlers, ask bool) tern.Element {
 	children := []tern.Element{}
 	if len(pending) > 0 {
 		chips := make([]tern.Element, 0, len(pending))
@@ -489,7 +536,10 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 				Removable: true,
 			})
 		}
-		children = append(children, ui.Row{Common: ui.Common{Key: "staged"}, Children: ui.Nodes(chips...)})
+		children = append(children, ui.Row{
+			Common:   ui.Common{Key: "staged", Props: map[string]any{"composerPart": "attachments"}},
+			Children: ui.Nodes(chips...),
+		})
 	}
 	if meter := contextMeter(m); meter != nil {
 		children = append(children, meter)
@@ -528,12 +578,16 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 	if m.Working {
 		tone = ui.TonePending
 	}
+	props := map[string]any{"composerPart": "composer"}
+	if ask {
+		props["ask"] = true
+	}
 	return ui.Col{
 		Common: ui.Common{
 			Key:   "composer-col",
 			Role:  "omp.editor",
 			Tone:  tone,
-			Props: map[string]any{"composerPart": "composer"},
+			Props: props,
 		},
 		Children: ui.Nodes(children...),
 	}
@@ -577,11 +631,15 @@ func configSelect(role, value string, opts []configChoice, onChange func(string)
 			label = o.Label
 		}
 	}
-	part := role[strings.LastIndex(role, ".")+1:]
+	var props map[string]any
+	switch part := role[strings.LastIndex(role, ".")+1:]; part {
+	case "model", "effort":
+		props = map[string]any{"composerPart": part}
+	}
 	return []tern.Element{ui.Select{
 		Common: ui.Common{
 			Key:   role,
-			Props: map[string]any{"composerPart": part},
+			Props: props,
 			OnChange: func(ev *tern.Change) {
 				onChange(scopeValue(ev.Value))
 			},
@@ -655,6 +713,7 @@ func contextMeter(m *Model) tern.Element {
 			Key:   "context",
 			Role:  "omp.composer.context",
 			Title: fmt.Sprintf("%s / %s tokens · /compact to free context", shortTokens(m.ContextUsed), shortTokens(m.ContextSize)),
+			Props: map[string]any{"composerPart": "usage"},
 		},
 		Value:      &frac,
 		Thresholds: &ui.Thresholds{Warn: &warn, Bad: &bad},
@@ -880,7 +939,7 @@ func render(m *Model, q *questionView, rv *resumeView, sendable bool, h handlers
 			dock = append(dock, trayNode(cards, m, h))
 		}
 	}
-	dock = append(dock, composerNode(m, sendable, pending, h))
+	dock = append(dock, composerNode(m, sendable, pending, h, q != nil))
 	view := tern.View{Main: main, Dock: ui.Nodes(dock...)}
 	if layer != nil {
 		view.Layer = ui.Nodes(layer)

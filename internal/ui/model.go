@@ -95,6 +95,9 @@ type Entry struct {
 	Diffs       []entryDiff
 	Attachments []entryAttachment
 	Streaming   bool
+	Interrupted bool
+	StartedMs   int64
+	FinishedMs  int64
 }
 
 // configChoice is one selectable config value.
@@ -144,7 +147,11 @@ func (m *Model) AppendChunk(kind, id, text string) {
 		m.Entries[n-1].Streaming = true
 		return
 	}
-	m.Entries = append(m.Entries, Entry{Kind: kind, ID: id, Text: text, Streaming: true})
+	if n := len(m.Entries); n > 0 && m.Entries[n-1].Streaming && m.Entries[n-1].FinishedMs == 0 {
+		m.Entries[n-1].FinishedMs = time.Now().UnixMilli()
+		m.Entries[n-1].Streaming = false
+	}
+	m.Entries = append(m.Entries, Entry{Kind: kind, ID: id, Text: text, Streaming: true, StartedMs: time.Now().UnixMilli()})
 }
 
 // AddUser adds the prompt echo with its attachments.
@@ -166,6 +173,9 @@ func (m *Model) AddCommand(title, text string) {
 func (m *Model) FinishStreaming() {
 	if n := len(m.Entries); n > 0 {
 		m.Entries[n-1].Streaming = false
+		if m.Entries[n-1].StartedMs > 0 && m.Entries[n-1].FinishedMs == 0 {
+			m.Entries[n-1].FinishedMs = time.Now().UnixMilli()
+		}
 	}
 }
 

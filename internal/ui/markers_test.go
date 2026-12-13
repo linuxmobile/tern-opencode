@@ -1,0 +1,124 @@
+package ui
+
+import (
+	"testing"
+
+	"github.com/stencil-hq/tern-sdk/go/tern/ui"
+)
+
+func TestChatPartMarkers(t *testing.T) {
+	h := handlers{}
+	user := entryNode(0, Entry{Kind: EntryUser, Text: "hi"}, h).(ui.Message)
+	if user.Props["chatPart"] != "prompt" {
+		t.Fatalf("user chatPart = %v", user.Props)
+	}
+	reply := entryNode(1, Entry{Kind: EntryReply, Text: "hello"}, h).(ui.Message)
+	if reply.Props["chatPart"] != "reply" || reply.Props["interrupted"] != nil {
+		t.Fatalf("reply props = %v", reply.Props)
+	}
+	cancelled := entryNode(2, Entry{Kind: EntryReply, Text: "partial", Interrupted: true}, h).(ui.Message)
+	if cancelled.Props["interrupted"] != true {
+		t.Fatalf("cancelled reply props = %v", cancelled.Props)
+	}
+	notice := entryNode(3, Entry{Kind: EntryNotice, Text: "note"}, h).(ui.Text)
+	if notice.Props["chatPart"] != "notice" {
+		t.Fatalf("notice props = %v", notice.Props)
+	}
+	command := entryNode(4, Entry{Kind: EntryCommand, Title: "/help", Text: "x"}, h).(ui.Card)
+	if command.Props["chatPart"] != "note" {
+		t.Fatalf("command props = %v", command.Props)
+	}
+	welcome := welcomeNode(&Model{Dir: "/tmp"}, h).(ui.Card)
+	if welcome.Props["chatPart"] != "welcome" {
+		t.Fatalf("welcome props = %v", welcome.Props)
+	}
+}
+
+func TestThoughtIsSectionInReply(t *testing.T) {
+	h := handlers{}
+	live := entryNode(0, Entry{Kind: EntryThought, Text: "**Checking** the cache", Streaming: true}, h).(ui.Col)
+	if live.Props["chatPart"] != "reply" || len(live.Children) != 1 {
+		t.Fatalf("thought wrapper = %+v", live)
+	}
+	section, ok := live.Children[0].(ui.Section)
+	if !ok {
+		t.Fatalf("thought body = %T", live.Children[0])
+	}
+	if section.Role != "topencode.thinking" || section.Props["chatPart"] != "thought" || section.Props["live"] != true {
+		t.Fatalf("section = %+v props=%v", section, section.Props)
+	}
+	if !section.Collapsible {
+		t.Fatal("thought section not collapsible")
+	}
+	md, ok := section.Children[0].(ui.Md)
+	if !ok || !md.Stream {
+		t.Fatalf("thought body child = %T %+v", section.Children[0], section.Children[0])
+	}
+
+	done := entryNode(1, Entry{Kind: EntryThought, Text: "settled"}, h).(ui.Col)
+	section = done.Children[0].(ui.Section)
+	if section.Props["live"] != nil {
+		t.Fatalf("settled thought live = %v", section.Props)
+	}
+}
+
+func TestEntryTiming(t *testing.T) {
+	m := &Model{}
+	m.AppendChunk(EntryThought, "m1", "thinking")
+	m.AppendChunk(EntryReply, "m1", "answer")
+	m.FinishStreaming()
+	if len(m.Entries) != 2 {
+		t.Fatalf("entries = %+v", m.Entries)
+	}
+	thought, reply := m.Entries[0], m.Entries[1]
+	if thought.StartedMs == 0 || thought.FinishedMs < thought.StartedMs {
+		t.Fatalf("thought timing = %+v", thought)
+	}
+	if reply.FinishedMs < reply.StartedMs || reply.StartedMs == 0 {
+		t.Fatalf("reply timing = %+v", reply)
+	}
+
+	node := entryNode(0, thought, handlers{}).(ui.Col)
+	if node.Props["at"] != thought.StartedMs {
+		t.Fatalf("wrapper at = %v", node.Props)
+	}
+	section := node.Children[0].(ui.Section)
+	took, ok := section.Props["took"].(int64)
+	if !ok || took != thought.FinishedMs-thought.StartedMs {
+		t.Fatalf("section took = %v", section.Props)
+	}
+}
+
+func TestComposerPartMarkers(t *testing.T) {
+	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "p/m", Effort: "high", ContextUsed: 5, ContextSize: 100,
+		ModelOpts:  []configChoice{{Value: "p/m", Label: "m"}},
+		ModeOpts:   []configChoice{{Value: "build", Label: "build"}},
+		EffortOpts: []configChoice{{Value: "high", Label: "high"}},
+	}
+	h := handlers{setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
+	parts := map[string]any{}
+	for _, child := range barNode(m, h).(ui.Row).Children {
+		if sel, ok := child.(ui.Select); ok {
+			parts[sel.Key] = sel.Props["composerPart"]
+		}
+	}
+	if parts["omp.composer.model"] != "model" || parts["omp.composer.effort"] != "effort" {
+		t.Fatalf("select parts = %v", parts)
+	}
+	if v, ok := parts["omp.composer.mode"]; ok && v != nil {
+		t.Fatalf("mode part = %v, want none", v)
+	}
+	meter := contextMeter(m).(ui.Meter)
+	if meter.Props["composerPart"] != "usage" {
+		t.Fatalf("meter props = %v", meter.Props)
+	}
+	staged := composerNode(m, true, []stagedAttachment{{Name: "a.png", Mime: "image/png", Data: []byte("x")}}, h, false).(ui.Col)
+	row := staged.Children[0].(ui.Row)
+	if row.Props["composerPart"] != "attachments" {
+		t.Fatalf("staged props = %v", row.Props)
+	}
+	asking := composerNode(m, true, nil, h, true).(ui.Col)
+	if asking.Props["composerPart"] != "composer" || asking.Props["ask"] != true {
+		t.Fatalf("ask composer props = %v", asking.Props)
+	}
+}

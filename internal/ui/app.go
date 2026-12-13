@@ -1525,6 +1525,16 @@ func (a *App) isPrompting() bool {
 }
 
 func (a *App) cancelPrompt() {
+	a.mu.Lock()
+	for i := len(a.model.Entries) - 1; i >= 0; i-- {
+		e := &a.model.Entries[i]
+		if e.Kind == EntryReply && e.Streaming {
+			e.Interrupted = true
+			break
+		}
+	}
+	a.mu.Unlock()
+	a.render()
 	client := a.getClient()
 	if sid := a.getSession(); client != nil && sid != "" {
 		_ = client.Cancel(sid)
