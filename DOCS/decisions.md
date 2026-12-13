@@ -348,3 +348,34 @@ superseded ones get a strike-through note pointing at the replacement.
   snapshot resync (merge-append from D18-era work serves);
   service lifecycle edges (stale record, service restart) need
   reconnect logic the ACP pipe never had.
+
+## D20. Instant service catalog, information-dense composer bar
+
+- **Decision:** In service mode the catalog is read from the joined
+  service over REST (one shared `readCatalog` reader; the ephemeral
+  private serve of D12 now runs only on the ACP fallback). A pane
+  joining a discovered healthy service seeds model/mode/effort
+  synchronously before its first frame (bounded); async paths keep
+  today's behavior. A catalog always populates the option lists,
+  and only pre-session values come from it — session config still
+  wins, and effort choices rebuild for the session model preserving
+  its variant. Picker rows carry `provider · context · $in/$out`
+  (or `Free`) from the catalog's cost/limit fields. The bar is
+  model-first (`+`, model, effort, mode) with a right-pinned usage
+  segment (`% · used/window · $cost`): used = last message's
+  input+cache tokens, window = catalog limit, cost = session
+  record. The welcome meta row gains a model · effort group.
+- **Why:** The placeholder badges were D12's ephemeral-spawn latency
+  made visible on every pane, including service panes that already
+  hold a live REST client. The omp comparison shows its density is
+  data, not chrome: everything in the new segment and picker detail
+  already exists in the opencode catalog/session records.
+  Session-record tokens are lifetime-cumulative (verified live:
+  335M cache reads on one long session), so they must never feed
+  the context meter.
+- **Rejected:** an omp-style two-pane picker (provider rail, role
+  chips, Frontier score chart) — opencode's catalog has no
+  intelligence scores, roles are omp's routing concept, and Tern's
+  native `Select` popup is the picker surface a TSP companion
+  gets; the system stats strip in omp screenshots is Tern chrome
+  (quota stays QuotaDeck's, D6).
