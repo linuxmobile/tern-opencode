@@ -691,3 +691,22 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Why:** Polling a database file forever in a mode that
   already receives every event is pure waste and wakeups;
   reconnect-without-resync silently lost turns.
+
+## D35. Usage events are cumulative; question submit was a no-op
+
+- **Decision:** `session.usage.updated` carries
+  session-cumulative tokens (probed: fresh session events
+  441 → 491 = cumulative, last-message prompt is 50 + cache).
+  The meter and turn notice now use the per-step delta
+  against the previous cumulative (seeded from the session
+  record at load), matching what the snapshot path already
+  derived from the last message. Separately,
+  `questionAction`'s `submit` case was empty — mouse Send
+  merged answers and did nothing, so questions could only be
+  answered by keyboard Enter (which calls `questionSubmit`
+  directly) or from another client. It now routes to
+  `questionSubmit`.
+- **Why:** The meter clamped to a permanent red 100% as
+  cumulative input+cache grew past the window, and
+  tern-opencode questions were unanswerable by mouse —
+  both reported live against this session.
