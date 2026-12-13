@@ -85,6 +85,7 @@ type App struct {
 
 	childSurface  *tern.Surface
 	childModel    Model
+	replay        *Model
 	viewingChild  string
 	resolving     map[string]bool
 	reconnecting  bool
@@ -475,6 +476,9 @@ func (a *App) onUpdate(u acp.Update) {
 			a.mu.Unlock()
 			return
 		}
+	}
+	if a.replay != nil && !isChild {
+		m = a.replay
 	}
 	resolveTool := ""
 	switch b.Kind {

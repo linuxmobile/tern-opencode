@@ -133,6 +133,36 @@ func TestFinishStreamingAfterReplay(t *testing.T) {
 	}
 }
 
+func TestMergeReplayEntries(t *testing.T) {
+	current := []Entry{
+		{Kind: EntryUser, Text: "q1"},
+		{Kind: EntryReply, Text: "a1"},
+	}
+	appended := []Entry{
+		{Kind: EntryUser, Text: "q1"},
+		{Kind: EntryReply, Text: "a1"},
+		{Kind: EntryUser, Text: "q2"},
+		{Kind: EntryReply, Text: "a2"},
+	}
+	got := mergeReplayEntries(current, appended)
+	if len(got) != 4 || got[3].Text != "a2" {
+		t.Fatalf("append merge = %+v", got)
+	}
+	diverged := []Entry{
+		{Kind: EntryUser, Text: "different"},
+		{Kind: EntryReply, Text: "a1"},
+	}
+	got = mergeReplayEntries(current, diverged)
+	if len(got) != 2 || got[0].Text != "different" {
+		t.Fatalf("diverged merge = %+v", got)
+	}
+	shorter := []Entry{{Kind: EntryUser, Text: "q1"}}
+	got = mergeReplayEntries(current, shorter)
+	if len(got) != 1 {
+		t.Fatalf("shorter replay = %+v", got)
+	}
+}
+
 func TestComposerPartMarkers(t *testing.T) {
 	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "p/m", Effort: "high", ContextUsed: 5, ContextSize: 100,
 		ModelOpts:  []configChoice{{Value: "p/m", Label: "m"}},

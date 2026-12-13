@@ -363,7 +363,9 @@ func (a *App) continueLatest() {
 	}()
 }
 
-// loadSessionByID replaces the transcript with the session's replay.
+// loadSessionByID loads a session's replay into a staging model,
+// then merges: a matching prefix keeps the on-screen entries (and
+// scroll position) and appends only the new tail.
 func (a *App) loadSessionByID(id string) {
 	client := a.getClient()
 	if client == nil {
@@ -373,26 +375,33 @@ func (a *App) loadSessionByID(id string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	prev := a.getSession()
+	tmp := &Model{Dir: a.cwd}
 	a.mu.Lock()
-	a.model.Entries = nil
-	a.model.Title = ""
-	a.model.ContextUsed = 0
-	a.model.ContextSize = 0
-	a.model.Cost = 0
+	a.replay = tmp
 	a.mu.Unlock()
 	debugf("resume: load %s", id)
 	a.setSession(id)
 	opts, err := client.LoadSession(ctx, id, a.cwd, nil)
+	a.mu.Lock()
+	a.replay = nil
+	a.mu.Unlock()
 	if err != nil {
 		debugf("resume: load error: %v", err)
-		a.mu.Lock()
-		a.model.FinishStreaming()
-		a.mu.Unlock()
 		a.notice("could not resume " + id + ": " + err.Error())
 		a.setSession(prev)
 		return
 	}
+	tmp.FinishStreaming()
 	a.mu.Lock()
+	a.model.Entries = mergeReplayEntries(a.model.Entries, tmp.Entries)
+	if tmp.Title != "" {
+		a.model.Title = tmp.Title
+	}
+	if tmp.ContextSize > 0 {
+		a.model.ContextUsed = tmp.ContextUsed
+		a.model.ContextSize = tmp.ContextSize
+		a.model.Cost = tmp.Cost
+	}
 	a.applyConfig(opts)
 	a.model.FinishStreaming()
 	a.mu.Unlock()

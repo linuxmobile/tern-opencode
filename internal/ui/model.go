@@ -191,6 +191,35 @@ func (m *Model) AddNotice(text string) {
 	m.Entries = append(m.Entries, Entry{Kind: EntryNotice, Text: text})
 }
 
+// mergeReplayEntries folds a replayed transcript into the current
+// one: when the replay's prefix matches what is on screen, only the
+// new tail is appended (existing nodes and scroll position stay
+// put); otherwise the replay replaces the transcript wholesale.
+func mergeReplayEntries(current, replayed []Entry) []Entry {
+	if len(replayed) < len(current) {
+		return replayed
+	}
+	for i := range current {
+		if !sameEntry(current[i], replayed[i]) {
+			return replayed
+		}
+	}
+	return append(append([]Entry{}, current...), replayed[len(current):]...)
+}
+
+func sameEntry(a, b Entry) bool {
+	if a.Kind != b.Kind || a.Text != b.Text {
+		return false
+	}
+	if (a.Tool == nil) != (b.Tool == nil) {
+		return false
+	}
+	if a.Tool != nil && (a.Tool.ID != b.Tool.ID || a.Tool.Title != b.Tool.Title) {
+		return false
+	}
+	return len(a.Attachments) == len(b.Attachments)
+}
+
 // SetPlan replaces the session plan in place, appending its entry on
 // first use; later updates fold into the same transcript block.
 func (m *Model) SetPlan(items []planItem) {
