@@ -633,3 +633,22 @@ superseded ones get a strike-through note pointing at the replacement.
   scroll position; stable IDs give Tern the identity it
   needs natively. Anchoring is the documented Picker mode
   omp's model switcher uses, replacing the centered sheet.
+
+## D32. Completion is the inline Picker at the caret
+
+- **Decision:** `/` and `@` completion is an inline
+  (`modal=false`) `ui.Picker` anchored at the editor caret
+  with `search="bar"` and a `query{from,to}` UTF-16 range over
+  the token after `/`/`@` (the documented omp shape: the bar
+  pill holds the query, the editor leaves that range out).
+  The Go SDK Picker has no Anchor/Search/Modal fields, so
+  they ride `Props` (verified accepted by Tern in harness).
+  Arrows move the selection, Enter/Tab accept, Escape
+  dismisses until the token changes; digits are typed text
+  again. Deleted: the caret `ui.Overlay`, `ui.Suggestions`
+  rows, and digit/Tab pick simulation. Model sheet anchoring
+  (D31) uses the same Props path.
+- **Why:** The overlay placement is the mechanism that
+  rendered lost/invisible in the real split layout (D25);
+  the anchored picker is Tern's own completion surface and
+  renders identically in harness and real panes.
