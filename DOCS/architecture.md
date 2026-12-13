@@ -199,6 +199,55 @@ hello reply advertises those features.
 - The spawn filter and shim affect Tern panes on this machine only;
   system PATH, shell profiles, and external terminals are untouched.
 
+## Spike findings (phase 2, verified against opencode 2.5.0)
+
+Probed with a scripted ACP client in a scratch workspace (sessions
+created, forked, loaded, and deleted again; nothing in user projects
+touched). Deviations and confirmations vs the documented contract:
+
+- `initialize` matches the docs exactly, plus `_meta.steering.supported:
+  true` — mid-turn steering exists. The composer queue from phase 3 uses
+  queue-while-running first, steer as a later refinement.
+- `session/new|load|resume|fork` **require** `mcpServers` in params
+  (`[]` when unused); omitting it fails `-32602` with `data.mcpServers`
+  "Required value is missing". `session/load` result carries only
+  `configOptions`; replay is condensed updates (user/agent/thought
+  chunks, tool cards), not a raw re-stream. Live prompts in the spike
+  emitted no `agent_thought_chunk` even with thought tokens spent;
+  replay synthesized them. Handle both.
+- Notifications nest as `params.update.*`. Initial `tool_call` arrives
+  `pending` with empty `rawInput`; the following `tool_call_update`
+  carries the real input (`path`/`content`, `agent`/`description`/
+  `prompt`) and `locations`. A `subagent` tool (kind `think`) completed
+  as *background-running*: the parent turn ended while the child kept
+  running, and no child-session `_meta` updates were observed during
+  the prompt. `session/list` exposes the child with
+  `_meta["opencode/child-session"]` after the fact. Design consequence:
+  subagents render from the parent tool card; drill-in resolves the
+  child id from the card's `rawOutput.metadata.sessionID` or from
+  `session/list`, never from a live meta stream.
+- Config options verified live: `model` (382 values, `provider/model`),
+  `effort` (7 values incl. `default`, only when variants exist), `mode`
+  (`build`/`plan` here). `usage_update` arrived with `used`, `size`,
+  `cost`. `available_commands_update` mixes commands and skills
+  (skill ids as names, long descriptions).
+- Elicitation verified live: form mode, `oneOf` consts per choice plus
+  the `<key>_custom` text field, `toolCallId` present. Both spike
+  prompts (file write, shell touch) were auto-allowed by the user's
+  config, so the permission round-trip is **not** yet verified live;
+  phase 3 covers it with a fake server plus an isolated-config run.
+- Compaction notifications and the `auth_required` shape are likewise
+  unverified live (short sessions, valid login). Defensive handling per
+  the documented shapes.
+- Tern Go SDK: `@latest` resolves `v0.2.0`, whose `SurfaceOptions` has
+  **no `Chat` field**. `Chat: true` exists only in the post-release
+  pseudo-version `v0.2.1-0.20261202112303-ee7f1fd6c7f5` (the pin
+  `tern-agy` uses). Phase 3 pins that pseudo-version or newer and
+  re-checks at every bump.
+- Not tested in the spike: OSC 7577 daemon-crash relaunch for generic
+  programs (needs an isolated daemon socket; phase 4), and roles vs
+  `chatPart` folding under a real surface (needs the phase-3 binary).
+
 ## Testing
 
 - Go: unit tests for passthrough table, ACP framing/RPC against a fake

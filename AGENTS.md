@@ -57,7 +57,7 @@ tern plugin link .          # register this checkout where it is
 tern plugin list            # must show: opencode ... ready
 tern plugin reload          # reload after edits (save also reloads)
 tern plugin types .         # regenerate tern.d.luau after Tern upgrades
-luau-lsp analyze --platform=standard --definitions=@tern=tern.d.luau host.luau window.luau common.luau
+luau-lsp analyze --platform=standard --definitions=@tern=tern.d.luau host.luau window.luau
 go test ./...               # companion tests (from phase 2 on)
 go vet ./...
 ```
