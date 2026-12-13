@@ -68,14 +68,16 @@ type App struct {
 	pending      []stagedAttachment
 	filesLoading bool
 
-	mu        sync.Mutex
-	clientMu  sync.Mutex
-	writerMu  sync.Mutex
-	renderCh  chan struct{}
-	model     Model
-	approvals []*pendingApproval
-	questions []*pendingQuestion
-	picker    *resumeView
+	mu         sync.Mutex
+	clientMu   sync.Mutex
+	writerMu   sync.Mutex
+	reportMu   sync.Mutex
+	lastReport string
+	renderCh   chan struct{}
+	model      Model
+	approvals  []*pendingApproval
+	questions  []*pendingQuestion
+	picker     *resumeView
 
 	childSurface *tern.Surface
 	childModel   Model
@@ -154,9 +156,12 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 		return err
 	}
 	app.surface = sf
+	app.reportCwd()
 	go app.renderLoop(ctx)
 	app.render()
-	return sess.Run(ctx, app.handle)
+	err = sess.Run(ctx, app.handle)
+	app.reportState("clear", "", "")
+	return err
 }
 
 // renderLoop is the only caller of Surface.Render: renders coalesce into one
@@ -223,6 +228,7 @@ func (a *App) startClient(ctx context.Context) {
 	client, err := acp.Start(ctx, a.opts.OpencodeBin, a.opts.Version)
 	if err != nil {
 		debugf("client: start error: %v", err)
+		a.reportState("error", "", err.Error())
 		a.startErr <- err
 		return
 	}
@@ -235,6 +241,7 @@ func (a *App) startClient(ctx context.Context) {
 	debugf("client: initialize")
 	if _, err := client.Initialize(ctx); err != nil {
 		debugf("client: initialize error: %v", err)
+		a.reportState("error", "", err.Error())
 		a.startErr <- err
 		return
 	}
@@ -302,6 +309,9 @@ func (a *App) setSession(id string) {
 	a.session = id
 	a.clientMu.Unlock()
 	a.savePaneState()
+	if a.surface != nil {
+		a.reportSessionVar()
+	}
 }
 
 func (a *App) getSession() string {
@@ -514,6 +524,7 @@ func (a *App) resolveApproval(toolCallID, act, scope string) {
 	case ap.answer <- approvalAnswer{optionID: optionID}:
 	default:
 	}
+	a.reportComputed()
 	a.render()
 }
 
@@ -640,6 +651,7 @@ func (a *App) questionSubmit() {
 	case pq.answer <- questionAnswer{content: content}:
 	default:
 	}
+	a.reportComputed()
 	a.render()
 }
 
@@ -653,6 +665,7 @@ func (a *App) questionDecline() {
 	case pq.answer <- questionAnswer{declined: true}:
 	default:
 	}
+	a.reportComputed()
 	a.render()
 }
 
@@ -679,6 +692,7 @@ func (a *App) cancelQuestions() {
 		default:
 		}
 	}
+	a.reportComputed()
 }
 
 func (a *App) hasApprovals() bool {
@@ -703,6 +717,7 @@ func (a *App) cancelApprovals() {
 		default:
 		}
 	}
+	a.reportComputed()
 }
 
 // applyConfigTo folds config options into a model. Caller holds mu.
@@ -770,6 +785,7 @@ func (a *App) onReverse(method string, params json.RawMessage) (any, error) {
 		tool.Awaiting = true
 		tool.AskOptions = ap.options
 		a.mu.Unlock()
+		a.reportComputed()
 		a.render()
 		ans := <-ap.answer
 		if ans.cancelled || ans.optionID == "" {
@@ -834,6 +850,7 @@ func (a *App) onReverse(method string, params json.RawMessage) (any, error) {
 		a.mu.Lock()
 		a.questions = append(a.questions, pq)
 		a.mu.Unlock()
+		a.reportComputed()
 		a.render()
 		ans := <-pq.answer
 		a.mu.Lock()
@@ -844,6 +861,7 @@ func (a *App) onReverse(method string, params json.RawMessage) (any, error) {
 			}
 		}
 		a.mu.Unlock()
+		a.reportComputed()
 		a.render()
 		if ans.declined {
 			return acp.ElicitationDecline(), nil
@@ -1183,6 +1201,7 @@ func (a *App) submit() error {
 	a.model.Working = true
 	a.prompting = true
 	a.mu.Unlock()
+	a.reportComputed()
 	a.render()
 	go a.runPrompt(blocks)
 	return nil
@@ -1237,6 +1256,11 @@ func (a *App) finishPrompt(notice string) {
 		a.model.AddNotice(notice)
 	}
 	a.mu.Unlock()
+	if isErrorNotice(notice) {
+		a.reportState("error", "", notice)
+	} else {
+		a.reportComputed()
+	}
 	a.render()
 	go a.loadFiles()
 }
