@@ -446,3 +446,20 @@ superseded ones get a strike-through note pointing at the replacement.
   user asked for that shape, recent support like omp's, arrows
   over Tab in the panel, and Tab reserved for command completion
   rather than `1`-style picking (D13 amended accordingly).
+
+## D24. Service prompt files are data-URI entries; snapshots register blobs
+
+- **Decision:** REST prompt attachments send `uri` as a
+  `data:<mime>;base64,…` URI (plus `mime`, and client-supplied
+  `name`/`mention` when the file came from an `@token`); the
+  earlier `{data, mime, source}` shape is rejected with
+  `Missing key at ["files"][0]["uri"]` (probed live). ACP blocks
+  carry name/mention as local-only annotations (`json:"-"`), so
+  the ACP wire is unchanged. Stored user messages keep files in
+  a top-level `files[]` array (`data/mime/name/mention`); the
+  snapshot builder parses it and registers Tern blobs at load
+  (16 MiB cap, data dropped after registration), so image tiles
+  survive resume and cross-client mirror like Rune's.
+- **Why:** Image prompts through the service path 400'd, and
+  resumed/mirrored bubbles lost their images entirely (only the
+  `@filename` text remained) because `files` was never parsed.
