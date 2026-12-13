@@ -148,6 +148,26 @@ type Model struct {
 // MaxDraftLines caps the composer height.
 const MaxDraftLines = 8
 
+// finishStreamingTail clears the streaming flag of the newest
+// streaming entry, recording its finish time. Called whenever a new
+// kind of entry begins, so an earlier reply segment never stays live
+// after tools or thoughts take over.
+func (m *Model) finishStreamingTail() {
+	for i := len(m.Entries) - 1; i >= 0; i-- {
+		e := &m.Entries[i]
+		if e.Kind == EntryUser {
+			return
+		}
+		if e.Streaming {
+			e.Streaming = false
+			if e.StartedMs > 0 && e.FinishedMs == 0 {
+				e.FinishedMs = time.Now().UnixMilli()
+			}
+			return
+		}
+	}
+}
+
 // AppendChunk adds streamed text to the last entry of kind, starting one if
 // the last entry is not that kind.
 func (m *Model) AppendChunk(kind, id, text string) {
@@ -156,15 +176,13 @@ func (m *Model) AppendChunk(kind, id, text string) {
 		m.Entries[n-1].Streaming = true
 		return
 	}
-	if n := len(m.Entries); n > 0 && m.Entries[n-1].Streaming && m.Entries[n-1].FinishedMs == 0 {
-		m.Entries[n-1].FinishedMs = time.Now().UnixMilli()
-		m.Entries[n-1].Streaming = false
-	}
+	m.finishStreamingTail()
 	m.Entries = append(m.Entries, Entry{Kind: kind, ID: id, Text: text, Streaming: true, StartedMs: time.Now().UnixMilli()})
 }
 
 // AddUser adds the prompt echo with its attachments.
 func (m *Model) AddUser(text string, atts []entryAttachment) {
+	m.finishStreamingTail()
 	m.Entries = append(m.Entries, Entry{Kind: EntryUser, Text: text, Attachments: atts})
 }
 
@@ -176,6 +194,7 @@ func (m *Model) AddNotice(text string) {
 // SetPlan replaces the session plan in place, appending its entry on
 // first use; later updates fold into the same transcript block.
 func (m *Model) SetPlan(items []planItem) {
+	m.finishStreamingTail()
 	for i := range m.Entries {
 		if m.Entries[i].Kind == EntryPlan {
 			m.Entries[i].Plan = items
@@ -190,18 +209,14 @@ func (m *Model) AddCommand(title, text string) {
 	m.Entries = append(m.Entries, Entry{Kind: EntryCommand, Title: title, Text: text})
 }
 
-// FinishStreaming clears the streaming flag of the last entry.
+// FinishStreaming clears the streaming flag of the newest entry.
 func (m *Model) FinishStreaming() {
-	if n := len(m.Entries); n > 0 {
-		m.Entries[n-1].Streaming = false
-		if m.Entries[n-1].StartedMs > 0 && m.Entries[n-1].FinishedMs == 0 {
-			m.Entries[n-1].FinishedMs = time.Now().UnixMilli()
-		}
-	}
+	m.finishStreamingTail()
 }
 
 // ApplyTool folds one tool_call or tool_call_update into its tool.
 func (m *Model) ApplyTool(b acp.UpdateBody) {
+	m.finishStreamingTail()
 	var tool *Tool
 	for i := len(m.Entries) - 1; i >= 0; i-- {
 		if m.Entries[i].Kind == EntryTool && m.Entries[i].Tool != nil && m.Entries[i].Tool.ID == b.ToolCallID {

@@ -3,6 +3,7 @@ package ui
 import (
 	"testing"
 
+	"github.com/linuxmobile/tern-opencode/internal/acp"
 	"github.com/stencil-hq/tern-sdk/go/tern/ui"
 )
 
@@ -86,6 +87,32 @@ func TestEntryTiming(t *testing.T) {
 	took, ok := section.Props["took"].(int64)
 	if !ok || took != thought.FinishedMs-thought.StartedMs {
 		t.Fatalf("section took = %v", section.Props)
+	}
+}
+
+func TestStreamingTailFinishesAcrossKinds(t *testing.T) {
+	m := &Model{}
+	m.AppendChunk(EntryReply, "m1", "first segment")
+	m.ApplyTool(acp.UpdateBody{Kind: "tool_call", ToolCallID: "t1", Name: "bash", Status: "in_progress"})
+	if m.Entries[0].Streaming {
+		t.Fatal("reply segment still streaming after tool began")
+	}
+	if m.Entries[0].FinishedMs < m.Entries[0].StartedMs {
+		t.Fatalf("reply timing = %+v", m.Entries[0])
+	}
+	m.AppendChunk(EntryReply, "m2", "second segment")
+	m.FinishStreaming()
+	if m.Entries[2].Streaming {
+		t.Fatal("final reply still streaming after FinishStreaming")
+	}
+	// A user entry bounds the scan: nothing before it is touched.
+	m2 := &Model{}
+	m2.AppendChunk(EntryReply, "x", "old")
+	m2.AddUser("next prompt", nil)
+	m2.AppendChunk(EntryReply, "y", "new")
+	m2.FinishStreaming()
+	if m2.Entries[0].Streaming {
+		t.Fatal("pre-user reply finished by later FinishStreaming")
 	}
 }
 
