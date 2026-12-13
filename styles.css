@@ -36,6 +36,8 @@
 
 .sf-region[data-surface='topencode.chat'] [data-role='topencode.welcome.suggestions'] {
 	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
 	justify-content: center;
 	margin-top: 10px;
 }
@@ -63,6 +65,7 @@
 	);
 	background-size: 100% 100%;
 	background-repeat: no-repeat;
+	opacity: 0.55;
 	animation: topencode-intro-clock 3600s steps(36000) infinite;
 }
 

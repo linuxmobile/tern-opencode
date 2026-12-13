@@ -382,11 +382,11 @@ func modeTone(mode string) ui.Tone {
 func modeSummary(mode string) string {
 	switch mode {
 	case "plan":
-		return "read-only · design first"
+		return "read-only · plan first"
 	case "build":
-		return "executes tools per permissions"
+		return "tools per permissions"
 	}
-	return "edits & commands per permissions"
+	return "tools per permissions"
 }
 
 // welcomeNode renders the empty-transcript hero: lockup, mode line, starters.
@@ -399,23 +399,40 @@ func welcomeNode(m *Model, h handlers) tern.Element {
 	if h.version != "" {
 		version = "v" + strings.TrimPrefix(h.version, "v") + " · native surface"
 	}
-	meta := []tern.Element{
-		ui.Badge{
-			Common: ui.Common{
-				Key:     "mode_badge",
-				Tone:    modeTone(mode),
-				Title:   "Shift+Tab to change",
-				OnClick: func(*tern.Action) { h.cycleMode() },
+	metaMode := ui.Row{
+		Common: ui.Common{Key: "meta-mode"},
+		Align:  ui.AlignCenter,
+		Gap:    ui.GapSM,
+		Children: ui.Nodes(
+			ui.Badge{
+				Common: ui.Common{
+					Key:     "mode_badge",
+					Tone:    modeTone(mode),
+					Title:   "Shift+Tab to change",
+					OnClick: func(*tern.Action) { h.cycleMode() },
+				},
+				Text: mode,
 			},
-			Text: mode,
-		},
-		ui.Text{Common: ui.Common{Key: "mode_desc"}, Spans: []ui.Span{{T: modeSummary(mode), S: "muted"}}},
-		ui.Text{Common: ui.Common{Key: "s1"}, Spans: []ui.Span{{T: "·", S: "dim"}}},
-		ui.Kbd{Common: ui.Common{Key: "k_mode"}, Keys: []string{"shift", "tab"}},
-		ui.Text{Common: ui.Common{Key: "l_mode"}, Spans: []ui.Span{{T: "mode", S: "muted"}}},
-		ui.Text{Common: ui.Common{Key: "s2"}, Spans: []ui.Span{{T: "·", S: "dim"}}},
-		ui.Text{Common: ui.Common{Key: "l_cmds"}, Spans: []ui.Span{{T: "/ commands · @ files", S: "muted"}}},
+			ui.Text{
+				Common: ui.Common{Key: "mode_desc"},
+				Spans:  []ui.Span{{T: modeSummary(mode), S: "muted"}},
+				Wrap:   ui.WrapNone,
+			},
+		),
 	}
+	metaKeys := ui.Row{
+		Common: ui.Common{Key: "meta-keys"},
+		Align:  ui.AlignCenter,
+		Gap:    ui.GapSM,
+		Children: ui.Nodes(
+			ui.Text{Common: ui.Common{Key: "s1"}, Spans: []ui.Span{{T: "·", S: "dim"}}, Wrap: ui.WrapNone},
+			ui.Kbd{Common: ui.Common{Key: "k_mode"}, Keys: []string{"shift", "tab"}},
+			ui.Text{Common: ui.Common{Key: "l_mode"}, Spans: []ui.Span{{T: "mode", S: "muted"}}, Wrap: ui.WrapNone},
+			ui.Text{Common: ui.Common{Key: "s2"}, Spans: []ui.Span{{T: "·", S: "dim"}}, Wrap: ui.WrapNone},
+			ui.Text{Common: ui.Common{Key: "l_cmds"}, Spans: []ui.Span{{T: "/ commands · @ files", S: "muted"}}, Wrap: ui.WrapNone},
+		),
+	}
+	meta := []tern.Element{metaMode, metaKeys}
 	suggestions := ui.Suggestions{
 		Common: ui.Common{
 			Key:  "welcome-suggestions",
@@ -637,11 +654,14 @@ func configSelect(role, value string, opts []configChoice, onChange func(string)
 		}
 	}
 	var props map[string]any
+	isMode := false
 	switch part := role[strings.LastIndex(role, ".")+1:]; part {
 	case "model", "effort":
 		props = map[string]any{"composerPart": part}
+	case "mode":
+		isMode = true
 	}
-	return []tern.Element{ui.Select{
+	sel := ui.Select{
 		Common: ui.Common{
 			Key:   role,
 			Props: props,
@@ -654,7 +674,11 @@ func configSelect(role, value string, opts []configChoice, onChange func(string)
 		Value:       value,
 		Placeholder: label,
 		Options:     options,
-	}}
+	}
+	if isMode {
+		sel.Common.Basis = ui.BasisContent
+	}
+	return []tern.Element{sel}
 }
 
 // plusButton renders the + opener of the composer bar.

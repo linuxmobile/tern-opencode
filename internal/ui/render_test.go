@@ -61,6 +61,36 @@ func TestWelcomeNodeLogoFallback(t *testing.T) {
 	}
 }
 
+func TestWelcomeMetaGroupsWrapWhole(t *testing.T) {
+	h := handlers{suggest: func(string) {}, cycleMode: func() {}, version: "0.1.0"}
+	m := &Model{Dir: "/tmp/ws", Mode: "build"}
+	card := welcomeNode(m, h).(ui.Card)
+	meta, ok := card.Children[1].(ui.Row)
+	if !ok || meta.Role != "topencode.welcome.meta" {
+		t.Fatalf("meta row = %T %+v", card.Children[1], card.Children[1])
+	}
+	if len(meta.Children) != 2 {
+		t.Fatalf("meta groups = %d, want 2 whole groups", len(meta.Children))
+	}
+	for gi, group := range meta.Children {
+		row, ok := group.(ui.Row)
+		if !ok {
+			t.Fatalf("meta[%d] = %T, want Row group", gi, group)
+		}
+		for _, child := range row.Children {
+			if txt, ok := child.(ui.Text); ok && txt.Wrap != ui.WrapNone {
+				t.Fatalf("meta[%d] text wraps alone (%+v)", gi, txt.Spans)
+			}
+		}
+	}
+	if got := modeSummary("build"); got != "tools per permissions" {
+		t.Fatalf("modeSummary(build) = %q", got)
+	}
+	if got := modeSummary("plan"); got != "read-only · plan first" {
+		t.Fatalf("modeSummary(plan) = %q", got)
+	}
+}
+
 func TestTranscriptWelcomeIsDirectCard(t *testing.T) {
 	nodes := transcript(&Model{Dir: "/tmp/ws"}, handlers{suggest: func(string) {}, cycleMode: func() {}})
 	if len(nodes) != 1 {
