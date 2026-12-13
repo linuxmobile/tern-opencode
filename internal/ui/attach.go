@@ -428,19 +428,30 @@ func (a *App) collectAttachments(text string) (blocks []acp.Block, atts []entryA
 		}
 	}
 
+	tokens := parseAtTokens(text)
+	tokenSet := map[string]bool{}
+	for _, tok := range tokens {
+		tokenSet[tok] = true
+	}
+
 	a.mu.Lock()
 	staged := a.pending
 	a.pending = nil
 	skills := append([]skillEntry{}, a.model.Skills...)
 	a.mu.Unlock()
+	pasted := map[string]bool{}
 	for _, st := range staged {
 		att := entryAttachment{Name: st.Name, Mime: st.Mime, Path: st.Path, Size: int64(len(st.Data)), Blob: st.Blob}
-		if strings.HasPrefix(st.Mime, "image/") {
-			add(att, acp.ImageBlock(base64.StdEncoding.EncodeToString(st.Data), st.Mime), "")
-		} else {
-			add(att, acp.ResourceBlock(fileURI(st.Path), string(st.Data), st.Mime), "")
+		tok := ""
+		if st.Path == "" && tokenSet[st.Name] {
+			tok = st.Name
+			pasted[st.Name] = true
 		}
-		seen["staged:"+st.Name] = true
+		if strings.HasPrefix(st.Mime, "image/") {
+			add(att, acp.ImageBlock(base64.StdEncoding.EncodeToString(st.Data), st.Mime), tok)
+		} else {
+			add(att, acp.ResourceBlock(fileURI(st.Path), string(st.Data), st.Mime), tok)
+		}
 	}
 
 	attachSkill := func(skillMD, displayName, tok string) {
@@ -489,7 +500,10 @@ func (a *App) collectAttachments(text string) (blocks []acp.Block, atts []entryA
 		add(att, acp.ResourceBlock(fileURI(path), string(data), mime), tok)
 	}
 
-	for _, tok := range parseAtTokens(text) {
+	for _, tok := range tokens {
+		if pasted[tok] {
+			continue
+		}
 		path := tok
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(a.cwd, path)
@@ -563,16 +577,113 @@ func (a *App) stageClipboardImage() {
 		a.notice("No image on the clipboard — copy an image and press Ctrl+V, or pick a file with +")
 		return
 	}
-	st := stagedAttachment{Name: "clipboard.png", Mime: "image/png", Data: data}
+	a.stageClipboardData(data)
+}
+
+// stageClipboardData stages one clipboard image under a fresh
+// pasted-image-N name and inserts its @token at the caret.
+func (a *App) stageClipboardData(data []byte) {
+	st := stagedAttachment{Mime: "image/png", Data: data}
 	if a.sess != nil {
 		if id, err := a.sess.Blob(data, "image/png"); err == nil {
 			st.Blob = id
 		}
 	}
 	a.mu.Lock()
+	st.Name = a.nextPasteNameLocked()
 	a.pending = append(a.pending, st)
+	a.pushUndoLocked()
+	a.model.Insert(pasteTokenText(a.model.Draft, a.model.Cursor, st.Name))
 	a.mu.Unlock()
 	a.render()
+}
+
+// nextPasteNameLocked returns the next unused pasted-image-N.png
+// name. Caller holds a.mu.
+func (a *App) nextPasteNameLocked() string {
+	for {
+		a.pasteSeq++
+		name := fmt.Sprintf("pasted-image-%d.png", a.pasteSeq)
+		used := false
+		for _, st := range a.pending {
+			if st.Name == name {
+				used = true
+				break
+			}
+		}
+		if !used {
+			return name
+		}
+	}
+}
+
+// pasteTokenText is the "@name " insertion text at the caret,
+// space-separated from a preceding non-space rune.
+func pasteTokenText(draft string, cursor int, name string) string {
+	runes := []rune(draft)
+	at := clamp(cursor, 0, len(runes))
+	lead := ""
+	if at > 0 {
+		switch runes[at-1] {
+		case ' ', '\n', '\t':
+		default:
+			lead = " "
+		}
+	}
+	return lead + "@" + name + " "
+}
+
+// stripDraftToken removes the "@name" token (plus one following
+// space) from a draft, adjusting the caret.
+func stripDraftToken(draft string, cursor int, name string) (string, int) {
+	runes := []rune(draft)
+	tr := []rune("@" + name)
+	bounded := func(i int) bool {
+		if i > 0 {
+			switch runes[i-1] {
+			case ' ', '\n', '\t':
+			default:
+				return false
+			}
+		}
+		return true
+	}
+	for i := 0; i+len(tr) <= len(runes); i++ {
+		if !bounded(i) {
+			continue
+		}
+		match := true
+		for j, r := range tr {
+			if runes[i+j] != r {
+				match = false
+				break
+			}
+		}
+		if !match {
+			continue
+		}
+		end := i + len(tr)
+		if end < len(runes) {
+			switch runes[end] {
+			case ' ', '\n', '\t':
+			default:
+				continue
+			}
+		}
+		rmEnd := end
+		if rmEnd < len(runes) && runes[rmEnd] == ' ' {
+			rmEnd++
+		}
+		out := append(append([]rune{}, runes[:i]...), runes[rmEnd:]...)
+		next := cursor
+		if next > rmEnd {
+			next -= rmEnd - i
+		} else if next > i {
+			next = i
+		}
+		return string(out), clamp(next, 0, len(out))
+	}
+	return draft, cursor
 }
 
 var dialogToolDirs = []string{"/usr/bin", "/usr/local/bin", "/bin", "/opt/homebrew/bin"}
@@ -744,6 +855,13 @@ func (a *App) unstage(name string) {
 	for i, st := range a.pending {
 		if st.Name == name {
 			a.pending = append(a.pending[:i], a.pending[i+1:]...)
+			if st.Path == "" {
+				if draft, cursor := stripDraftToken(a.model.Draft, a.model.Cursor, name); draft != a.model.Draft {
+					a.pushUndoLocked()
+					a.model.Draft = draft
+					a.model.Cursor = cursor
+				}
+			}
 			break
 		}
 	}

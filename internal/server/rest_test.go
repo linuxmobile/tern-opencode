@@ -107,6 +107,25 @@ func TestRestRoundTrip(t *testing.T) {
 	if m == nil || m.Start != 9 || m.End != 29 || m.Text != "@target/test-img.png" {
 		t.Fatalf("mention = %+v", m)
 	}
+	if err := c.Prompt(ctx, "ses_1", "@pasted-image-1.png @pasted-image-2.png describe", []PromptFile{
+		{Data: "QQ==", Mime: "image/png", Name: "pasted-image-1.png", MentionText: "@pasted-image-1.png"},
+		{Data: "Qg==", Mime: "image/png", Name: "pasted-image-2.png", MentionText: "@pasted-image-2.png"},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(gotBody), &fileBody); err != nil {
+		t.Fatal(err)
+	}
+	if len(fileBody.Files) != 2 || fileBody.Files[0].Name != "pasted-image-1.png" || fileBody.Files[1].Name != "pasted-image-2.png" {
+		t.Fatalf("files = %+v", fileBody.Files)
+	}
+	m1, m2 := fileBody.Files[0].Mention, fileBody.Files[1].Mention
+	if m1 == nil || m1.Start != 0 || m1.End != 19 || m1.Text != "@pasted-image-1.png" {
+		t.Fatalf("mention1 = %+v", m1)
+	}
+	if m2 == nil || m2.Start != 20 || m2.End != 39 || m2.Text != "@pasted-image-2.png" {
+		t.Fatalf("mention2 = %+v", m2)
+	}
 	if err := c.ReplyPermission(ctx, "ses_1", "per_1", "once"); err != nil {
 		t.Fatal(err)
 	}

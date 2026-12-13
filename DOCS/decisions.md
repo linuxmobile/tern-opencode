@@ -892,3 +892,30 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Verified:** harness — prompt sent while busy shows the
   pill, clears the draft, and auto-sends at turn end
   (second reply received with no further input).
+
+## D46. Clipboard pastes are stock pasted-image-N mentions
+
+- **Decision:** Ctrl+V/Ctrl+U clipboard images stage as
+  `pasted-image-N.png` (per-pane counter, skipping any name
+  already staged) and insert the `@pasted-image-N.png`
+  token at the caret, exactly like the stock TUI paste. At
+  submit the token binds as the block's mention (the
+  service prompt carries name + mention range; the model
+  receives a labelled `Attached file: pasted-image-N.png`
+  per image) and is consumed rather than resolving as a
+  workspace path. Removing a paste chip strips its token
+  from the draft.
+- **Why:** Every paste used to stage as `clipboard.png`
+  with no mention, so two pasted images were
+  indistinguishable downstream — identical names, bare
+  unlabelled images — and chip removal (by name) always
+  took the first match. Stock paste gives each image a
+  unique name anchored by a mention token; matching that
+  shape makes OpenCode treat each paste as its own
+  attachment.
+- **Verified:** unit tests (distinct names, token binding
+  and consumption at submit, token strip on unstage,
+  two-file mention ranges on the service wire) and a local
+  `opencode serve` probe against a mock provider: the old
+  shape arrives as two bare images, the new shape as
+  labelled attachments, both images intact.

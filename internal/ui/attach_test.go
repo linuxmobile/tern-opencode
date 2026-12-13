@@ -109,6 +109,91 @@ func TestCollectStagedImage(t *testing.T) {
 	}
 }
 
+func TestStageClipboardDataDistinctNames(t *testing.T) {
+	app := testApp()
+	app.cwd = t.TempDir()
+	app.model.SetDraft("describe")
+	app.stageClipboardData([]byte{1, 2, 3})
+	app.stageClipboardData([]byte{4, 5, 6})
+	if len(app.pending) != 2 {
+		t.Fatalf("pending = %+v", app.pending)
+	}
+	if app.pending[0].Name != "pasted-image-1.png" || app.pending[1].Name != "pasted-image-2.png" {
+		t.Fatalf("names = %q, %q", app.pending[0].Name, app.pending[1].Name)
+	}
+	want := "describe @pasted-image-1.png @pasted-image-2.png "
+	if app.model.Draft != want {
+		t.Fatalf("draft = %q want %q", app.model.Draft, want)
+	}
+	blocks, atts := app.collectAttachments(app.model.Draft)
+	if len(blocks) != 2 || blocks[0].Type != "image" || blocks[1].Type != "image" || len(atts) != 2 {
+		t.Fatalf("blocks=%+v atts=%+v", blocks, atts)
+	}
+	if blocks[0].Name != "pasted-image-1.png" || blocks[0].Mention != "@pasted-image-1.png" {
+		t.Fatalf("block0 = %+v", blocks[0])
+	}
+	if blocks[1].Name != "pasted-image-2.png" || blocks[1].Mention != "@pasted-image-2.png" {
+		t.Fatalf("block1 = %+v", blocks[1])
+	}
+	for _, e := range app.model.Entries {
+		if e.Kind == EntryNotice {
+			t.Fatalf("unexpected notice entry: %+v", e)
+		}
+	}
+}
+
+func TestStageClipboardDataSkipsStagedName(t *testing.T) {
+	app := testApp()
+	app.cwd = t.TempDir()
+	app.pending = []stagedAttachment{{Name: "pasted-image-1.png", Mime: "image/png", Data: []byte{9}, Path: "/ws/pasted-image-1.png"}}
+	app.stageClipboardData([]byte{1})
+	if len(app.pending) != 2 || app.pending[1].Name != "pasted-image-2.png" {
+		t.Fatalf("pending = %+v", app.pending)
+	}
+}
+
+func TestUnstageClipboardStripsToken(t *testing.T) {
+	app := testApp()
+	app.cwd = t.TempDir()
+	app.stageClipboardData([]byte{1})
+	app.stageClipboardData([]byte{2})
+	app.unstage("pasted-image-2.png")
+	if len(app.pending) != 1 || app.pending[0].Name != "pasted-image-1.png" {
+		t.Fatalf("pending = %+v", app.pending)
+	}
+	if strings.Contains(app.model.Draft, "pasted-image-2") {
+		t.Fatalf("draft still holds removed token: %q", app.model.Draft)
+	}
+	if !strings.Contains(app.model.Draft, "@pasted-image-1.png") {
+		t.Fatalf("draft lost kept token: %q", app.model.Draft)
+	}
+	app.stageClipboardData([]byte{3})
+	if len(app.pending) != 2 || app.pending[1].Name != "pasted-image-3.png" {
+		t.Fatalf("pending after restage = %+v", app.pending)
+	}
+}
+
+func TestStripDraftToken(t *testing.T) {
+	cases := []struct {
+		draft  string
+		cursor int
+		name   string
+		want   string
+		wcur   int
+	}{
+		{"hi @pasted-image-1.png there", 26, "pasted-image-1.png", "hi there", 6},
+		{"@pasted-image-1.png ", 20, "pasted-image-1.png", "", 0},
+		{"mail a@pasted-image-1.png", 25, "pasted-image-1.png", "mail a@pasted-image-1.png", 25},
+		{"@pasted-image-11.png", 20, "pasted-image-1.png", "@pasted-image-11.png", 20},
+	}
+	for _, tc := range cases {
+		got, cur := stripDraftToken(tc.draft, tc.cursor, tc.name)
+		if got != tc.want || cur != tc.wcur {
+			t.Errorf("stripDraftToken(%q,%d,%q) = %q,%d want %q,%d", tc.draft, tc.cursor, tc.name, got, cur, tc.want, tc.wcur)
+		}
+	}
+}
+
 func TestStagePickedFiles(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "pic.png"), []byte{0x89, 'P', 'N', 'G'}, 0o644); err != nil {
