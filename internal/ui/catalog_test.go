@@ -1,0 +1,150 @@
+package ui
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func catalogFixture() *catalogData {
+	models := []catalogModel{
+		{ProviderID: "zeta", ID: "new", Name: "Newest", Enabled: true, Variants: []catalogVariant{{ID: "low"}, {ID: "high"}}},
+		{ProviderID: "alpha", ID: "old", Name: "Oldest", Enabled: true},
+		{ProviderID: "alpha", ID: "off", Name: "Disabled", Enabled: false},
+	}
+	modes := primaryAgents([]catalogAgent{
+		{ID: "build", Name: "Build", Mode: "primary"},
+		{ID: "sub", Name: "Sub", Mode: "subagent"},
+		{ID: "plan", Name: "Plan", Description: "read only", Mode: "primary"},
+		{ID: "hidden", Name: "Hidden", Mode: "primary", Hidden: true},
+	})
+	return &catalogData{
+		Models:    models,
+		Default:   &models[0],
+		Modes:     modes,
+		Providers: []catalogProvider{{ID: "zeta", Name: "Zeta Inc"}, {ID: "alpha", Name: "Alpha"}},
+	}
+}
+
+func TestCatalogConfigOptions(t *testing.T) {
+	opts := catalogFixture().configOptions()
+	if len(opts) != 3 {
+		t.Fatalf("options = %+v", opts)
+	}
+	model := opts[0]
+	if model.CurrentValue != "zeta/new" {
+		t.Fatalf("model current = %q", model.CurrentValue)
+	}
+	if len(model.Options) != 2 || model.Options[0].Value != "alpha/old" || model.Options[0].Name != "Alpha / Oldest" || model.Options[1].Name != "Zeta Inc / Newest" {
+		t.Fatalf("model options = %+v", model.Options)
+	}
+	effort := opts[1]
+	if effort.CurrentValue != "default" || len(effort.Options) != 3 || effort.Options[2].Value != "default" || effort.Options[0].Name != "Low" {
+		t.Fatalf("effort = %+v", effort)
+	}
+	mode := opts[2]
+	if mode.CurrentValue != "build" || len(mode.Options) != 2 || mode.Options[1].Description != "read only" {
+		t.Fatalf("mode = %+v", mode)
+	}
+}
+
+func TestEffortOptionNoVariants(t *testing.T) {
+	models := []catalogModel{{ProviderID: "p", ID: "m", Enabled: true}}
+	if _, ok := effortOption(models, "p/m"); ok {
+		t.Fatal("effort option for variant-less model")
+	}
+	if _, ok := effortOption(models, "p/missing"); ok {
+		t.Fatal("effort option for missing model")
+	}
+}
+
+func TestPollCatalog(t *testing.T) {
+	var sawLocation string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawLocation = r.URL.Query().Get("location[directory]")
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/model":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []catalogModel{
+				{ProviderID: "off", ID: "x", Enabled: false},
+				{ProviderID: "p", ID: "def", Name: "Def", Enabled: true, Variants: []catalogVariant{{ID: "high"}}},
+			}})
+		case "/api/agent":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []catalogAgent{{ID: "build", Name: "Build", Mode: "primary"}}})
+		case "/api/provider":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []catalogProvider{{ID: "p", Name: "P"}}})
+		case "/api/model/default":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": nil})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cat, err := pollCatalog(ctx, srv.URL, "pw", "/tmp/ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sawLocation != "/tmp/ws" {
+		t.Fatalf("location = %q", sawLocation)
+	}
+	if cat.Default == nil || advertisedModel(*cat.Default) != "p/def" {
+		t.Fatalf("default = %+v", cat.Default)
+	}
+	if len(cat.Models) != 1 || len(cat.Modes) != 1 {
+		t.Fatalf("catalog = %+v", cat)
+	}
+}
+
+func TestSetConfigArgQueuesWithoutSession(t *testing.T) {
+	app := testApp()
+	app.catalogModels = []catalogModel{
+		{ProviderID: "p", ID: "m", Name: "M", Enabled: true, Variants: []catalogVariant{{ID: "low"}, {ID: "high"}}},
+		{ProviderID: "p", ID: "x", Name: "X", Enabled: true},
+	}
+	app.setConfigArg("model", "p/m")
+	if app.model.Model != "p/m" || app.pendingModel != "p/m" {
+		t.Fatalf("model = %q pending %q", app.model.Model, app.pendingModel)
+	}
+	if len(app.model.EffortOpts) != 3 || app.model.Effort != "default" {
+		t.Fatalf("effort opts = %+v effort %q", app.model.EffortOpts, app.model.Effort)
+	}
+	app.setConfigArg("effort", "high")
+	if app.pendingEffort != "high" || app.model.Effort != "high" {
+		t.Fatalf("pending effort = %q model %q", app.pendingEffort, app.model.Effort)
+	}
+	app.setConfigArg("model", "p/x")
+	if app.pendingEffort != "" || app.model.Effort != "" || len(app.model.EffortOpts) != 0 {
+		t.Fatalf("after model switch pendingEffort=%q effort=%q opts=%+v", app.pendingEffort, app.model.Effort, app.model.EffortOpts)
+	}
+	app.setModeArg("plan")
+	if app.pendingMode != "plan" || app.model.Mode != "plan" {
+		t.Fatalf("mode = %q pending %q", app.model.Mode, app.pendingMode)
+	}
+}
+
+func TestCycleModeWithoutSession(t *testing.T) {
+	app := testApp()
+	app.model.Mode = "plan"
+	app.model.ModeOpts = []configChoice{{Value: "build"}, {Value: "plan"}}
+	app.cycleMode()
+	if app.model.Mode != "build" || app.pendingMode != "build" {
+		t.Fatalf("mode = %q pending %q", app.model.Mode, app.pendingMode)
+	}
+	if !strings.Contains(nextMode("", nil), "plan") {
+		t.Fatalf("nextMode fallback = %q", nextMode("", nil))
+	}
+}
+
+func TestReadServeURL(t *testing.T) {
+	url := serveURLPattern.FindString("server listening on http://127.0.0.1:4099")
+	if url != "http://127.0.0.1:4099" {
+		t.Fatalf("url = %q", url)
+	}
+}

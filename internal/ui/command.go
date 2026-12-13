@@ -150,6 +150,8 @@ func (a *App) runLocal(name, args string) error {
 	case "new":
 		a.setSession("")
 		a.mu.Lock()
+		a.pendingModel, a.pendingMode, a.pendingEffort = a.model.Model, a.model.Mode, a.model.Effort
+		a.sessionConfig = false
 		a.model.Entries = nil
 		a.model.Title = ""
 		a.model.ContextUsed = 0
@@ -157,7 +159,6 @@ func (a *App) runLocal(name, args string) error {
 		a.model.Cost = 0
 		a.mu.Unlock()
 		a.render()
-		go a.warmSession()
 	case "resume":
 		a.openPicker()
 	case "continue":
@@ -401,6 +402,21 @@ func (a *App) setConfigArg(name, args string) {
 		a.commandCard("/"+name, "current "+name+": "+current)
 		return
 	}
+	if a.getSession() == "" {
+		a.mu.Lock()
+		if name == "model" {
+			a.pendingModel = args
+			a.model.Model = args
+			a.rebuildEffortLocked()
+			a.pendingEffort = ""
+		} else {
+			a.pendingEffort = args
+			a.model.Effort = args
+		}
+		a.mu.Unlock()
+		a.render()
+		return
+	}
 	client := a.getClient()
 	sid := a.getSession()
 	if client == nil || sid == "" {
@@ -433,6 +449,14 @@ func (a *App) setModeArg(args string) {
 	a.mu.Unlock()
 	if args == "" {
 		a.commandCard("/mode", "current mode: "+current)
+		return
+	}
+	if a.getSession() == "" {
+		a.mu.Lock()
+		a.pendingMode = args
+		a.model.Mode = args
+		a.mu.Unlock()
+		a.render()
 		return
 	}
 	client := a.getClient()

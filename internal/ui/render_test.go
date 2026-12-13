@@ -128,6 +128,20 @@ func TestEntryMessageNodes(t *testing.T) {
 	}
 }
 
+func TestBarNodeHasNoCwdText(t *testing.T) {
+	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "p/m"}
+	h := handlers{plus: func(string) {}, setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
+	row, ok := barNode(m, h).(ui.Row)
+	if !ok {
+		t.Fatal("bar node is not a row")
+	}
+	for _, child := range row.Children {
+		if txt, ok := child.(ui.Text); ok && txt.Role == "omp.composer.cwd" {
+			t.Fatalf("bar still renders cwd text %q", txt.Text)
+		}
+	}
+}
+
 func TestSurfaceCSS(t *testing.T) {
 	for _, want := range []string{"topencode.notice", "topencode.child.head"} {
 		if !strings.Contains(surfaceCSS, want) {

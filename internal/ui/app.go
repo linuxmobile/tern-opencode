@@ -98,6 +98,11 @@ type App struct {
 	lastDraft     string
 	lastTitle     string
 	logoBlob      string
+	catalogModels []catalogModel
+	sessionConfig bool
+	pendingModel  string
+	pendingMode   string
+	pendingEffort string
 }
 
 type pendingQuestion struct {
@@ -160,6 +165,7 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 	}
 	go app.startClient(ctx)
 	go app.loadFiles()
+	go app.loadCatalog()
 
 	if id, err := sess.Blob(openCodeIconPNG, "image/png"); err == nil {
 		app.logoBlob = id
@@ -295,23 +301,6 @@ func (a *App) startClient(ctx context.Context) {
 	a.mu.Unlock()
 	a.render()
 	a.attach(ctx, client)
-	if !a.opts.Launch.OpenResume {
-		go a.warmSession()
-	}
-}
-
-// warmSession creates the first session ahead of the first prompt so the
-// composer's model and mode controls show real options right away.
-func (a *App) warmSession() {
-	client, err := a.waitClient()
-	if err != nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if _, err := a.ensureSession(ctx, client); err != nil {
-		debugf("warm: session error: %v", err)
-	}
 }
 
 // ensureSession returns the current session, creating one when absent.
@@ -331,9 +320,49 @@ func (a *App) ensureSession(ctx context.Context, client *acp.Client) (string, er
 	a.setSession(sid)
 	a.mu.Lock()
 	a.applyConfig(opts)
+	pendingModel, pendingEffort, pendingMode := a.pendingModel, a.pendingEffort, a.pendingMode
+	a.pendingModel, a.pendingEffort, a.pendingMode = "", "", ""
+	currentModel, currentMode := a.model.Model, a.model.Mode
 	a.mu.Unlock()
 	a.render()
+	a.replayPendingConfig(ctx, client, sid, pendingModel, pendingEffort, pendingMode, currentModel, currentMode)
 	return sid, nil
+}
+
+// replayPendingConfig applies choices made before the session existed.
+func (a *App) replayPendingConfig(ctx context.Context, client *acp.Client, sid, model, effort, mode, currentModel, currentMode string) {
+	if model == "" && effort == "" && mode == "" {
+		return
+	}
+	rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if model != "" && model != currentModel {
+		if err := client.SetConfigOption(rctx, sid, "model", model); err != nil {
+			debugf("pending model: %v", err)
+		}
+	}
+	if effort != "" {
+		if err := client.SetConfigOption(rctx, sid, "effort", effort); err != nil {
+			debugf("pending effort: %v", err)
+		}
+	}
+	if mode != "" && mode != currentMode {
+		if err := client.SetMode(rctx, sid, mode); err != nil {
+			debugf("pending mode: %v", err)
+		}
+	}
+	a.mu.Lock()
+	if model != "" {
+		a.model.Model = model
+	}
+	if effort != "" {
+		a.model.Effort = effort
+	}
+	if mode != "" {
+		a.model.Mode = mode
+	}
+	a.mu.Unlock()
+	a.render()
 }
 
 // attach opens the session the command line named, the latest here, or
@@ -465,6 +494,7 @@ func (a *App) onUpdate(u acp.Update) {
 		}
 	case "config_option_update":
 		if !isChild {
+			a.sessionConfig = true
 			applyConfigTo(m, b.ConfigOptions)
 		}
 	case "session_info_update":
@@ -840,37 +870,40 @@ func (a *App) cancelApprovals() {
 	a.reportComputed()
 }
 
+// optionChoices converts one config option's items to picker choices.
+func optionChoices(o acp.ConfigOption) []configChoice {
+	out := make([]configChoice, 0, len(o.Options))
+	for _, it := range o.Options {
+		label := it.Name
+		if label == "" {
+			label = it.Value
+		}
+		detail := it.Description
+		if i := strings.LastIndex(label, " / "); i > 0 {
+			provider := label[:i]
+			label = label[i+len(" / "):]
+			if detail == "" {
+				detail = provider
+			} else {
+				detail = provider + " · " + detail
+			}
+		}
+		if detail == "" || !strings.Contains(detail, "Free") {
+			if strings.Contains(it.Name, "Free") && !strings.Contains(detail, "Free") {
+				if detail != "" {
+					detail += " · "
+				}
+				detail += "Free"
+			}
+		}
+		out = append(out, configChoice{Value: it.Value, Label: label, Detail: detail})
+	}
+	return out
+}
+
 // applyConfigTo folds config options into a model. Caller holds mu.
 func applyConfigTo(m *Model, opts []acp.ConfigOption) {
-	choices := func(o acp.ConfigOption) []configChoice {
-		out := make([]configChoice, 0, len(o.Options))
-		for _, it := range o.Options {
-			label := it.Name
-			if label == "" {
-				label = it.Value
-			}
-			detail := it.Description
-			if i := strings.LastIndex(label, " / "); i > 0 {
-				provider := label[:i]
-				label = label[i+len(" / "):]
-				if detail == "" {
-					detail = provider
-				} else {
-					detail = provider + " · " + detail
-				}
-			}
-			if detail == "" || !strings.Contains(detail, "Free") {
-				if strings.Contains(it.Name, "Free") && !strings.Contains(detail, "Free") {
-					if detail != "" {
-						detail += " · "
-					}
-					detail += "Free"
-				}
-			}
-			out = append(out, configChoice{Value: it.Value, Label: label, Detail: detail})
-		}
-		return out
-	}
+	choices := optionChoices
 	for _, o := range opts {
 		switch o.ID {
 		case "model":
@@ -919,7 +952,54 @@ func (a *App) insertText(s string) {
 }
 
 func (a *App) applyConfig(opts []acp.ConfigOption) {
+	a.sessionConfig = true
 	applyConfigTo(&a.model, opts)
+}
+
+// rebuildEffortLocked re-derives the effort choices for the current
+// model from the session-less catalog. Caller holds mu.
+func (a *App) rebuildEffortLocked() {
+	opt, ok := effortOption(a.catalogModels, a.model.Model)
+	if !ok {
+		a.model.EffortOpts = nil
+		a.model.Effort = ""
+		return
+	}
+	a.model.EffortOpts = optionChoices(opt)
+	a.model.Effort = opt.CurrentValue
+}
+
+// loadCatalog fills model/mode/effort from the server catalog API
+// without creating a session; session-derived config always wins.
+func (a *App) loadCatalog() {
+	if a.opts.OpencodeBin == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	cat, err := fetchCatalog(ctx, a.opts.OpencodeBin, a.cwd)
+	if err != nil {
+		debugf("catalog: %v", err)
+		return
+	}
+	opts := cat.configOptions()
+	a.mu.Lock()
+	a.catalogModels = cat.Models
+	if !a.sessionConfig {
+		applyConfigTo(&a.model, opts)
+		if a.pendingModel != "" {
+			a.model.Model = a.pendingModel
+			a.rebuildEffortLocked()
+		}
+		if a.pendingEffort != "" {
+			a.model.Effort = a.pendingEffort
+		}
+		if a.pendingMode != "" {
+			a.model.Mode = a.pendingMode
+		}
+	}
+	a.mu.Unlock()
+	a.render()
 }
 
 func (a *App) onReverse(method string, params json.RawMessage) (any, error) {
@@ -1346,7 +1426,32 @@ func (a *App) cancelPrompt() {
 	}
 }
 
+// nextMode cycles through the known mode choices.
+func nextMode(current string, opts []configChoice) string {
+	if len(opts) == 0 {
+		if current == "plan" {
+			return "build"
+		}
+		return "plan"
+	}
+	for i, o := range opts {
+		if o.Value == current {
+			return opts[(i+1)%len(opts)].Value
+		}
+	}
+	return opts[0].Value
+}
+
 func (a *App) cycleMode() {
+	if a.getSession() == "" {
+		a.mu.Lock()
+		next := nextMode(a.model.Mode, a.model.ModeOpts)
+		a.model.Mode = next
+		a.pendingMode = next
+		a.mu.Unlock()
+		a.render()
+		return
+	}
 	client := a.getClient()
 	sid := a.getSession()
 	if client == nil || sid == "" {
@@ -1355,16 +1460,14 @@ func (a *App) cycleMode() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	a.mu.Lock()
-	next := "plan"
-	if a.model.Mode == "plan" {
-		next = "build"
-	}
+	next := nextMode(a.model.Mode, a.model.ModeOpts)
 	a.mu.Unlock()
 	if err := client.SetMode(ctx, sid, next); err != nil {
 		return
 	}
 	a.mu.Lock()
 	a.model.Mode = next
+	a.pendingMode = ""
 	a.mu.Unlock()
 	a.render()
 }

@@ -144,3 +144,36 @@ superseded ones get a strike-through note pointing at the replacement.
   lockup, no brand recognition); copying tern-agy's rainbow `A` SVG
   (Antigravity's mark); CSS-repainting tab tiles with the PNG
   (fragile against tile DOM, unrequested once the welcome carries it).
+
+## D12. Composer config without a session: ephemeral catalog API, lazy sessions
+
+- **Decision:** No session is created to learn model/mode/effort. At
+  startup the companion spawns a private `opencode serve --port 0`
+  (random `OPENCODE_SERVER_PASSWORD`, loopback only), polls the same
+  endpoints ACP's own catalog is built from (`/api/model`,
+  `/api/model/default`, `/api/agent`, `/api/provider`, location =
+  pane cwd; default-model settling polled like ACP does), stops the
+  server, and folds the result into the composer exactly as
+  `session/new` options would (sorted models with provider-name
+  labels, effort variants of the default model, primary agents).
+  Session-derived config always wins over the catalog snapshot.
+  Choices made before a session exists (bar selects,
+  `/model|/effort|/mode`, mode cycling, `/new` carry-over) are queued
+  as pending and replayed via `session/set_config_option`/`set_mode`
+  right after the first real `session/new` at the first prompt.
+  Chat itself stays on ACP (D2 untouched); the API is query-only.
+- **Why:** The only ACP source of config options is a session, so the
+  previous warm-up created an empty session per pane (polluting the
+  resume list and pane state) just to fill three chips.
+  `opencode models` lacks agents, defaults, and variants; reading
+  OpenCode config files would reimplement config resolution (and
+  brush against D7). The ephemeral server resolves providers/auth
+  server-side, creates no session, and is killed after the fetch.
+- **Composer cwd:** the bar renders no directory text of its own;
+  Tern's `.sf-place` decoration already shows the reported cwd
+  (folder icon + dir/leaf) in the same bar slot — tern-agy relies on
+  it too. Ours duplicated it.
+- **Rejected:** transient `session/new` + harvest + delete (creates
+  churn other clients can see; still "starting a session to look");
+  a long-lived shared query server (lifecycle/port surface for three
+  GETs); waiting for the first prompt (chips stay placeholders).

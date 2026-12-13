@@ -547,8 +547,8 @@ func contextMeter(m *Model) tern.Element {
 	}
 }
 
-// barNode renders the composer control bar: + menu, mode, model, effort,
-// working spinner, and the workspace directory.
+// barNode renders the composer control bar: + menu, mode, model,
+// effort, and the working spinner.
 func barNode(m *Model, h handlers) tern.Element {
 	children := []tern.Element{plusSelect(h)}
 	children = append(children, configSelect("omp.composer.mode", m.Mode, m.ModeOpts, h.setMode, false)...)
@@ -557,13 +557,6 @@ func barNode(m *Model, h handlers) tern.Element {
 		children = append(children, configSelect("omp.composer.effort", m.Effort, m.EffortOpts, h.setEffort, false)...)
 	}
 	children = append(children, ui.Spinner{Common: ui.Common{Role: "omp.composer.working", Hidden: !m.Working}})
-	if m.Dir != "" {
-		children = append(children, ui.Text{
-			Common: ui.Common{Role: "omp.composer.cwd", Tone: ui.ToneMuted, Grow: 1},
-			Text:   m.Dir,
-			Wrap:   ui.WrapNone,
-		})
-	}
 	return ui.Row{
 		Common:   ui.Common{Key: "bar", Role: "omp.composer.bar", Props: map[string]any{"composerPart": "bar"}},
 		Children: ui.Nodes(children...),
