@@ -87,6 +87,49 @@ func TestEditorDisplaySplicesToken(t *testing.T) {
 	}
 }
 
+func TestSubmitQueuesWhilePrompting(t *testing.T) {
+	app := testApp()
+	app.cwd = t.TempDir()
+	app.mu.Lock()
+	app.prompting = true
+	app.mu.Unlock()
+	app.model.SetDraft("second message")
+	if err := app.submit(); err != nil {
+		t.Fatal(err)
+	}
+	app.mu.Lock()
+	qlen, drafting := len(app.queue), app.model.Draft
+	entries := len(app.model.Entries)
+	app.mu.Unlock()
+	if qlen != 1 || drafting != "" || entries != 0 {
+		t.Fatalf("queue=%d draft=%q entries=%d, want queued+cleared+no entry yet", qlen, drafting, entries)
+	}
+	// Turn finishes: queue drains, user bubble appears, still prompting.
+	app.finishPrompt("")
+	app.mu.Lock()
+	qlen = len(app.queue)
+	prompting := app.prompting
+	var lastText string
+	for _, e := range app.model.Entries {
+		if e.Kind == EntryUser {
+			lastText = e.Text
+		}
+	}
+	app.mu.Unlock()
+	if qlen != 0 || !prompting || lastText != "second message" {
+		t.Fatalf("after drain queue=%d prompting=%v lastUser=%q", qlen, prompting, lastText)
+	}
+}
+
+func TestDequeuePrompt(t *testing.T) {
+	app := testApp()
+	app.queue = []queuedPrompt{{text: "a"}, {text: "b"}}
+	app.dequeuePrompt(0)
+	if len(app.queue) != 1 || app.queue[0].text != "b" {
+		t.Fatalf("queue = %+v", app.queue)
+	}
+}
+
 func TestTryTypingOpsFallbacks(t *testing.T) {
 	app := testApp()
 	app.model.SetDraft("/cl")

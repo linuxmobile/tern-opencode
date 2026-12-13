@@ -97,6 +97,8 @@ type handlers struct {
 	compSel      string
 	compDismiss  string
 	compSelect   func(id string)
+	queue        []queuedPrompt
+	dequeue      func(i int)
 	trayOpen     func(ref string)
 	trayStop     func(ref string)
 	trayOK       bool
@@ -1065,6 +1067,37 @@ func planChecklist(key string, items []planItem, mode ui.ChecklistMode) ui.Check
 	}
 }
 
+// queueNode renders prompts queued while a turn runs, as
+// removable pills in the dock (chatPart "queue").
+func queueNode(queue []queuedPrompt, h handlers) tern.Element {
+	if len(queue) == 0 {
+		return nil
+	}
+	pills := []tern.Element{}
+	for i, p := range queue {
+		idx := i
+		label := truncateRunes(strings.Join(strings.Fields(p.text), " "), 48)
+		pills = append(pills, ui.Button{
+			Common: ui.Common{
+				Key:   fmt.Sprintf("queue-%d", i),
+				Title: "Queued — click to remove",
+				OnClick: func(*tern.Action) {
+					if h.dequeue != nil {
+						h.dequeue(idx)
+					}
+				},
+			},
+			Text: label,
+		})
+	}
+	return ui.Row{
+		Common:   ui.Common{Key: "queue", Props: map[string]any{"chatPart": "queue"}},
+		Wrap:     true,
+		Gap:      ui.GapSM,
+		Children: ui.Nodes(pills...),
+	}
+}
+
 // planHUD returns the dock plan pill while any item is unfinished.
 func planHUD(m *Model) tern.Element {
 	for _, e := range m.Entries {
@@ -1526,6 +1559,9 @@ func render(m *Model, q *questionView, rv *resumeView, mv *modelPickerView, send
 		if hud := planHUD(m); hud != nil {
 			dock = append(dock, hud)
 		}
+	}
+	if qn := queueNode(h.queue, h); qn != nil {
+		dock = append(dock, qn)
 	}
 	dock = append(dock, composerNode(m, sendable, pending, h, q != nil, rv != nil || mv != nil))
 	view := tern.View{Main: main, Dock: ui.Nodes(dock...)}

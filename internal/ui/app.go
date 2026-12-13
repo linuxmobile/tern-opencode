@@ -127,6 +127,7 @@ type App struct {
 	undoStack     []draftState
 	compSel       string
 	compDismiss   string
+	queue         []queuedPrompt
 	compMounted   bool
 	compKind      string
 	sentDraft     string
@@ -305,6 +306,8 @@ func (a *App) renderLoop(ctx context.Context) {
 				compSel:      a.compSel,
 				compDismiss:  a.compDismiss,
 				compSelect:   a.compSelect,
+				queue:        append([]queuedPrompt{}, a.queue...),
+				dequeue:      a.dequeuePrompt,
 				trayOpen:     a.trayOpen,
 				trayStop:     a.trayStop,
 				trayOK:       a.sess != nil && a.sess.Caps().HasFeature("tray"),
@@ -2345,7 +2348,19 @@ func (a *App) submit() error {
 		return nil
 	}
 	name, args, local := parseCommand(text)
-	if !local && (a.prompting || !a.sendable) {
+	if !local && a.prompting {
+		a.pushUndoLocked()
+		a.model.SetDraft("")
+		a.mu.Unlock()
+		blocks, atts := a.collectAttachments(text)
+		blocks = append(blocks, acp.TextBlock(text))
+		a.mu.Lock()
+		a.queue = append(a.queue, queuedPrompt{text: text, blocks: blocks, atts: atts})
+		a.mu.Unlock()
+		a.render()
+		return nil
+	}
+	if !local && !a.sendable {
 		a.mu.Unlock()
 		return nil
 	}
@@ -2518,6 +2533,24 @@ func (a *App) runPrompt(blocks []acp.Block) {
 	a.finishPrompt(msg)
 }
 
+// queuedPrompt is a prompt captured while a turn was running,
+// sent when the current turn finishes.
+type queuedPrompt struct {
+	text   string
+	blocks []acp.Block
+	atts   []entryAttachment
+}
+
+// dequeuePrompt drops the i-th queued prompt (pill click).
+func (a *App) dequeuePrompt(i int) {
+	a.mu.Lock()
+	if i >= 0 && i < len(a.queue) {
+		a.queue = append(a.queue[:i], a.queue[i+1:]...)
+	}
+	a.mu.Unlock()
+	a.render()
+}
+
 func (a *App) finishPrompt(notice string) {
 	a.mu.Lock()
 	if !a.prompting {
@@ -2530,6 +2563,15 @@ func (a *App) finishPrompt(notice string) {
 	if notice != "" {
 		a.model.AddNotice(notice)
 	}
+	var next []acp.Block
+	if len(a.queue) > 0 {
+		q := a.queue[0]
+		a.queue = a.queue[1:]
+		a.model.AddUser(q.text, q.atts)
+		a.model.Working = true
+		a.prompting = true
+		next = q.blocks
+	}
 	a.mu.Unlock()
 	if isErrorNotice(notice) {
 		a.reportState("error", "", notice)
@@ -2539,6 +2581,9 @@ func (a *App) finishPrompt(notice string) {
 	a.render()
 	a.refreshBaseline()
 	go a.loadFiles()
+	if next != nil {
+		go a.runPrompt(next)
+	}
 }
 
 // sessionDBPath locates OpenCode's session database file.
