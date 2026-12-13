@@ -61,33 +61,15 @@ func TestWelcomeNodeLogoFallback(t *testing.T) {
 	}
 }
 
-func TestWelcomeMetaGroupsWrapWhole(t *testing.T) {
+func TestWelcomeHasNoMetaRow(t *testing.T) {
 	h := handlers{suggest: func(string) {}, cycleMode: func() {}, version: "0.1.0"}
-	m := &Model{Dir: "/tmp/ws", Mode: "build"}
+	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "anthropic/claude-opus-5", Effort: "xhigh"}
 	card := welcomeNode(m, h).(ui.Card)
-	meta, ok := card.Children[1].(ui.Row)
-	if !ok || meta.Role != "topencode.welcome.meta" {
-		t.Fatalf("meta row = %T %+v", card.Children[1], card.Children[1])
+	if len(card.Children) != 2 {
+		t.Fatalf("welcome children = %d, want lockup + suggestions only", len(card.Children))
 	}
-	if len(meta.Children) != 2 {
-		t.Fatalf("meta groups = %d, want 2 whole groups", len(meta.Children))
-	}
-	for gi, group := range meta.Children {
-		row, ok := group.(ui.Row)
-		if !ok {
-			t.Fatalf("meta[%d] = %T, want Row group", gi, group)
-		}
-		for _, child := range row.Children {
-			if txt, ok := child.(ui.Text); ok && txt.Wrap != ui.WrapNone {
-				t.Fatalf("meta[%d] text wraps alone (%+v)", gi, txt.Spans)
-			}
-		}
-	}
-	if got := modeSummary("build"); got != "tools per permissions" {
-		t.Fatalf("modeSummary(build) = %q", got)
-	}
-	if got := modeSummary("plan"); got != "read-only · plan first" {
-		t.Fatalf("modeSummary(plan) = %q", got)
+	if _, ok := card.Children[1].(ui.Suggestions); !ok {
+		t.Fatalf("welcome[1] = %T, want Suggestions", card.Children[1])
 	}
 }
 
@@ -230,31 +212,6 @@ func TestBarOrderSendAtRightNoUsageText(t *testing.T) {
 	}
 	if modelLabel != "M" {
 		t.Fatalf("model button label = %q, want bare model (effort is its own select)", modelLabel)
-	}
-}
-
-func TestWelcomeShowsModelLine(t *testing.T) {
-	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "anthropic/claude-opus-5", Effort: "xhigh"}
-	h := handlers{cycleMode: func() {}, suggest: func(string) {}}
-	card := welcomeNode(m, h).(ui.Card)
-	found := ""
-	for _, child := range card.Children {
-		row, ok := child.(ui.Row)
-		if !ok || row.Key != "meta" {
-			continue
-		}
-		for _, g := range row.Children {
-			grp, ok := g.(ui.Row)
-			if !ok || grp.Key != "meta-model" || len(grp.Children) == 0 {
-				continue
-			}
-			if txt, ok := grp.Children[0].(ui.Text); ok && len(txt.Spans) > 0 {
-				found = txt.Spans[0].T
-			}
-		}
-	}
-	if found != "claude-opus-5" {
-		t.Fatalf("welcome model line = %q", found)
 	}
 }
 

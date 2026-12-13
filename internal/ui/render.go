@@ -378,89 +378,12 @@ func toolElement(t *Tool, h handlers, collapsed bool) tern.Element {
 	return tool
 }
 
-// modeTone colors the welcome mode badge.
-func modeTone(mode string) ui.Tone {
-	switch mode {
-	case "plan":
-		return ui.ToneAccent
-	case "build":
-		return ui.ToneSuccess
-	}
-	return ui.ToneInfo
-}
-
-// modeSummary is the one-line consequence of a mode.
-func modeSummary(mode string) string {
-	switch mode {
-	case "plan":
-		return "read-only · plan first"
-	case "build":
-		return "tools per permissions"
-	}
-	return "tools per permissions"
-}
-
 // welcomeNode renders the empty-transcript hero: lockup, mode line, starters.
 func welcomeNode(m *Model, h handlers) tern.Element {
-	mode := m.Mode
-	if mode == "" {
-		mode = "default"
-	}
 	version := ""
 	if h.version != "" {
-		version = "v" + strings.TrimPrefix(h.version, "v") + " · native surface"
+		version = "v" + strings.TrimPrefix(h.version, "v") + " \u00b7 native surface"
 	}
-	metaMode := ui.Row{
-		Common: ui.Common{Key: "meta-mode"},
-		Align:  ui.AlignCenter,
-		Gap:    ui.GapSM,
-		Children: ui.Nodes(
-			ui.Badge{
-				Common: ui.Common{
-					Key:     "mode_badge",
-					Tone:    modeTone(mode),
-					Title:   "Shift+Tab to change",
-					OnClick: func(*tern.Action) { h.cycleMode() },
-				},
-				Text: mode,
-			},
-			ui.Text{
-				Common: ui.Common{Key: "mode_desc"},
-				Spans:  []ui.Span{{T: modeSummary(mode), S: "muted"}},
-				Wrap:   ui.WrapNone,
-			},
-		),
-	}
-	metaKeys := ui.Row{
-		Common: ui.Common{Key: "meta-keys"},
-		Align:  ui.AlignCenter,
-		Gap:    ui.GapSM,
-		Children: ui.Nodes(
-			ui.Text{Common: ui.Common{Key: "s1"}, Spans: []ui.Span{{T: "·", S: "dim"}}, Wrap: ui.WrapNone},
-			ui.Kbd{Common: ui.Common{Key: "k_mode"}, Keys: []string{"shift", "tab"}},
-			ui.Text{Common: ui.Common{Key: "l_mode"}, Spans: []ui.Span{{T: "mode", S: "muted"}}, Wrap: ui.WrapNone},
-			ui.Text{Common: ui.Common{Key: "s2"}, Spans: []ui.Span{{T: "·", S: "dim"}}, Wrap: ui.WrapNone},
-			ui.Text{Common: ui.Common{Key: "l_cmds"}, Spans: []ui.Span{{T: "/ commands · @ files", S: "muted"}}, Wrap: ui.WrapNone},
-		),
-	}
-	meta := []tern.Element{}
-	if m.Model != "" {
-		spans := []ui.Span{{T: shortModelLabel(m), S: "strong"}}
-		if m.Effort != "" {
-			spans = append(spans, ui.Span{T: " · " + variantTitle(m.Effort), S: "muted"})
-		}
-		meta = append(meta, ui.Row{
-			Common: ui.Common{Key: "meta-model"},
-			Align:  ui.AlignCenter,
-			Gap:    ui.GapSM,
-			Children: ui.Nodes(ui.Text{
-				Common: ui.Common{Key: "model_line"},
-				Spans:  spans,
-				Wrap:   ui.WrapNone,
-			}),
-		})
-	}
-	meta = append(meta, metaMode, metaKeys)
 	suggestions := ui.Suggestions{
 		Common: ui.Common{
 			Key:  "welcome-suggestions",
@@ -516,13 +439,6 @@ func welcomeNode(m *Model, h handlers) tern.Element {
 		Common: ui.Common{Key: "welcome", Role: "omp.welcome", Props: map[string]any{"chatPart": "welcome"}},
 		Children: ui.Nodes(
 			lockup,
-			ui.Row{
-				Common:   ui.Common{Key: "meta", Role: "topencode.welcome.meta"},
-				Align:    ui.AlignCenter,
-				Gap:      ui.GapSM,
-				Wrap:     true,
-				Children: ui.Nodes(meta...),
-			},
 			suggestions,
 		),
 	}

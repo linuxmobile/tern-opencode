@@ -24,16 +24,6 @@
 	border: none;
 }
 
-.sf-region[data-surface='topencode.chat'] .sf-row[data-role='topencode.welcome.meta'] {
-	justify-content: center;
-	align-items: center;
-	width: 100%;
-	max-width: 640px;
-	margin-top: 12px;
-	font: 13px/1.45 var(--sans);
-	color: var(--t3);
-}
-
 .sf-region[data-surface='topencode.chat'] [data-role='topencode.welcome.suggestions'] {
 	display: flex;
 	flex-wrap: wrap;
