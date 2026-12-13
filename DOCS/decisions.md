@@ -408,3 +408,20 @@ superseded ones get a strike-through note pointing at the replacement.
   the panel (group headers already separate providers; revisit
   if 381 rows prove unwieldy); omp role chips and score chart
   (no such data in opencode's catalog, see D20).
+
+## D22. Send lives in the bar corner; usage only in the meter
+
+- **Decision:** The editor's floating send button moves to the
+  composer's bottom bar, pinned to the right end by CSS flex
+  order (after Tern's injected `.sf-place` folder), becoming a
+  stop button while working. The bar's usage/cost text segment is
+  removed: the meter above the editor is the single usage
+  display, and its percentage label is dropped (at full width the
+  label collided with the track end). `session.usage.updated`
+  tokens are per-step prompt accounting (verified live against
+  the shared service), so the live handler feeds the meter
+  directly; values are clamped to the window size.
+- **Why:** The floating button read as clutter mid-editor; omp
+  anchors send in the bar corner. Duplicated context text in bar
+  and meter disagreed in rounding and invited the cumulative
+  348M misread (session-record tokens are lifetime totals, D20).
