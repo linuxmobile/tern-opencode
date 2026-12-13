@@ -802,7 +802,25 @@ func applyConfigTo(m *Model, opts []acp.ConfigOption) {
 			if label == "" {
 				label = it.Value
 			}
-			out = append(out, configChoice{Value: it.Value, Label: label, Detail: it.Description})
+			detail := it.Description
+			if i := strings.LastIndex(label, " / "); i > 0 {
+				provider := label[:i]
+				label = label[i+len(" / "):]
+				if detail == "" {
+					detail = provider
+				} else {
+					detail = provider + " · " + detail
+				}
+			}
+			if detail == "" || !strings.Contains(detail, "Free") {
+				if strings.Contains(it.Name, "Free") && !strings.Contains(detail, "Free") {
+					if detail != "" {
+						detail += " · "
+					}
+					detail += "Free"
+				}
+			}
+			out = append(out, configChoice{Value: it.Value, Label: label, Detail: detail})
 		}
 		return out
 	}

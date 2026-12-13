@@ -16,6 +16,14 @@ func TestApplyConfigStoresChoices(t *testing.T) {
 	if len(m.ModelOpts) != 2 || m.ModelOpts[0].Label != "Pretty" || m.ModelOpts[1].Label != "p/x" {
 		t.Fatalf("ModelOpts = %+v", m.ModelOpts)
 	}
+	applyConfigTo(m, []acp.ConfigOption{{
+		ID: "model", CurrentValue: "agg/subq",
+		Options: []acp.OptionItem{{Value: "agg/subq", Name: "OpenCode Go / SubQ Savant 1.4 Free"}},
+	}})
+	got := m.ModelOpts[0]
+	if got.Label != "SubQ Savant 1.4 Free" || got.Detail != "OpenCode Go · Free" {
+		t.Fatalf("shortened choice = %+v", got)
+	}
 }
 
 func TestSendFieldButton(t *testing.T) {

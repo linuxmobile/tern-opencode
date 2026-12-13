@@ -123,7 +123,6 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 			Side:                 ui.MessageStart,
 			Author:               "OpenCode",
 			Actions:              []ui.IconAction{{Act: "copy", Icon: "clipboard", Title: "Copy"}},
-			Reveal:               ui.RevealAlways,
 			Pending:              e.Streaming,
 			Children: ui.Nodes(ui.Md{
 				Common: ui.Common{Key: "body"},
