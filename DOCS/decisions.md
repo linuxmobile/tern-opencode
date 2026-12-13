@@ -221,3 +221,31 @@ superseded ones get a strike-through note pointing at the replacement.
   send it as plain text and the skill would never load); treating
   skill invocation as slash-form rewriting mid-prompt (breaks the
   sent text; the resource attach carries the same SKILL.md body).
+
+## D15. Chat fidelity pass: tool fields, thought sections, plan checklist
+
+- **Decision:** Tool heads render what ACP already sends: target and
+  target kind derived from raw input/locations (command, path,
+  pattern, query, text), a path/url href, intent tooltip, meta
+  diffstat from the diff text, the exit chip, and age/took timers
+  tracked from first sighting to settle (a tool first seen settled —
+  replay — shows no timer rather than a fake one). Bash output draws
+  as `ansi`, file content as `code` in its file's grammar. Thoughts
+  render as a reply block (`chatPart=reply`) holding a collapsible
+  section (`chatPart=thought`, `live` while streaming) with an `md`
+  body, the shape the chat-capabilities protocol documents; entries
+  carry `at`/`took` timing props on the program clock so fold-work
+  times whole turns. Plans replace in place as one `checklist`
+  entry plus a dock HUD pill while unfinished.
+- **Why:** The elements docs give each of these kinds the exact
+  behaviour hand-rolled text was faking (fold timing from took,
+  thought chaining and the md step rail, checklist local state).
+  Verified live: fold heads sum real tool durations and step lines
+  show command targets; thoughts chain as rails. Plan updates could
+  not be elicited live (the current model exposes no todo tool over
+  ACP), so that path is unit-tested against the SDK type.
+- **Rejected:** `trace` cards for thoughts (that kind is standalone
+  reasoning with sources; it does not get thought chaining, the
+  Fold-thinking switch, or the under-thought md rail);
+  `composerPart="mode"` (not a valid part; the select keeps its
+  role only).
