@@ -581,3 +581,27 @@ superseded ones get a strike-through note pointing at the replacement.
   all-lines red/green wall with inflated `+N −N` stats, and
   resumed sessions lost edit diffs entirely; the server's own
   patch is exact and free.
+
+## D30. Reads gallery lives inside the ending reply
+
+- **Decision:** The `omp.reads` gallery is now the first child
+  of the reply that ends the run (omp's structure: a part of
+  the assistant message), role-only with no explicit
+  `chatPart`, instead of a sibling block. Thumbnails are
+  direct `image` children of the wrapping row carrying
+  natural `w`/`h` (decoded at blob registration) and stay
+  height-bounded. Five harness variants were tried for
+  Tern's fold-head extraction (`sf-work-shots`): sibling vs
+  inside-reply placement, direct vs wrapped images, with and
+  without `max.h`, explicit `chatPart` vs `omp.assistant`
+  role reply. None triggered it; the gallery renders inline
+  in the reply. The remaining unknowns are Tern-side (its
+  hovercard/href image props are not exposed by the Go SDK),
+  so extraction stays an open item, not a placement hunt.
+  The bespoke tool-detail surface stays until a real-pane
+  click test proves the fold opens steps in place (harness
+  clicks on fold lines do not open them).
+- **Why:** Inside-reply is omp's actual structure and keeps
+  dedupe/picture-before-answer behavior identical, with
+  natural sizes for Tern's own layout; chasing the extraction
+  trigger further without the missing SDK props is guessing.
