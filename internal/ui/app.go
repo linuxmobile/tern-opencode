@@ -20,10 +20,11 @@ import (
 
 // Launch is what the command line asked the surface to do.
 type Launch struct {
-	CWD      string
-	Session  string
-	Continue bool
-	Auto     bool
+	CWD        string
+	Session    string
+	Continue   bool
+	OpenResume bool
+	Auto       bool
 }
 
 var debugFile *os.File
@@ -74,6 +75,7 @@ type App struct {
 	model     Model
 	approvals []*pendingApproval
 	questions []*pendingQuestion
+	picker    *resumeView
 	sendable  bool
 	prompting bool
 	shellSeq  int
@@ -121,7 +123,7 @@ type approvalAnswer struct {
 // until the user quits or the input ends.
 func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 	openDebug(os.Getenv("TOPENCODE_DEBUG"))
-	debugf("run: cwd=%s bin=%s", opts.Launch.CWD, opts.OpencodeBin)
+	debugf("run: cwd=%s bin=%s pane=%q data=%s", opts.Launch.CWD, opts.OpencodeBin, paneKey(), opts.DataDir)
 	app := &App{
 		opts:     opts,
 		started:  make(chan *acp.Client, 1),
@@ -170,7 +172,11 @@ func (a *App) renderLoop(ctx context.Context) {
 				qv = pq.view()
 			}
 			pending := append([]stagedAttachment{}, a.pending...)
-			view := render(&a.model, qv, a.sendable && qv == nil, handlers{
+			var pv *resumeView
+			if a.picker != nil {
+				pv = a.picker
+			}
+			view := render(&a.model, qv, pv, a.sendable && qv == nil && pv == nil, handlers{
 				approve:     a.resolveApproval,
 				change:      a.questionSetAnswer,
 				act:         a.questionAction,
@@ -179,6 +185,7 @@ func (a *App) renderLoop(ctx context.Context) {
 				pickFile:    a.pickFile,
 				unstage:     a.unstage,
 				attach:      func() { go a.stageClipboardImage() },
+				pickResume:  a.pickResume,
 			}, pending)
 			title := a.model.Title
 			changed := title != "" && title != a.lastTitle
@@ -223,19 +230,28 @@ func (a *App) startClient(ctx context.Context) {
 	a.attach(ctx, client)
 }
 
-// attach opens the session the command line named, or the latest one here.
+// attach opens the session the command line named, the latest here, or
+// this pane's recorded session.
 func (a *App) attach(ctx context.Context, client *acp.Client) {
 	l := a.opts.Launch
-	if l.Session == "" && !l.Continue {
+	if l.OpenResume {
+		a.openPicker()
 		return
 	}
 	id := l.Session
-	if id == "" {
+	if id == "" && l.Continue {
 		sessions, _, err := client.ListSessions(ctx, a.cwd, "")
-		if err != nil || len(sessions) == 0 {
-			return
+		if err == nil {
+			if items := resumeItems(sessions); len(items) > 0 {
+				id = items[0].ID
+			}
 		}
-		id = sessions[0].ID
+	}
+	if id == "" {
+		id = a.paneStateSession()
+	}
+	if id == "" {
+		return
 	}
 	debugf("attach: load %s", id)
 	a.setSession(id)
@@ -268,6 +284,7 @@ func (a *App) setSession(id string) {
 	a.clientMu.Lock()
 	a.session = id
 	a.clientMu.Unlock()
+	a.savePaneState()
 }
 
 func (a *App) getSession() string {
@@ -313,6 +330,7 @@ func (a *App) onUpdate(u acp.Update) {
 	case "session_info_update":
 		if b.Title != "" {
 			a.model.Title = b.Title
+			defer a.savePaneState()
 		}
 	case "usage_update":
 		a.model.ContextUsed = b.Used
@@ -577,6 +595,12 @@ func (a *App) questionDecline() {
 	default:
 	}
 	a.render()
+}
+
+func (a *App) hasPicker() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.picker != nil
 }
 
 func (a *App) hasQuestion() bool {
@@ -892,6 +916,25 @@ func (a *App) onKey(k tern.Key) error {
 			a.frontApproval("always", "always")
 		case "n", "escape":
 			a.frontApproval("deny", "")
+		}
+		return nil
+	}
+
+	if a.hasPicker() {
+		if n, err := strconv.Atoi(name); err == nil && n >= 1 && n <= 9 {
+			a.mu.Lock()
+			var id string
+			if a.picker != nil && n-1 < len(a.picker.items) {
+				id = a.picker.items[n-1].ID
+			}
+			a.mu.Unlock()
+			if id != "" {
+				a.pickResume(id)
+			}
+			return nil
+		}
+		if name == "escape" {
+			a.closePicker()
 		}
 		return nil
 	}

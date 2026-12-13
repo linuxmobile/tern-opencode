@@ -21,7 +21,7 @@ func TestParseCommand(t *testing.T) {
 		{"/usage extra words", "usage", "extra words", true},
 		{"!ls -la", "shell", "ls -la", true},
 		{"/compact", "", "", false},
-		{"/resume", "", "", false},
+		{"/resume", "resume", "", true},
 		{"hello world", "", "", false},
 		{"/", "", "", false},
 		{"/us", "", "", false},

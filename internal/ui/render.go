@@ -36,6 +36,7 @@ type handlers struct {
 	pickFile    func(path string)
 	unstage     func(name string)
 	attach      func()
+	pickResume  func(id string)
 }
 
 // attachmentNode renders one sent attachment as a tile or chip.
@@ -361,15 +362,38 @@ func fileSuggestions(m *Model, h handlers) tern.Element {
 	}
 }
 
-func render(m *Model, q *questionView, sendable bool, h handlers, pending []stagedAttachment) tern.View {
+// resumeSuggestions renders the session picker in the dock.
+func resumeSuggestions(rv *resumeView, h handlers) tern.Element {
+	items := make([]ui.Suggestion, 0, len(rv.items))
+	for _, it := range rv.items {
+		items = append(items, ui.Suggestion{ID: it.ID, Text: it.Title, Detail: it.Detail})
+	}
+	return ui.Suggestions{
+		Common: ui.Common{
+			Key: "resume",
+			OnActivate: func(ev *tern.Activate) {
+				h.pickResume(ev.Item)
+			},
+		},
+		Variant: ui.SuggestRows,
+		Items:   items,
+	}
+}
+
+func render(m *Model, q *questionView, rv *resumeView, sendable bool, h handlers, pending []stagedAttachment) tern.View {
 	main := ui.Nodes(transcript(m, h.approve)...)
 	dock := []tern.Element{}
-	if q != nil {
+	switch {
+	case q != nil:
 		dock = append(dock, questionsNode(q, h))
-	} else if sug := fileSuggestions(m, h); sug != nil {
-		dock = append(dock, sug)
-	} else if sug := commandSuggestions(m, h); sug != nil {
-		dock = append(dock, sug)
+	case rv != nil:
+		dock = append(dock, resumeSuggestions(rv, h))
+	default:
+		if sug := fileSuggestions(m, h); sug != nil {
+			dock = append(dock, sug)
+		} else if sug := commandSuggestions(m, h); sug != nil {
+			dock = append(dock, sug)
+		}
 	}
 	dock = append(dock, composerNode(m, sendable, pending, h))
 	return tern.View{Main: main, Dock: ui.Nodes(dock...)}

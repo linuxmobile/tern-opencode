@@ -134,6 +134,19 @@ if not IS_IOS then
 		end,
 	})
 	tern.command({
+		id = "resume-chat",
+		title = "OpenCode: Resume Chat…",
+		icon = "sparkles",
+		group = "OpenCode",
+		run = function(cx: WindowCx)
+			if nativeAvailable() then
+				launch(cx, "tab", " --open-resume")
+			else
+				launch(cx, "tab", " --continue")
+			end
+		end,
+	})
+	tern.command({
 		id = "rebuild",
 		title = "OpenCode: Rebuild Companion",
 		icon = "sparkles",

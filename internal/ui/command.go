@@ -16,24 +16,26 @@ import (
 // localCommands are the slash commands the surface handles itself.
 var localCommands = []string{
 	"help", "usage", "context", "diff", "export", "copy",
-	"clear", "new", "model", "effort", "mode", "exit", "quit",
+	"clear", "new", "resume", "continue", "model", "effort", "mode", "exit", "quit",
 }
 
 // commandHelp describes each local command for /help and completion.
 var commandHelp = map[string]string{
-	"help":    "show this list",
-	"usage":   "session, model and context usage",
-	"context": "context window usage",
-	"diff":    "file changes from this session",
-	"export":  "write the transcript to a markdown file",
-	"copy":    "copy the last reply to the clipboard",
-	"clear":   "clear the transcript",
-	"new":     "start a new session",
-	"model":   "show or set the model",
-	"effort":  "show or set the effort",
-	"mode":    "show or set the mode (build/plan)",
-	"exit":    "quit",
-	"quit":    "quit",
+	"help":     "show this list",
+	"usage":    "session, model and context usage",
+	"context":  "context window usage",
+	"diff":     "file changes from this session",
+	"export":   "write the transcript to a markdown file",
+	"copy":     "copy the last reply to the clipboard",
+	"clear":    "clear the transcript",
+	"new":      "start a new session",
+	"resume":   "pick a session to resume",
+	"continue": "resume the latest session here",
+	"model":    "show or set the model",
+	"effort":   "show or set the effort",
+	"mode":     "show or set the mode (build/plan)",
+	"exit":     "quit",
+	"quit":     "quit",
 }
 
 const shellTimeout = 30 * time.Second
@@ -150,6 +152,10 @@ func (a *App) runLocal(name, args string) error {
 		a.model.Cost = 0
 		a.mu.Unlock()
 		a.render()
+	case "resume":
+		a.openPicker()
+	case "continue":
+		a.continueLatest()
 	case "model", "effort":
 		a.setConfigArg(name, args)
 	case "mode":

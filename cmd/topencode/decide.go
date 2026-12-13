@@ -18,8 +18,9 @@ type environment struct {
 }
 
 type decision struct {
-	kind decisionKind
-	args []string
+	kind       decisionKind
+	args       []string
+	openResume bool
 }
 
 var nonChatSubcommands = map[string]bool{
@@ -117,7 +118,7 @@ func hasHelpOrVersion(args []string) (help, version bool) {
 // decide routes one invocation. Native means the TSP surface; every other
 // outcome execs the real opencode with the returned args.
 func decide(env environment, args []string) decision {
-	rest, plain, agentBlock, _ := stripPluginFlags(args)
+	rest, plain, agentBlock, openResume := stripPluginFlags(args)
 	isShim := env.argv0 == "opencode" || env.argv0 == "opencode.exe"
 
 	help, ver := hasHelpOrVersion(rest)
@@ -130,7 +131,7 @@ func decide(env environment, args []string) decision {
 		}
 	}
 
-	passthrough := decision{kind: decidePassthrough, args: rest}
+	passthrough := decision{kind: decidePassthrough, args: rest, openResume: openResume}
 	pos, afterDashDash := firstPositional(rest)
 	switch {
 	case plain:
@@ -148,5 +149,5 @@ func decide(env environment, args []string) decision {
 	case !env.inTern && !agentBlock:
 		return passthrough
 	}
-	return decision{kind: decideNative, args: rest}
+	return decision{kind: decideNative, args: rest, openResume: openResume}
 }

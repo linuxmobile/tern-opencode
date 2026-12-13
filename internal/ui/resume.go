@@ -1,0 +1,266 @@
+package ui
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/linuxmobile/tern-opencode/internal/acp"
+)
+
+// resumeItem is one entry of the resume picker.
+type resumeItem struct {
+	ID        string
+	Title     string
+	Detail    string
+	UpdatedAt string
+}
+
+// resumeView is the picker snapshot the renderer draws.
+type resumeView struct {
+	items []resumeItem
+}
+
+// paneState is the per-pane last-session record.
+type paneState struct {
+	Session string `json:"session"`
+	CWD     string `json:"cwd"`
+	Title   string `json:"title,omitempty"`
+	Updated int64  `json:"updated"`
+}
+
+// paneKey identifies this pane from its environment, or "" when unknown.
+func paneKey() string {
+	for _, key := range []string{"TERN_WINDOW_PANE", "TERN_PANE"} {
+		v := strings.TrimSpace(os.Getenv(key))
+		if v == "" {
+			continue
+		}
+		var b strings.Builder
+		for _, r := range v {
+			switch {
+			case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+				b.WriteRune(r)
+			default:
+				b.WriteRune('_')
+			}
+		}
+		if b.Len() > 0 {
+			return b.String()
+		}
+	}
+	return ""
+}
+
+// dataDir resolves the companion state directory.
+func (a *App) dataDir() string {
+	if a.opts.DataDir != "" {
+		return a.opts.DataDir
+	}
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(base, "topencode")
+}
+
+// paneStatePath locates this pane's state file, or "" when unavailable.
+func (a *App) paneStatePath() string {
+	key := paneKey()
+	dir := a.dataDir()
+	if key == "" || dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "panes", key+".json")
+}
+
+// savePaneState records the current session for a same-pane relaunch.
+func (a *App) savePaneState() {
+	path := a.paneStatePath()
+	if path == "" {
+		return
+	}
+	a.mu.Lock()
+	st := paneState{Session: a.getSession(), CWD: a.cwd, Title: a.model.Title, Updated: time.Now().Unix()}
+	a.mu.Unlock()
+	data, err := json.Marshal(st)
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, path)
+}
+
+// paneStateSession returns the recorded session when it belongs to this cwd.
+func (a *App) paneStateSession() string {
+	path := a.paneStatePath()
+	if path == "" {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var st paneState
+	if json.Unmarshal(data, &st) != nil || st.CWD != a.cwd {
+		return ""
+	}
+	return st.Session
+}
+
+// isChildSession reports whether a session/list entry is a subagent child.
+func isChildSession(s acp.SessionInfo) bool {
+	if len(s.Meta) == 0 {
+		return false
+	}
+	var meta struct {
+		Child json.RawMessage `json:"opencode/child-session"`
+	}
+	return json.Unmarshal(s.Meta, &meta) == nil && len(meta.Child) > 0
+}
+
+// resumeItems maps picker entries, dropping child sessions.
+func resumeItems(sessions []acp.SessionInfo) []resumeItem {
+	var out []resumeItem
+	for _, s := range sessions {
+		if isChildSession(s) {
+			continue
+		}
+		title := s.Title
+		if title == "" {
+			title = s.ID
+			if len(title) > 20 {
+				title = title[:20]
+			}
+		}
+		detail := s.UpdatedAt
+		if len(detail) >= 16 {
+			detail = detail[:10] + " " + detail[11:16]
+		}
+		out = append(out, resumeItem{ID: s.ID, Title: title, Detail: detail, UpdatedAt: s.UpdatedAt})
+	}
+	return out
+}
+
+// fetchResumeItems lists this cwd's sessions for the picker.
+func (a *App) fetchResumeItems(ctx context.Context) ([]resumeItem, error) {
+	client := a.getClient()
+	if client == nil {
+		return nil, acp.ErrClosed
+	}
+	sessions, _, err := client.ListSessions(ctx, a.cwd, "")
+	if err != nil {
+		return nil, err
+	}
+	return resumeItems(sessions), nil
+}
+
+// openPicker lists sessions and shows the resume picker.
+func (a *App) openPicker() {
+	if a.isPrompting() {
+		a.notice("/resume: wait for the current turn to finish")
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		items, err := a.fetchResumeItems(ctx)
+		if err != nil {
+			a.notice("/resume failed: " + err.Error())
+			return
+		}
+		if len(items) == 0 {
+			a.notice("/resume: no sessions in this directory yet")
+			return
+		}
+		a.mu.Lock()
+		a.picker = &resumeView{items: items}
+		a.mu.Unlock()
+		a.render()
+	}()
+}
+
+// closePicker hides the resume picker.
+func (a *App) closePicker() {
+	a.mu.Lock()
+	a.picker = nil
+	a.mu.Unlock()
+	a.render()
+}
+
+// pickResume loads the picked session, replacing the current transcript.
+func (a *App) pickResume(id string) {
+	a.mu.Lock()
+	a.picker = nil
+	a.mu.Unlock()
+	if a.isPrompting() {
+		a.notice("/resume: wait for the current turn to finish")
+		return
+	}
+	a.render()
+	go a.loadSessionByID(id)
+}
+
+// continueLatest loads the newest session in this directory.
+func (a *App) continueLatest() {
+	if a.isPrompting() {
+		a.notice("/continue: wait for the current turn to finish")
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		items, err := a.fetchResumeItems(ctx)
+		if err != nil {
+			a.notice("/continue failed: " + err.Error())
+			return
+		}
+		if len(items) == 0 {
+			a.notice("/continue: no sessions in this directory yet")
+			return
+		}
+		a.loadSessionByID(items[0].ID)
+	}()
+}
+
+// loadSessionByID replaces the transcript with the session's replay.
+func (a *App) loadSessionByID(id string) {
+	client := a.getClient()
+	if client == nil {
+		a.notice("/resume: ACP unavailable")
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	prev := a.getSession()
+	a.mu.Lock()
+	a.model.Entries = nil
+	a.model.Title = ""
+	a.model.ContextUsed = 0
+	a.model.ContextSize = 0
+	a.model.Cost = 0
+	a.mu.Unlock()
+	debugf("resume: load %s", id)
+	a.setSession(id)
+	opts, err := client.LoadSession(ctx, id, a.cwd, nil)
+	if err != nil {
+		debugf("resume: load error: %v", err)
+		a.notice("could not resume " + id + ": " + err.Error())
+		a.setSession(prev)
+		return
+	}
+	a.mu.Lock()
+	a.applyConfig(opts)
+	a.mu.Unlock()
+	a.savePaneState()
+	a.render()
+}

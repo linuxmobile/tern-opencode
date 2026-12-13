@@ -34,12 +34,13 @@ var errNativeUnavailable = errors.New("native surface not built yet")
 
 // runNative starts the TSP chat surface. Outside a working TSP session it
 // reports errNativeUnavailable and the caller execs the stock CLI.
-func runNative(args []string) error {
+func runNative(args []string, openResume bool) error {
 	cwd, _ := os.Getwd()
 	launch := ui.Launch{
-		CWD:      cwd,
-		Auto:     hasFlag(args, "--auto"),
-		Continue: hasFlag(args, "--continue") || hasFlag(args, "-c"),
+		CWD:        cwd,
+		Auto:       hasFlag(args, "--auto"),
+		Continue:   hasFlag(args, "--continue") || hasFlag(args, "-c"),
+		OpenResume: openResume,
 	}
 	if id, ok := flagValue(args, "--session", "-s"); ok {
 		launch.Session = id
@@ -68,6 +69,7 @@ func runNative(args []string) error {
 		Version:     version,
 		OpencodeBin: real,
 		Launch:      launch,
+		DataDir:     os.Getenv("TOPENCODE_DATA_DIR"),
 		SandboxRoots: func() []string {
 			return []string{launch.CWD}
 		},
@@ -211,7 +213,7 @@ func main() {
 		fmt.Println("topencode " + version)
 		return
 	case decideNative:
-		if err := runNative(d.args); err != nil && !errors.Is(err, errNativeUnavailable) {
+		if err := runNative(d.args, d.openResume); err != nil && !errors.Is(err, errNativeUnavailable) {
 			fmt.Fprintln(os.Stderr, "topencode:", err)
 			os.Exit(1)
 		}

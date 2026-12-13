@@ -128,6 +128,19 @@ func TestFlagValue(t *testing.T) {
 	}
 }
 
+func TestOpenResumeFlag(t *testing.T) {
+	env := environment{argv0: "opencode", interactive: true, inTern: true}
+	got := decide(env, []string{"--open-resume"})
+	if got.kind != decideNative || !got.openResume {
+		t.Fatalf("decision = %+v", got)
+	}
+	for _, a := range got.args {
+		if a == "--open-resume" {
+			t.Fatalf("--open-resume leaked into args: %v", got.args)
+		}
+	}
+}
+
 func TestFindRealOpencodeSkipsSelf(t *testing.T) {
 	dir := t.TempDir()
 	real := filepath.Join(dir, "realbin")
