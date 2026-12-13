@@ -93,8 +93,6 @@ type handlers struct {
 	resumeSelect func(id string)
 	openChild    func(toolID string)
 	closeChild   func()
-	openDetail   func(toolID string)
-	closeDetail  func()
 	reconnect    func()
 	trayOpen     func(ref string)
 	trayStop     func(ref string)
@@ -409,11 +407,8 @@ func toolElement(t *Tool, h handlers, collapsed bool) tern.Element {
 				"deny":   func(act *tern.Action) { h.approve(t.ID, "deny", "") },
 			},
 			OnActivate: func(ev *tern.Activate) {
-				switch ev.Item {
-				case "child":
+				if ev.Item == "child" {
 					h.openChild(t.ID)
-				case "detail":
-					h.openDetail(t.ID)
 				}
 			},
 		},
@@ -446,9 +441,8 @@ func toolElement(t *Tool, h handlers, collapsed bool) tern.Element {
 			tool.Age = &age
 		}
 	}
-	tool.Tools = []ui.PickerAction{{ID: "detail", Label: "Details"}}
 	if t.ChildID != "" {
-		tool.Tools = append(tool.Tools, ui.PickerAction{ID: "child", Label: "Subagent"})
+		tool.Tools = []ui.PickerAction{{ID: "child", Label: "Subagent"}}
 	}
 	if t.Awaiting {
 		tool.Status = ui.Asking
@@ -642,33 +636,6 @@ func transcript(m *Model, h handlers) []tern.Element {
 	}
 	flushSibling()
 	return nodes
-}
-
-// renderToolDetail builds the bounded tool-detail view: back bar
-// plus the single tool, expanded, in its own scrollable surface.
-func renderToolDetail(e Entry, h handlers) tern.View {
-	t := e.Tool
-	title := t.Name
-	if t.Title != "" {
-		title = t.Title
-	}
-	head := ui.Row{
-		Common: ui.Common{Key: "detail-head", Role: "topencode.detail.head"},
-		Children: ui.Nodes(
-			ui.Button{
-				Common: ui.Common{
-					Key: "detail-back",
-					OnAction: map[string]func(*tern.Action){
-						"click": func(*tern.Action) { h.closeDetail() },
-					},
-				},
-				Text: "← Back to chat",
-				Keys: []string{"esc"},
-			},
-			ui.Text{Common: ui.Common{Role: "topencode.detail.title"}, Text: title},
-		),
-	}
-	return tern.View{Main: ui.Nodes(head, toolElement(t, h, false))}
 }
 
 // renderChild builds the drill-in view: back bar plus the child transcript.
