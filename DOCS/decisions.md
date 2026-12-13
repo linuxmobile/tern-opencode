@@ -841,3 +841,19 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Why:** Folding parts + shrinkable buttons is the
   documented bar contract; without parts or shrink room the
   row overflows instead of folding.
+
+## D43. The bar's cwd place is hidden (agent-pane overlap)
+
+- **Decision:** `.sf-place` is `display: none` in our bar.
+  In harness `tern serve` the place sits in-flow on the
+  right at every width tested (340–1440px, single pane and
+  3-split), but in the real app's agent panes it renders
+  over the model button at the bar's left (`OpenCode ·
+  tern-opencode` text colliding with the model label) in
+  both welcome-seated and docked states — a Tern bar-layout
+  behavior the harness cannot reproduce. No CSS order or
+  shrink rule fixes a positively-positioned element, and
+  the cwd remains visible in the pane tab title.
+- **Why:** A deterministic absence beats an intermittent
+  overlap whose trigger lives in frontend bar layout we
+  don't control (cf. #589-class clarifications).
