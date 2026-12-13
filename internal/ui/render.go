@@ -40,6 +40,9 @@ type handlers struct {
 	openChild   func(toolID string)
 	closeChild  func()
 	reconnect   func()
+	trayOpen    func(ref string)
+	trayStop    func(ref string)
+	trayOK      bool
 }
 
 // attachmentNode renders one sent attachment as a tile or chip.
@@ -436,6 +439,59 @@ func resumeSuggestions(rv *resumeView, h handlers) tern.Element {
 	}
 }
 
+// trayNode renders the dock tray of subagent cards, feature-gated.
+func trayNode(cards []trayCard, m *Model, h handlers) tern.Element {
+	mainState := "idle"
+	if m.Working {
+		mainState = "working"
+	}
+	children := make([]tern.Element, 0, len(cards))
+	for _, c := range cards {
+		ref := c.Ref
+		children = append(children, ui.Col{
+			Common: ui.Common{
+				Key:  "tray-card-" + c.Ref,
+				Role: "omp.tray.card",
+				Props: map[string]any{
+					"item":   "agent",
+					"ref":    c.Ref,
+					"status": c.Status,
+					"look":   false,
+				},
+				OnAction: map[string]func(*tern.Action){
+					"tray.open": func(*tern.Action) { h.trayOpen(ref) },
+					"tray.stop": func(*tern.Action) { h.trayStop(ref) },
+				},
+			},
+			Children: ui.Nodes(
+				ui.Row{
+					Common: ui.Common{Role: "omp.tray.head"},
+					Children: ui.Nodes(
+						ui.Text{Common: ui.Common{Role: "omp.tray.name"}, Text: c.Name},
+					),
+				},
+				ui.Text{Common: ui.Common{Role: "omp.tray.doing"}, Text: c.Line},
+			),
+		})
+	}
+	return ui.Col{
+		Common: ui.Common{
+			Key:    "tray",
+			Role:   "omp.tray",
+			Hidden: len(cards) == 0,
+			Props: map[string]any{
+				"main":  mainState,
+				"quiet": trayQuiet(cards),
+			},
+			OnAction: map[string]func(*tern.Action){
+				"tray.open": func(ev *tern.Action) { h.trayOpen(scopeValue(ev.Value)) },
+				"tray.stop": func(ev *tern.Action) { h.trayStop(scopeValue(ev.Value)) },
+			},
+		},
+		Children: ui.Nodes(children...),
+	}
+}
+
 func render(m *Model, q *questionView, rv *resumeView, sendable bool, h handlers, pending []stagedAttachment) tern.View {
 	main := ui.Nodes(transcript(m, h)...)
 	dock := []tern.Element{}
@@ -449,6 +505,11 @@ func render(m *Model, q *questionView, rv *resumeView, sendable bool, h handlers
 			dock = append(dock, sug)
 		} else if sug := commandSuggestions(m, h); sug != nil {
 			dock = append(dock, sug)
+		}
+	}
+	if h.trayOK {
+		if cards := trayCards(m); len(cards) > 0 {
+			dock = append(dock, trayNode(cards, m, h))
 		}
 	}
 	dock = append(dock, composerNode(m, sendable, pending, h))

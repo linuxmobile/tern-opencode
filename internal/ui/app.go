@@ -79,18 +79,19 @@ type App struct {
 	questions  []*pendingQuestion
 	picker     *resumeView
 
-	childSurface *tern.Surface
-	childModel   Model
-	viewingChild string
-	resolving    map[string]bool
-	reconnecting bool
-	appDead      bool
-	lastRetry    string
-	sendable     bool
-	prompting    bool
-	shellSeq     int
-	lastDraft    string
-	lastTitle    string
+	childSurface  *tern.Surface
+	childModel    Model
+	viewingChild  string
+	resolving     map[string]bool
+	reconnecting  bool
+	appDead       bool
+	lastRetry     string
+	checkoutShown bool
+	sendable      bool
+	prompting     bool
+	shellSeq      int
+	lastDraft     string
+	lastTitle     string
 }
 
 type pendingQuestion struct {
@@ -159,6 +160,9 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 		return err
 	}
 	app.surface = sf
+	if caps := sess.Caps(); len(caps.Features) > 0 {
+		debugf("caps: features=%v kinds=%d tray=%v", caps.Features, len(caps.Kinds), caps.HasFeature("tray"))
+	}
 	app.reportCwd()
 	go app.renderLoop(ctx)
 	app.render()
@@ -205,6 +209,9 @@ func (a *App) renderLoop(ctx context.Context) {
 				openChild:   a.openChild,
 				closeChild:  a.closeChild,
 				reconnect:   a.reconnect,
+				trayOpen:    a.trayOpen,
+				trayStop:    a.trayStop,
+				trayOK:      a.sess != nil && a.sess.Caps().HasFeature("tray"),
 			}
 			view := render(&a.model, qv, pv, a.sendable && qv == nil && pv == nil, h, pending)
 			var childView tern.View
@@ -997,6 +1004,16 @@ func (a *App) handle(input tern.Input) error {
 		a.model.SetDraft(a.lastDraft)
 		a.mu.Unlock()
 		a.render()
+	case *tern.Checkout:
+		debugf("checkout: shown=%v", ev.Shown)
+		a.mu.Lock()
+		a.checkoutShown = ev.Shown
+		a.mu.Unlock()
+		return nil
+	case *tern.Features:
+		debugf("features: %v", ev.Features)
+		a.render()
+		return nil
 	case *tern.Gone:
 		a.cancelApprovals()
 		a.cancelQuestions()
