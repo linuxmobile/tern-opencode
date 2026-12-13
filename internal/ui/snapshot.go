@@ -8,14 +8,13 @@ import (
 	server "github.com/linuxmobile/tern-opencode/internal/server"
 )
 
-// buildSnapshot fills m's entries from a session's messages
-// (newest-first as served) in chronological order. Unknown part
-// types are skipped; empty reasoning parts (encrypted provider
-// content) produce no entry.
+// buildSnapshot fills m's entries from a session's messages in
+// chronological order (oldest first, as Messages returns them).
+// Unknown part types are skipped; empty reasoning parts (encrypted
+// provider content) produce no entry.
 func buildSnapshot(m *Model, msgs []server.Message) {
 	m.Entries = nil
-	for i := len(msgs) - 1; i >= 0; i-- {
-		msg := msgs[i]
+	for _, msg := range msgs {
 		switch msg.Type {
 		case "user":
 			text := msg.Text

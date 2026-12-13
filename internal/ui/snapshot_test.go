@@ -10,16 +10,16 @@ import (
 func snapshotFixture(t *testing.T) []server.Message {
 	t.Helper()
 	raw := `[
-	 {"id":"msg_a2","time":{"created":2000,"completed":2600},"type":"assistant","agent":"build","model":{"id":"m1","providerID":"p1"},"content":[
-	   {"type":"reasoning","text":"thinking silently"},
-	   {"type":"tool","id":"call_1","name":"shell","state":{"status":"completed","input":{"command":"seq 1 3"},"content":[{"type":"text","text":"1\n2\n3\n"}],"metadata":{"exit":0}},"time":{"created":2100,"completed":2400}},
-	   {"type":"text","text":"Done."}
-	 ]},
+	 {"id":"msg_u1","time":{"created":500},"type":"user","text":"Run seq 1 3. Then say done."},
 	 {"id":"msg_a1","time":{"created":1000,"completed":1500},"type":"assistant","content":[
 	   {"type":"reasoning","text":""},
 	   {"type":"text","text":"Running that command now."}
 	 ]},
-	 {"id":"msg_u1","time":{"created":500},"type":"user","text":"Run seq 1 3. Then say done."}
+	 {"id":"msg_a2","time":{"created":2000,"completed":2600},"type":"assistant","agent":"build","model":{"id":"m1","providerID":"p1"},"content":[
+	   {"type":"reasoning","text":"thinking silently"},
+	   {"type":"tool","id":"call_1","name":"shell","state":{"status":"completed","input":{"command":"seq 1 3"},"content":[{"type":"text","text":"1\n2\n3\n"}],"metadata":{"exit":0}},"time":{"created":2100,"completed":2400}},
+	   {"type":"text","text":"Done."}
+	 ]}
 	]`
 	var msgs []server.Message
 	if err := json.Unmarshal([]byte(raw), &msgs); err != nil {

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -189,13 +190,34 @@ func (c *Client) ListSessions(ctx context.Context) ([]Session, error) {
 	return resp.Data, nil
 }
 
-// Messages returns the session's messages, newest first.
+// Messages returns the session's messages oldest first, following
+// cursor pagination (the server caps limit at 200 per page).
 func (c *Client) Messages(ctx context.Context, id string) ([]Message, error) {
-	var resp listResponse[Message]
-	if err := c.getJSON(ctx, "/api/session/"+id+"/message?limit=1000", &resp); err != nil {
-		return nil, err
+	var out []Message
+	cursor := ""
+	for page := 0; page < 32; page++ {
+		path := "/api/session/" + id + "/message?limit=200"
+		if cursor == "" {
+			path += "&order=asc"
+		} else {
+			path += "&cursor=" + url.QueryEscape(cursor)
+		}
+		var resp struct {
+			Data   []Message `json:"data"`
+			Cursor struct {
+				Next string `json:"next"`
+			} `json:"cursor"`
+		}
+		if err := c.getJSON(ctx, path, &resp); err != nil {
+			return nil, err
+		}
+		out = append(out, resp.Data...)
+		if resp.Cursor.Next == "" {
+			break
+		}
+		cursor = resp.Cursor.Next
 	}
-	return resp.Data, nil
+	return out, nil
 }
 
 // PromptFile is one file attachment for a prompt.

@@ -10,6 +10,35 @@ import (
 	"testing"
 )
 
+func TestMessagesPagination(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.RawQuery)
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("cursor") == "" {
+			_, _ = io.WriteString(w, `{"data":[{"id":"m1","type":"user","text":"one"}],"cursor":{"next":"cur+1="}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":[{"id":"m2","type":"user","text":"two"}],"cursor":{"next":""}}`)
+	}))
+	defer srv.Close()
+
+	c := &Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	msgs, err := c.Messages(context.Background(), "ses_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msgs) != 2 || msgs[0].ID != "m1" || msgs[1].ID != "m2" {
+		t.Fatalf("msgs = %+v", msgs)
+	}
+	if len(paths) != 2 || !strings.Contains(paths[0], "limit=200") || !strings.Contains(paths[0], "order=asc") {
+		t.Fatalf("page requests = %v", paths)
+	}
+	if !strings.Contains(paths[1], "cursor=cur%2B1%3D") || strings.Contains(paths[1], "order=") {
+		t.Fatalf("second page = %q, want escaped cursor without order", paths[1])
+	}
+}
+
 func TestRestRoundTrip(t *testing.T) {
 	var gotPath, gotAuth, gotBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
