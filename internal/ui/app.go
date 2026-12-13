@@ -127,6 +127,8 @@ type App struct {
 	undoStack     []draftState
 	compSel       string
 	compDismiss   string
+	compMounted   bool
+	compKind      string
 	lastTitle     string
 	logoBlob      string
 	catalogModels []catalogModel
@@ -344,6 +346,16 @@ func (a *App) renderLoop(ctx context.Context) {
 			surface := a.surface
 			a.mu.Unlock()
 			_ = surface.Render(view)
+			a.mu.Lock()
+			a.compMounted = false
+			a.compKind = ""
+			if qv == nil && pv == nil && mv == nil && completionPicker(&a.model, h) != nil {
+				a.compMounted = true
+				if c, ok := activeCompletion(&a.model); ok {
+					a.compKind = c.kind
+				}
+			}
+			a.mu.Unlock()
 			if mv != nil && !mv.selReady {
 				mv.selReady = true
 				a.render()
@@ -1393,7 +1405,7 @@ func (a *App) insertText(s string) {
 	a.pushUndoLocked()
 	a.model.Insert(s)
 	a.mu.Unlock()
-	a.render()
+	a.renderDraft()
 }
 
 func (a *App) applyConfig(opts []acp.ConfigOption) {
@@ -1806,7 +1818,7 @@ func (a *App) handle(input tern.Input) error {
 			a.model.Cursor = runeIndexAtUTF16(next, ev.Cursor)
 		}
 		a.mu.Unlock()
-		a.render()
+		a.renderDraft()
 	case *tern.Undo:
 		a.mu.Lock()
 		if pq := a.frontQuestionLocked(); pq != nil && strings.HasSuffix(ev.ID, ".other") {
@@ -1822,7 +1834,7 @@ func (a *App) handle(input tern.Input) error {
 			a.model.Cursor = clamp(prev.cursor, 0, len(a.model.Runes()))
 		}
 		a.mu.Unlock()
-		a.render()
+		a.renderDraft()
 	case *tern.Focus:
 		debugf("focus: %q", ev.ID)
 		if ev.ID == composerID || strings.HasSuffix(ev.ID, "."+composerID) {
@@ -2150,7 +2162,7 @@ func (a *App) onKey(k tern.Key) error {
 			a.pushUndoLocked()
 			a.model.Insert("\n")
 			a.mu.Unlock()
-			a.render()
+			a.renderDraft()
 			return nil
 		case "v", "u":
 			go a.stageClipboardImage()
@@ -2179,38 +2191,38 @@ func (a *App) onKey(k tern.Key) error {
 		a.pushUndoLocked()
 		a.model.Backspace()
 		a.mu.Unlock()
-		a.render()
+		a.renderDraft()
 		return nil
 	case "delete":
 		a.mu.Lock()
 		a.pushUndoLocked()
 		a.model.DeleteForward()
 		a.mu.Unlock()
-		a.render()
+		a.renderDraft()
 		return nil
 	case "left":
 		a.mu.Lock()
 		a.model.Move(-1)
 		a.mu.Unlock()
-		a.render()
+		a.renderDraft()
 		return nil
 	case "right":
 		a.mu.Lock()
 		a.model.Move(1)
 		a.mu.Unlock()
-		a.render()
+		a.renderDraft()
 		return nil
 	case "home":
 		a.mu.Lock()
 		a.model.Cursor = 0
 		a.mu.Unlock()
-		a.render()
+		a.renderDraft()
 		return nil
 	case "end":
 		a.mu.Lock()
 		a.model.Move(len(a.model.Runes()))
 		a.mu.Unlock()
-		a.render()
+		a.renderDraft()
 		return nil
 	case "tab":
 		a.cycleMode()
@@ -2222,7 +2234,7 @@ func (a *App) onKey(k tern.Key) error {
 		a.pushUndoLocked()
 		a.model.Insert(text)
 		a.mu.Unlock()
-		a.render()
+		a.renderDraft()
 	}
 	return nil
 }

@@ -943,6 +943,19 @@ func completionSelected(sel string, items []completionItem) string {
 	return ""
 }
 
+func completionPickerItems(c completionState, its []completionItem) []ui.PickerItem {
+	items := make([]ui.PickerItem, 0, len(its))
+	for _, it := range its {
+		items = append(items, ui.PickerItem{
+			ID:     it.ID,
+			Label:  ui.T(it.Label),
+			Detail: ui.T(it.Detail),
+			Hits:   queryHits(it.Label, c.query),
+		})
+	}
+	return items
+}
+
 // completionPicker renders the inline Picker anchored at the
 // editor caret: search bar take over the @// token, sheet at the
 // caret line. Anchor/search/modal ride Props (no SDK fields yet).
@@ -955,15 +968,7 @@ func completionPicker(m *Model, h handlers) tern.Element {
 	if len(its) == 0 {
 		return nil
 	}
-	items := make([]ui.PickerItem, 0, len(its))
-	for _, it := range its {
-		items = append(items, ui.PickerItem{
-			ID:     it.ID,
-			Label:  ui.T(it.Label),
-			Detail: ui.T(it.Detail),
-			Hits:   queryHits(it.Label, c.query),
-		})
-	}
+	items := completionPickerItems(c, its)
 	query := c.query
 	noun := c.kind
 	return ui.Picker{
@@ -1494,6 +1499,50 @@ func render(m *Model, q *questionView, rv *resumeView, mv *modelPickerView, send
 		view.Layer = ui.Nodes(layer)
 	}
 	return view
+}
+
+// renderDraft is the keystroke frame path: when only the draft
+// (and possibly the completion picker's query) changed, send raw
+// ops for the editor (+picker) instead of a full reconciled
+// Render, whose compile remarshals the whole transcript.
+func (a *App) renderDraft() {
+	if a.tryTypingOps() {
+		return
+	}
+	a.render()
+}
+
+func (a *App) tryTypingOps() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.surface == nil || a.picker != nil || a.modelPicker != nil ||
+		a.frontQuestionLocked() != nil || a.plusOpen || a.effortOpen || a.modeOpen {
+		return false
+	}
+	c, ok := activeCompletion(&a.model)
+	if ok != a.compMounted || (ok && c.kind != a.compKind) {
+		return false
+	}
+	ops := []tern.Op{}
+	if ok {
+		if a.compDismiss != "" && a.compDismiss == c.dismissKey() {
+			return false
+		}
+		its := completionItems(&a.model, c)
+		if len(its) == 0 {
+			return false
+		}
+		// Picker first: its anchor range must be current before
+		// the editor redraws, or the held range applies stale.
+		ops = append(ops, tern.OpSet("layer.complete", map[string]any{
+			"anchor":   map[string]any{"caret": composerFocusID, "query": []int{c.from, c.to}},
+			"query":    c.query,
+			"selected": completionSelected(a.compSel, its),
+			"items":    completionPickerItems(c, its),
+		}))
+	}
+	ops = append(ops, tern.OpSet(composerFocusID, map[string]any{"text": a.model.Draft, "cursor": utf16Offset(a.model.Draft, a.model.Cursor)}))
+	return a.surface.Send(ops...) == nil
 }
 
 func usageNotice(res *acp.PromptResult) string {

@@ -737,6 +737,26 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Why:** Per-keystroke full rebuilds made typing lag
   letter-by-letter and flashed each completion character in
   the editor before it landed in the picker pill.
+
+## D38. Keystroke frames go through raw ops, not full Render
+
+- **Decision:** The cache (D37) only removed our node
+  building; SDK `Render` still recompiles/remarshals the
+  whole tree per call (measured 165–530ms at ~3100 entries),
+  so typed characters still flashed in the editor for
+  frames before landing in the completion pill. Draft-only
+  changes now take a fast path (`renderDraft`): raw frame ops
+  via `Surface.Send` — picker `set` (anchor range first, so
+  the editor redraws with the current held range) then editor
+  `set` (text+cursor) — falling back to full `Render` when
+  completion mounts/unmounts, menus/pickers/questions own
+  the surface, or items run out. Filed upstream as
+  stencil-hq/tern-sdk#591 (compile caching + optimistic
+  held-range draw).
+- **Why:** Per-keystroke latency was dominated by framework
+  recompilation, not our view code; ops are the protocol's
+  own incremental path and land within the frontend's
+  optimistic-draw window when the session is idle.
 - **Why:** The meter clamped to a permanent red 100% as
   cumulative input+cache grew past the window, and
   tern-opencode questions were unanswerable by mouse —

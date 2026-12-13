@@ -63,6 +63,27 @@ func TestCompletionKeysMovePickDismiss(t *testing.T) {
 	}
 }
 
+func TestTryTypingOpsFallbacks(t *testing.T) {
+	app := testApp()
+	app.model.SetDraft("/cl")
+	// No surface: fast path unavailable.
+	if app.tryTypingOps() {
+		t.Fatal("typing ops without surface must fall back")
+	}
+	// Completion not mounted yet (transition): full render mounts it.
+	app.compMounted = false
+	if app.tryTypingOps() {
+		t.Fatal("mount transition must fall back to full render")
+	}
+	// Picker open owns the surface.
+	app.picker = &resumeView{}
+	app.compMounted = true
+	app.compKind = "command"
+	if app.tryTypingOps() {
+		t.Fatal("resume picker open must fall back")
+	}
+}
+
 func TestCompletionTabPicksSelected(t *testing.T) {
 	app := testApp()
 	app.model.Files = []string{"src/main.go", "src/mail.go"}
