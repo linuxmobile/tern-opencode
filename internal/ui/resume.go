@@ -286,12 +286,16 @@ func (a *App) loadSessionByID(id string) {
 	opts, err := client.LoadSession(ctx, id, a.cwd, nil)
 	if err != nil {
 		debugf("resume: load error: %v", err)
+		a.mu.Lock()
+		a.model.FinishStreaming()
+		a.mu.Unlock()
 		a.notice("could not resume " + id + ": " + err.Error())
 		a.setSession(prev)
 		return
 	}
 	a.mu.Lock()
 	a.applyConfig(opts)
+	a.model.FinishStreaming()
 	a.mu.Unlock()
 	a.savePaneState()
 	a.render()

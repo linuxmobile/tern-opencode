@@ -116,6 +116,23 @@ func TestStreamingTailFinishesAcrossKinds(t *testing.T) {
 	}
 }
 
+func TestFinishStreamingAfterReplay(t *testing.T) {
+	m := &Model{}
+	m.AddUser("q", nil)
+	m.AppendChunk(EntryReply, "a", "first segment")
+	m.ApplyTool(acp.UpdateBody{Kind: "tool_call", ToolCallID: "t1", Name: "bash", Status: "completed"})
+	m.AppendChunk(EntryReply, "b", "final segment")
+	if !m.Entries[len(m.Entries)-1].Streaming {
+		t.Fatal("setup: final replay reply should be streaming")
+	}
+	m.FinishStreaming()
+	for i, e := range m.Entries {
+		if e.Streaming {
+			t.Fatalf("entry %d (%s) still streaming after FinishStreaming", i, e.Kind)
+		}
+	}
+}
+
 func TestComposerPartMarkers(t *testing.T) {
 	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "p/m", Effort: "high", ContextUsed: 5, ContextSize: 100,
 		ModelOpts:  []configChoice{{Value: "p/m", Label: "m"}},

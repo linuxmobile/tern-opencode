@@ -209,9 +209,20 @@ func (m *Model) AddCommand(title, text string) {
 	m.Entries = append(m.Entries, Entry{Kind: EntryCommand, Title: title, Text: text})
 }
 
-// FinishStreaming clears the streaming flag of the newest entry.
+// FinishStreaming clears every streaming flag, stamping finish
+// times. Used at turn end and after session-load replay, which
+// would otherwise leave historical replies streaming forever.
 func (m *Model) FinishStreaming() {
-	m.finishStreamingTail()
+	now := time.Now().UnixMilli()
+	for i := range m.Entries {
+		e := &m.Entries[i]
+		if e.Streaming {
+			e.Streaming = false
+			if e.StartedMs > 0 && e.FinishedMs == 0 {
+				e.FinishedMs = now
+			}
+		}
+	}
 }
 
 // ApplyTool folds one tool_call or tool_call_update into its tool.

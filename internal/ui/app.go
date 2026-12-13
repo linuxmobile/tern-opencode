@@ -410,12 +410,16 @@ func (a *App) attach(ctx context.Context, client *acp.Client) {
 	opts, err := client.LoadSession(ctx, id, a.cwd, nil)
 	if err != nil {
 		debugf("attach: load error: %v", err)
+		a.mu.Lock()
+		a.model.FinishStreaming()
+		a.mu.Unlock()
 		a.notice("could not resume " + id + ": " + err.Error())
 		a.setSession("")
 		return
 	}
 	a.mu.Lock()
 	a.applyConfig(opts)
+	a.model.FinishStreaming()
 	a.mu.Unlock()
 	a.render()
 }

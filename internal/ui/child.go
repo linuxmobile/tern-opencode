@@ -160,6 +160,7 @@ func (a *App) loadChild(id string) {
 	still := a.viewingChild == id
 	if err == nil && still {
 		applyConfigTo(&a.childModel, opts)
+		a.childModel.FinishStreaming()
 	}
 	a.mu.Unlock()
 	if err != nil {
