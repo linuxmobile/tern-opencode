@@ -51,6 +51,9 @@ type handlers struct {
 	setEffort   func(v string)
 	sendNow     func()
 	stopTurn    func()
+	cycleMode   func()
+	version     string
+	logoBlob    string
 }
 
 // attachmentNode renders one sent attachment as a tile or chip.
@@ -232,21 +235,59 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 	return ui.Text{Text: e.Text}
 }
 
-// welcomeNode renders the empty-transcript card.
-func welcomeNode(m *Model, h handlers) tern.Element {
-	kv := func(k, v string) ui.Pair {
-		if v == "" {
-			v = "—"
-		}
-		return ui.Pair{K: ui.T(k), V: ui.T(v)}
+// modeTone colors the welcome mode badge.
+func modeTone(mode string) ui.Tone {
+	switch mode {
+	case "plan":
+		return ui.ToneAccent
+	case "build":
+		return ui.ToneSuccess
 	}
-	ctx := contextText(m)
-	if ctx == "" {
-		ctx = "—"
+	return ui.ToneInfo
+}
+
+// modeSummary is the one-line consequence of a mode.
+func modeSummary(mode string) string {
+	switch mode {
+	case "plan":
+		return "read-only · design first"
+	case "build":
+		return "executes tools per permissions"
+	}
+	return "edits & commands per permissions"
+}
+
+// welcomeNode renders the empty-transcript hero: lockup, mode line, starters.
+func welcomeNode(m *Model, h handlers) tern.Element {
+	mode := m.Mode
+	if mode == "" {
+		mode = "default"
+	}
+	version := ""
+	if h.version != "" {
+		version = "v" + strings.TrimPrefix(h.version, "v") + " · native surface"
+	}
+	meta := []tern.Element{
+		ui.Badge{
+			Common: ui.Common{
+				Key:     "mode_badge",
+				Tone:    modeTone(mode),
+				Title:   "Shift+Tab to change",
+				OnClick: func(*tern.Action) { h.cycleMode() },
+			},
+			Text: mode,
+		},
+		ui.Text{Common: ui.Common{Key: "mode_desc"}, Spans: []ui.Span{{T: modeSummary(mode), S: "muted"}}},
+		ui.Text{Common: ui.Common{Key: "s1"}, Spans: []ui.Span{{T: "·", S: "dim"}}},
+		ui.Kbd{Common: ui.Common{Key: "k_mode"}, Keys: []string{"shift", "tab"}},
+		ui.Text{Common: ui.Common{Key: "l_mode"}, Spans: []ui.Span{{T: "mode", S: "muted"}}},
+		ui.Text{Common: ui.Common{Key: "s2"}, Spans: []ui.Span{{T: "·", S: "dim"}}},
+		ui.Text{Common: ui.Common{Key: "l_cmds"}, Spans: []ui.Span{{T: "/ commands · @ files", S: "muted"}}},
 	}
 	suggestions := ui.Suggestions{
 		Common: ui.Common{
-			Key: "welcome-suggestions",
+			Key:  "welcome-suggestions",
+			Role: "topencode.welcome.suggestions",
 			OnActivate: func(ev *tern.Activate) {
 				h.suggest(ev.Item)
 			},
@@ -258,23 +299,47 @@ func welcomeNode(m *Model, h handlers) tern.Element {
 			{ID: "Run the tests and fix any failures.", Text: "Run the tests"},
 		},
 	}
-	hints := ui.Text{
-		Common: ui.Common{Key: "welcome-hints", Tone: ui.ToneMuted},
-		Text:   "Ctrl+J newline · Shift+Tab mode · Esc stop turn · / commands · @ files",
+	var logo tern.Element
+	if h.logoBlob != "" {
+		logo = ui.Image{Common: ui.Common{Key: "logo"}, Blob: h.logoBlob, Alt: "OpenCode", W: 54, H: 45}
+	} else {
+		logo = ui.Icon{Common: ui.Common{Key: "logo", Tone: ui.ToneAccent}, Name: ui.IconSparkle}
+	}
+	lockup := ui.Row{
+		Common: ui.Common{Key: "lockup", Role: "omp.welcome.mark"},
+		Align:  ui.AlignCenter,
+		Gap:    ui.GapMD,
+		Children: ui.Nodes(
+			logo,
+			ui.Col{
+				Common: ui.Common{Key: "brand"},
+				Children: ui.Nodes(
+					ui.Text{
+						Common: ui.Common{Key: "wordmark", Role: "omp.welcome.wordmark"},
+						Spans:  []ui.Span{{T: "OpenCode", S: "strong"}},
+						Wrap:   ui.WrapNone,
+					},
+					ui.Text{
+						Common: ui.Common{Key: "version", Role: "omp.welcome.version"},
+						Spans:  []ui.Span{{T: version, S: "dim mono"}},
+						Wrap:   ui.WrapNone,
+					},
+				),
+			},
+		),
 	}
 	return ui.Card{
-		Common: ui.Common{Key: "welcome", Role: "topencode.welcome"},
-		Head:   ui.T("OpenCode in Tern"),
+		Common: ui.Common{Key: "welcome", Role: "omp.welcome"},
 		Children: ui.Nodes(
-			ui.KV{Items: []ui.Pair{
-				kv("Workspace", m.Dir),
-				kv("Model", m.Model),
-				kv("Mode", m.Mode),
-				kv("Context", ctx),
-			}},
+			lockup,
+			ui.Row{
+				Common:   ui.Common{Key: "meta", Role: "topencode.welcome.meta"},
+				Align:    ui.AlignCenter,
+				Gap:      ui.GapXS,
+				Wrap:     true,
+				Children: ui.Nodes(meta...),
+			},
 			suggestions,
-			ui.Text{Common: ui.Common{Tone: ui.ToneMuted}, Text: "Type a prompt to begin."},
-			hints,
 		),
 	}
 }
@@ -336,28 +401,43 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 		}
 		children = append(children, ui.Row{Common: ui.Common{Key: "staged"}, Children: ui.Nodes(chips...)})
 	}
+	if meter := contextMeter(m); meter != nil {
+		children = append(children, meter)
+	}
 	children = append(children,
-		ui.Editor{
-			Common: ui.Common{
-				Key: composerID,
-				OnAction: map[string]func(*tern.Action){
-					"send": func(*tern.Action) { h.sendNow() },
-					"stop": func(*tern.Action) { h.stopTurn() },
+		ui.Row{
+			Common: ui.Common{Key: "body", Role: "omp.composer.line"},
+			Children: ui.Nodes(ui.Editor{
+				Common: ui.Common{
+					Key: composerID,
+					OnAction: map[string]func(*tern.Action){
+						"send": func(*tern.Action) { h.sendNow() },
+						"stop": func(*tern.Action) { h.stopTurn() },
+					},
 				},
-			},
-			Field: ui.Field{
-				Text:        m.Draft,
-				Cursor:      new(m.Cursor),
-				Placeholder: ui.T("Ask anything, / for commands, @ for context…"),
-				Sendable:    sendable,
-				Buttons:     []ui.FieldButton{sendFieldButton(m, sendable)},
-			},
-			MaxLines: MaxDraftLines,
+				Field: ui.Field{
+					Text:        m.Draft,
+					Cursor:      new(m.Cursor),
+					Placeholder: ui.T("Ask anything, / for commands, @ for context…"),
+					Sendable:    sendable,
+					Buttons:     []ui.FieldButton{sendFieldButton(m, sendable)},
+				},
+				MaxLines: MaxDraftLines,
+			}),
 		},
 		barNode(m, h),
 	)
+	var tone ui.Tone
+	if m.Working {
+		tone = ui.TonePending
+	}
 	return ui.Col{
-		Common:   ui.Common{Key: "composer-col", Role: "topencode.editor"},
+		Common: ui.Common{
+			Key:   "composer-col",
+			Role:  "omp.editor",
+			Tone:  tone,
+			Props: map[string]any{"composerPart": "composer"},
+		},
 		Children: ui.Nodes(children...),
 	}
 }
@@ -400,9 +480,11 @@ func configSelect(role, value string, opts []configChoice, onChange func(string)
 			label = o.Label
 		}
 	}
+	part := role[strings.LastIndex(role, ".")+1:]
 	return []tern.Element{ui.Select{
 		Common: ui.Common{
-			Key: role,
+			Key:   role,
+			Props: map[string]any{"composerPart": part},
 			OnChange: func(ev *tern.Change) {
 				onChange(scopeValue(ev.Value))
 			},
@@ -435,21 +517,48 @@ func plusSelect(h handlers) tern.Element {
 	}
 }
 
+// contextMeter renders the context-window meter above the editor.
+func contextMeter(m *Model) tern.Element {
+	if m.ContextSize <= 0 {
+		return nil
+	}
+	frac := float64(m.ContextUsed) / float64(m.ContextSize)
+	if frac > 1 {
+		frac = 1
+	}
+	warn, bad := 0.75, 0.9
+	return ui.Meter{
+		Common: ui.Common{
+			Key:   "context",
+			Role:  "omp.composer.context",
+			Title: fmt.Sprintf("%s / %s tokens · /compact to free context", shortTokens(m.ContextUsed), shortTokens(m.ContextSize)),
+		},
+		Value:      &frac,
+		Thresholds: &ui.Thresholds{Warn: &warn, Bad: &bad},
+		Label:      ui.T(fmt.Sprintf("%.0f%%", frac*100)),
+		Total:      ui.T(shortTokens(m.ContextSize)),
+	}
+}
+
 // barNode renders the composer control bar: + menu, mode, model, effort,
-// working spinner, and the context badge at the right.
+// working spinner, and the workspace directory.
 func barNode(m *Model, h handlers) tern.Element {
 	children := []tern.Element{plusSelect(h)}
-	children = append(children, configSelect("topencode.composer.mode", m.Mode, m.ModeOpts, h.setMode, false)...)
-	children = append(children, configSelect("topencode.composer.model", m.Model, m.ModelOpts, h.setModel, true)...)
+	children = append(children, configSelect("omp.composer.mode", m.Mode, m.ModeOpts, h.setMode, false)...)
+	children = append(children, configSelect("omp.composer.model", m.Model, m.ModelOpts, h.setModel, true)...)
 	if len(m.EffortOpts) > 0 || m.Model == "" {
-		children = append(children, configSelect("topencode.composer.effort", m.Effort, m.EffortOpts, h.setEffort, false)...)
+		children = append(children, configSelect("omp.composer.effort", m.Effort, m.EffortOpts, h.setEffort, false)...)
 	}
-	children = append(children, ui.Spinner{Common: ui.Common{Role: "topencode.composer.working", Hidden: !m.Working}})
-	if ctx := contextText(m); ctx != "" {
-		children = append(children, ui.Badge{Common: ui.Common{Role: "topencode.composer.context", Grow: 1}, Text: ctx})
+	children = append(children, ui.Spinner{Common: ui.Common{Role: "omp.composer.working", Hidden: !m.Working}})
+	if m.Dir != "" {
+		children = append(children, ui.Text{
+			Common: ui.Common{Role: "omp.composer.cwd", Tone: ui.ToneMuted, Grow: 1},
+			Text:   m.Dir,
+			Wrap:   ui.WrapNone,
+		})
 	}
 	return ui.Row{
-		Common:   ui.Common{Key: "bar", Role: "topencode.composer.bar"},
+		Common:   ui.Common{Key: "bar", Role: "omp.composer.bar", Props: map[string]any{"composerPart": "bar"}},
 		Children: ui.Nodes(children...),
 	}
 }

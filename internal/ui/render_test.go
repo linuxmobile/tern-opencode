@@ -9,22 +9,22 @@ import (
 
 func TestWelcomeNode(t *testing.T) {
 	m := &Model{Dir: "/tmp/ws", Model: "opencode-go/free", Mode: "build", ContextUsed: 5, ContextSize: 100}
-	el := welcomeNode(m, handlers{suggest: func(string) {}})
+	el := welcomeNode(m, handlers{suggest: func(string) {}, cycleMode: func() {}, version: "0.1.0", logoBlob: "abc"})
 	card, ok := el.(ui.Card)
 	if !ok {
 		t.Fatalf("welcome node type %T", el)
 	}
-	var sawKV, sawSuggestions bool
+	if card.Role != "omp.welcome" {
+		t.Fatalf("welcome role = %q", card.Role)
+	}
+	var sawSuggestions bool
 	for _, child := range card.Children {
-		switch child.(type) {
-		case ui.KV:
-			sawKV = true
-		case ui.Suggestions:
+		if _, ok := child.(ui.Suggestions); ok {
 			sawSuggestions = true
 		}
 	}
-	if !sawKV || !sawSuggestions {
-		t.Fatalf("welcome children kinds: kv=%v suggestions=%v", sawKV, sawSuggestions)
+	if !sawSuggestions {
+		t.Fatal("welcome has no suggestions")
 	}
 }
 
@@ -50,7 +50,7 @@ func TestEntryMessageNodes(t *testing.T) {
 }
 
 func TestSurfaceCSS(t *testing.T) {
-	for _, want := range []string{"topencode.welcome", "topencode.notice", "topencode.composer.bar"} {
+	for _, want := range []string{"topencode.notice", "topencode.child.head"} {
 		if !strings.Contains(surfaceCSS, want) {
 			t.Fatalf("surfaceCSS missing %s", want)
 		}

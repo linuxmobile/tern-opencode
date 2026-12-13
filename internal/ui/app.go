@@ -92,6 +92,7 @@ type App struct {
 	lastRetry     string
 	lastCompact   string
 	checkoutShown bool
+	logoBlob      string
 	sendable      bool
 	prompting     bool
 	shellSeq      int
@@ -171,6 +172,7 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 		return err
 	}
 	app.surface = sf
+	app.installLogo()
 	_ = sf.Stylesheet("topencode", surfaceCSS)
 	if caps := sess.Caps(); len(caps.Features) > 0 {
 		debugf("caps: features=%v kinds=%d tray=%v", caps.Features, len(caps.Kinds), caps.HasFeature("tray"))
@@ -231,6 +233,9 @@ func (a *App) renderLoop(ctx context.Context) {
 				setEffort:   func(v string) { a.setConfigArg("effort", v) },
 				sendNow:     func() { _ = a.submit() },
 				stopTurn:    a.cancelPrompt,
+				cycleMode:   a.cycleMode,
+				version:     a.opts.Version,
+				logoBlob:    a.logoBlob,
 			}
 			view := render(&a.model, qv, pv, a.sendable && qv == nil && pv == nil, h, pending)
 			var childView tern.View
