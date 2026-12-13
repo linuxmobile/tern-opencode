@@ -463,3 +463,29 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Why:** Image prompts through the service path 400'd, and
   resumed/mirrored bubbles lost their images entirely (only the
   `@filename` text remained) because `files` was never parsed.
+
+## D25. Model panel is the native Picker sheet; welcome trimmed
+
+- **Decision:** The model panel is a `ui.Picker` sheet (the
+  element Tern designs for this): scope dropdown rail wired via
+  `Action{act:"scope"}` events, grouped rows (Favorites, Recent,
+  providers) with unique item ids (favorites/recent models are
+  deduped out of provider groups — duplicates rendered blank
+  rows and inflated counts), fact columns for context/price,
+  provider marks, current-model check, and a two-phase
+  `Selected` on open so the widget scrolls to the current model
+  through its own change path. Navigation walks display order,
+  not catalog order. Effort lives in the bar as its own select
+  again (D23's in-panel chips were removed at user request).
+  Anchored-overlay variants (above/below, modal or not, needle
+  focus calls, timed settle renders) were all tried and reverted:
+  in the real split layout the overlay rendered lost/invisible
+  while harness renders showed it fine, and the workarounds were
+  hacks around frontend timing. The welcome card drops its meta
+  row (model line, mode badge/description, key hints): logo,
+  wordmark/version, and suggestion chips only.
+- **Why:** The Picker needs no anchoring, focus theft, or timers;
+  selection shading, scrolling, and search are widget-native and
+  behave identically in harness and real Tern. The overlay's
+  placement failures only appeared in the real split layout,
+  which the harness cannot reproduce — native elements only.
