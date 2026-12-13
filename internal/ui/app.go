@@ -499,11 +499,11 @@ func (a *App) onUpdate(u acp.Update) {
 			}
 		}
 	case "plan":
-		lines := ""
+		items := make([]planItem, 0, len(b.Plan))
 		for _, p := range b.Plan {
-			lines += fmt.Sprintf("%s %s\n", planMark(p.Status), p.Content)
+			items = append(items, planItem{Text: p.Content, Status: p.Status})
 		}
-		m.AddNotice(lines)
+		m.SetPlan(items)
 	case "available_commands_update":
 		m.Commands = m.Commands[:0]
 		for _, c := range b.AvailableCommands {
@@ -598,17 +598,6 @@ func (a *App) chunkAttachments(blk *acp.Block) []entryAttachment {
 		}
 	}
 	return nil
-}
-
-func planMark(status string) string {
-	switch status {
-	case "completed":
-		return "[x]"
-	case "in_progress":
-		return "[~]"
-	default:
-		return "[ ]"
-	}
 }
 
 func (a *App) findToolLocked(id string) *Tool {

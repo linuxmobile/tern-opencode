@@ -17,7 +17,14 @@ const (
 	EntryTool    = "tool"
 	EntryNotice  = "notice"
 	EntryCommand = "command"
+	EntryPlan    = "plan"
 )
+
+// planItem is one entry of the agent's current plan.
+type planItem struct {
+	Text   string
+	Status string
+}
 
 // ApprovalOption is one choice of a pending permission request.
 type ApprovalOption struct {
@@ -98,6 +105,7 @@ type Entry struct {
 	Interrupted bool
 	StartedMs   int64
 	FinishedMs  int64
+	Plan        []planItem
 }
 
 // configChoice is one selectable config value.
@@ -162,6 +170,18 @@ func (m *Model) AddUser(text string, atts []entryAttachment) {
 // AddNotice adds a notice line.
 func (m *Model) AddNotice(text string) {
 	m.Entries = append(m.Entries, Entry{Kind: EntryNotice, Text: text})
+}
+
+// SetPlan replaces the session plan in place, appending its entry on
+// first use; later updates fold into the same transcript block.
+func (m *Model) SetPlan(items []planItem) {
+	for i := range m.Entries {
+		if m.Entries[i].Kind == EntryPlan {
+			m.Entries[i].Plan = items
+			return
+		}
+	}
+	m.Entries = append(m.Entries, Entry{Kind: EntryPlan, Plan: items})
 }
 
 // AddCommand adds a local command card.

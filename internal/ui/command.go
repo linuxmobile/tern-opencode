@@ -328,6 +328,18 @@ func (a *App) exportMarkdownLocked() string {
 			if t.Output != "" {
 				fmt.Fprintf(&b, "```\n%s\n```\n\n", t.Output)
 			}
+		case EntryPlan:
+			for _, it := range e.Plan {
+				box := "[ ]"
+				switch it.Status {
+				case "completed":
+					box = "[x]"
+				case "in_progress":
+					box = "[~]"
+				}
+				fmt.Fprintf(&b, "- %s %s\n", box, it.Text)
+			}
+			b.WriteString("\n")
 		case EntryNotice:
 			fmt.Fprintf(&b, "%s\n\n", e.Text)
 		case EntryCommand:

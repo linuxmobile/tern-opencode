@@ -231,6 +231,8 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 				}),
 			}),
 		}
+	case EntryPlan:
+		return planChecklist(fmt.Sprintf("plan%d", i), e.Plan, ui.ChecklistFull)
 	case EntryNotice:
 		return ui.Text{
 			Common: ui.Common{
@@ -698,6 +700,53 @@ func popupOverlay(key string, sug tern.Element) tern.Element {
 	}
 }
 
+// planChecklist renders one plan as a checklist in the given mode.
+func planChecklist(key string, items []planItem, mode ui.ChecklistMode) ui.Checklist {
+	todos := make([]ui.Todo, 0, len(items))
+	for idx, it := range items {
+		status := ui.TodoPending
+		switch it.Status {
+		case "completed":
+			status = ui.TodoDone
+		case "in_progress":
+			status = ui.TodoActive
+		case "cancelled":
+			status = ui.TodoDropped
+		}
+		todos = append(todos, ui.Todo{
+			ID:     fmt.Sprintf("i%d", idx),
+			Text:   ui.T(it.Text),
+			Status: status,
+		})
+	}
+	return ui.Checklist{
+		Common: ui.Common{Key: key},
+		Phases: []ui.Phase{{Items: todos}},
+		Mode:   mode,
+	}
+}
+
+// planHUD returns the dock plan pill while any item is unfinished.
+func planHUD(m *Model) tern.Element {
+	for _, e := range m.Entries {
+		if e.Kind != EntryPlan {
+			continue
+		}
+		unfinished := false
+		for _, it := range e.Plan {
+			if it.Status != "completed" && it.Status != "cancelled" {
+				unfinished = true
+				break
+			}
+		}
+		if unfinished {
+			return planChecklist("plan-hud", e.Plan, ui.ChecklistHUD)
+		}
+		return nil
+	}
+	return nil
+}
+
 // contextMeter renders the context-window meter above the editor.
 func contextMeter(m *Model) tern.Element {
 	if m.ContextSize <= 0 {
@@ -937,6 +986,11 @@ func render(m *Model, q *questionView, rv *resumeView, sendable bool, h handlers
 	if h.trayOK {
 		if cards := trayCards(m); len(cards) > 0 {
 			dock = append(dock, trayNode(cards, m, h))
+		}
+	}
+	if q == nil && rv == nil {
+		if hud := planHUD(m); hud != nil {
+			dock = append(dock, hud)
 		}
 	}
 	dock = append(dock, composerNode(m, sendable, pending, h, q != nil))
