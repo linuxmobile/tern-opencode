@@ -297,6 +297,7 @@ func (a *App) loadSessionByID(id string) {
 	a.applyConfig(opts)
 	a.model.FinishStreaming()
 	a.mu.Unlock()
+	a.refreshBaseline()
 	a.savePaneState()
 	a.render()
 }

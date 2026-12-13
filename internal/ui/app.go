@@ -100,6 +100,8 @@ type App struct {
 	logoBlob      string
 	catalogModels []catalogModel
 	sessionConfig bool
+	watchBaseline string
+	lastWatchLoad time.Time
 	pendingModel  string
 	pendingMode   string
 	pendingEffort string
@@ -190,6 +192,7 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 		debugf("caps: features=%v kinds=%d tray=%v", caps.Features, len(caps.Kinds), caps.HasFeature("tray"))
 	}
 	app.reportCwd()
+	go app.watchSession(ctx)
 	go app.renderLoop(ctx)
 	app.render()
 	err = sess.Run(ctx, app.handle)
@@ -421,6 +424,7 @@ func (a *App) attach(ctx context.Context, client *acp.Client) {
 	a.applyConfig(opts)
 	a.model.FinishStreaming()
 	a.mu.Unlock()
+	a.refreshBaseline()
 	a.render()
 }
 
@@ -1689,7 +1693,111 @@ func (a *App) finishPrompt(notice string) {
 		a.reportComputed()
 	}
 	a.render()
+	a.refreshBaseline()
 	go a.loadFiles()
+}
+
+// sessionDBPath locates OpenCode's session database file.
+func sessionDBPath() string {
+	if x := os.Getenv("XDG_DATA_HOME"); x != "" {
+		return filepath.Join(x, "opencode", "opencode.db")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".local", "share", "opencode", "opencode.db")
+}
+
+// dbSignature fingerprints the session DB and its WAL by size and
+// mtime; any external client's writes move it. The private ACP
+// server's in-memory session list does not (verified: updatedAt
+// stays frozen across external writes), so the files are the signal
+// and ACP load remains the reload channel.
+func dbSignature() string {
+	path := sessionDBPath()
+	if path == "" {
+		return ""
+	}
+	parts := make([]string, 0, 4)
+	for _, p := range []string{path, path + "-wal"} {
+		info, err := os.Stat(p)
+		if err != nil {
+			parts = append(parts, "-")
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%d:%d", info.Size(), info.ModTime().UnixNano()))
+	}
+	return strings.Join(parts, "|")
+}
+
+// refreshBaseline re-reads the DB signature baseline in the
+// background (after loads and local turns, whose own writes must not
+// look like external changes). A short delay lets load-time writes
+// land first.
+func (a *App) refreshBaseline() {
+	go func() {
+		time.Sleep(800 * time.Millisecond)
+		if sig := dbSignature(); sig != "" {
+			a.mu.Lock()
+			a.watchBaseline = sig
+			a.mu.Unlock()
+		}
+	}()
+}
+
+// watchSession notices when the shared session DB moves under an
+// idle pane (another client drove the session; ACP does not
+// broadcast across server instances) and reloads through ACP.
+// Idle-only, throttled, and never while a local turn, question, or
+// picker owns the surface.
+func (a *App) watchSession(ctx context.Context) {
+	ticker := time.NewTicker(3 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		sid := a.getSession()
+		if sid == "" || a.isPrompting() || a.hasPicker() || a.hasQuestion() {
+			continue
+		}
+		a.mu.Lock()
+		viewingChild := a.viewingChild != ""
+		a.mu.Unlock()
+		if viewingChild {
+			continue
+		}
+		sig := dbSignature()
+		if sig == "" {
+			continue
+		}
+		a.mu.Lock()
+		base := a.watchBaseline
+		a.mu.Unlock()
+		if base == "" {
+			a.mu.Lock()
+			a.watchBaseline = sig
+			a.mu.Unlock()
+			continue
+		}
+		if sig == base {
+			continue
+		}
+		a.mu.Lock()
+		recent := time.Since(a.lastWatchLoad) < 6*time.Second
+		a.mu.Unlock()
+		if recent {
+			continue
+		}
+		a.mu.Lock()
+		a.lastWatchLoad = time.Now()
+		a.mu.Unlock()
+		debugf("watch: session DB changed externally, reloading %s", sid)
+		go a.loadSessionByID(sid)
+	}
 }
 
 func (a *App) render() {
