@@ -538,3 +538,24 @@ superseded ones get a strike-through note pointing at the replacement.
   harness; it renders inline. Moving the gallery inside the
   ending reply (omp's structure) is queued with the native
   audit batch 4.
+
+## D28. Native editing is applied by the protocol, not around it
+
+- **Decision:** The companion declares `edit`/`undo`/`send` but
+  applied `edit` events wrong: `text` was assigned as the whole
+  draft (it is the inserted chunk replacing UTF-16 `[from,to)`),
+  the `len` guard was ignored, the UTF-16 event cursor was
+  stored into the rune-based model cursor, and undo restored a
+  single slot set at submit. Now: edits splice by UTF-16 range
+  under the `len` guard (composer and question other-fields),
+  cursor converts rune↔UTF-16 only at the editor boundary
+  (model interior stays rune indices), and undo pops a real
+  per-edit stack (100 steps, pushed at every draft mutation
+  including submit-clear, so a cleared draft comes back).
+  The dead `.model-search` edit branch is deleted (the Picker
+  draws no field).
+- **Why:** A caret-click edit (`from==to`, empty text) would
+  have wiped the draft, astral characters desynced the caret,
+  and ⌃Z restored the last sent prompt instead of the last
+  edit — all visible with Settings › Terminal › Native
+  composer editing on.
