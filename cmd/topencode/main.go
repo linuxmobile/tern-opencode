@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/linuxmobile/tern-opencode/internal/ui"
+	"github.com/stencil-hq/tern-sdk/go/tern"
 	"golang.org/x/term"
 )
 
@@ -29,10 +32,71 @@ const usageText = "topencode — OpenCode chat, native in Tern\n" +
 
 var errNativeUnavailable = errors.New("native surface not built yet")
 
-// runNative starts the TSP chat surface. Until it is wired, the caller
-// falls back to exec'ing the stock CLI.
+// runNative starts the TSP chat surface. Outside a working TSP session it
+// reports errNativeUnavailable and the caller execs the stock CLI.
 func runNative(args []string) error {
-	return errNativeUnavailable
+	cwd, _ := os.Getwd()
+	launch := ui.Launch{CWD: cwd, Auto: hasFlag(args, "--auto")}
+	if dir, ok := trailingDir(args); ok {
+		launch.CWD = dir
+	}
+	real, err := findRealOpencode()
+	if err != nil {
+		return err
+	}
+	sess, err := tern.Connect(context.Background(), tern.Options{
+		App:      "topencode",
+		Version:  version,
+		Features: []string{tern.FeatureEdit, tern.FeatureUndo, tern.FeatureSend},
+	})
+	if err != nil {
+		if errors.Is(err, tern.ErrUnsupported) {
+			return errNativeUnavailable
+		}
+		return err
+	}
+	defer sess.Close()
+	opts := ui.Options{
+		Version:     version,
+		OpencodeBin: real,
+		Launch:      launch,
+		SandboxRoots: func() []string {
+			return []string{launch.CWD}
+		},
+	}
+	if err := ui.Run(context.Background(), sess, opts); err != nil && !errors.Is(err, tern.ErrStop) {
+		return err
+	}
+	return nil
+}
+
+func hasFlag(args []string, flag string) bool {
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		if a == flag {
+			return true
+		}
+	}
+	return false
+}
+
+// trailingDir reports the positional directory argument, if it is one.
+func trailingDir(args []string) (string, bool) {
+	pos, _ := firstPositional(args)
+	if pos == "" {
+		return "", false
+	}
+	info, err := os.Stat(pos)
+	if err != nil || !info.IsDir() {
+		return "", false
+	}
+	abs, err := filepath.Abs(pos)
+	if err != nil {
+		return "", false
+	}
+	return abs, true
 }
 
 func inTernEnv() bool {

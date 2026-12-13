@@ -1,0 +1,164 @@
+package ui
+
+import (
+	"fmt"
+
+	"github.com/linuxmobile/tern-opencode/internal/acp"
+	"github.com/stencil-hq/tern-sdk/go/tern"
+	"github.com/stencil-hq/tern-sdk/go/tern/ui"
+)
+
+const (
+	composerID = "composer"
+	roleApp    = "topencode"
+)
+
+func toolStatus(status string) ui.RunState {
+	switch status {
+	case "completed":
+		return ui.Done
+	case "failed":
+		return ui.Errored
+	case "in_progress", "pending":
+		return ui.Running
+	default:
+		return ui.Pending
+	}
+}
+
+func entryNode(i int, e Entry) tern.Element {
+	switch e.Kind {
+	case EntryUser:
+		return ui.Card{
+			Common:   ui.Common{Key: fmt.Sprintf("u%d", i), Role: "topencode.user"},
+			Variant:  ui.CardBare,
+			Head:     ui.T("You"),
+			Children: ui.Nodes(ui.Text{Text: e.Text}),
+		}
+	case EntryReply:
+		return ui.Md{
+			Common: ui.Common{Key: fmt.Sprintf("r%d", i), Role: "topencode.assistant"},
+			Text:   e.Text,
+			Stream: e.Streaming,
+		}
+	case EntryThought:
+		return ui.Section{
+			Common:   ui.Common{Key: fmt.Sprintf("t%d", i), Role: "topencode.thinking"},
+			Head:     ui.T("Thought"),
+			Children: ui.Nodes(ui.Text{Text: e.Text}),
+		}
+	case EntryNotice:
+		return ui.Text{
+			Common: ui.Common{Key: fmt.Sprintf("n%d", i), Role: "topencode.notice", Tone: ui.ToneMuted},
+			Text:   e.Text,
+		}
+	case EntryTool:
+		t := e.Tool
+		children := []tern.Element{}
+		if t.Diff != "" {
+			children = append(children, ui.Diff{Path: t.DiffPath, Text: t.Diff})
+		}
+		if t.Output != "" {
+			children = append(children, ui.Code{Text: t.Output, Lang: "text"})
+		}
+		title := t.Title
+		if title == "" {
+			title = t.Name
+		}
+		collapsed := t.Status == "completed" || t.Status == "failed"
+		return ui.Tool{
+			CommonWithoutTitle: ui.CommonWithoutTitle{Key: "tool-" + t.ID, Role: "topencode.tool." + t.Name},
+			Name:               t.Name,
+			Title:              ui.T(title),
+			Target:             ui.T(t.DiffPath),
+			TargetKind:         "path",
+			Status:             toolStatus(t.Status),
+			Collapsible:        true,
+			Collapsed:          &collapsed,
+			Preview:            ui.PreviewTail(4),
+			Children:           ui.Nodes(children...),
+		}
+	}
+	return ui.Text{Text: e.Text}
+}
+
+func transcript(m *Model) []tern.Element {
+	if len(m.Entries) == 0 {
+		return []tern.Element{ui.Card{
+			Common: ui.Common{Key: "welcome", Role: "topencode.welcome"},
+			Head:   ui.T("OpenCode in Tern"),
+			Children: ui.Nodes(
+				ui.Text{Text: "Type a prompt, / for commands, @ for files."},
+				ui.Text{Text: "Shift+Tab changes mode, Ctrl+J newline, Esc stops a turn.", Common: ui.Common{Tone: ui.ToneMuted}},
+			),
+		}}
+	}
+	nodes := make([]tern.Element, 0, len(m.Entries))
+	for i, e := range m.Entries {
+		nodes = append(nodes, entryNode(i, e))
+	}
+	return nodes
+}
+
+func composerNode(m *Model, sendable bool) tern.Element {
+	return ui.Col{
+		Common: ui.Common{Key: "composer-col", Role: "topencode.editor"},
+		Children: ui.Nodes(
+			ui.Editor{
+				Common: ui.Common{Key: composerID},
+				Field: ui.Field{
+					Text:        m.Draft,
+					Cursor:      new(m.Cursor),
+					Placeholder: ui.T("Message OpenCode…"),
+					Sendable:    sendable,
+				},
+				MaxLines: MaxDraftLines,
+			},
+			ui.Row{
+				Common: ui.Common{Key: "bar", Role: "topencode.composer.bar"},
+				Children: ui.Nodes(
+					ui.Text{Common: ui.Common{Role: "topencode.composer.model"}, Text: m.Model},
+					ui.Text{Common: ui.Common{Role: "topencode.composer.mode"}, Text: m.Mode},
+					ui.Text{Common: ui.Common{Role: "topencode.composer.effort"}, Text: m.Effort},
+					ui.Spinner{Common: ui.Common{Role: "topencode.composer.working", Hidden: !m.Working}},
+					ui.Text{Common: ui.Common{Role: "topencode.composer.context"}, Text: contextText(m)},
+				),
+			},
+		),
+	}
+}
+
+func contextText(m *Model) string {
+	if m.ContextSize <= 0 {
+		return ""
+	}
+	pct := m.ContextUsed * 100 / m.ContextSize
+	return fmt.Sprintf("%d%% · %s", pct, shortTokens(m.ContextUsed))
+}
+
+func shortTokens(n int) string {
+	switch {
+	case n >= 1000:
+		return fmt.Sprintf("%dk", n/1000)
+	default:
+		return fmt.Sprintf("%d", n)
+	}
+}
+
+func render(m *Model, sendable bool) tern.View {
+	main := ui.Nodes(transcript(m)...)
+	dock := ui.Nodes(composerNode(m, sendable))
+	return tern.View{Main: main, Dock: dock}
+}
+
+func usageNotice(res *acp.PromptResult) string {
+	if res == nil || res.Usage == nil {
+		return ""
+	}
+	u := res.Usage
+	if u.TotalTokens == 0 {
+		return ""
+	}
+	return fmt.Sprintf("turn done · %s in, %s out, %s cached",
+		shortTokens(u.InputTokens), shortTokens(u.OutputTokens), shortTokens(u.CachedReadTokens))
+}

@@ -73,6 +73,8 @@ type Client struct {
 	out       io.Writer
 	outCloser io.Closer
 	closer    func() error
+	record    io.Writer
+	recordMu  sync.Mutex
 
 	mu        sync.Mutex
 	writeMu   sync.Mutex
@@ -133,6 +135,23 @@ func Start(ctx context.Context, bin, version string) (*Client, error) {
 		}
 	}
 	return c, nil
+}
+
+// Record copies every ACP line, incoming or outgoing, to w ("< " and "> "
+// prefixes), for debugging a client against a real agent.
+func (c *Client) Record(w io.Writer) {
+	c.recordMu.Lock()
+	defer c.recordMu.Unlock()
+	c.record = w
+}
+
+func (c *Client) recordLine(prefix string, line []byte) {
+	c.recordMu.Lock()
+	defer c.recordMu.Unlock()
+	if c.record == nil {
+		return
+	}
+	_, _ = c.record.Write(append(append([]byte(prefix), line...), '\n'))
 }
 
 // SetUpdateHandler registers the session/update sink. It runs on the read
@@ -199,6 +218,7 @@ func (c *Client) readLoop() {
 		if len(strings.TrimSpace(string(line))) == 0 {
 			continue
 		}
+		c.recordLine("< ", line)
 		var msg wireMessage
 		if err := json.Unmarshal(line, &msg); err != nil {
 			continue
@@ -269,6 +289,7 @@ func (c *Client) writeRaw(v any) error {
 		return err
 	}
 	data = append(data, '\n')
+	c.recordLine("> ", data[:len(data)-1])
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	_, err = c.out.Write(data)

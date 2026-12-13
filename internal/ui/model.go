@@ -1,0 +1,203 @@
+package ui
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/linuxmobile/tern-opencode/internal/acp"
+)
+
+// Entry kinds in the transcript.
+const (
+	EntryUser    = "user"
+	EntryReply   = "reply"
+	EntryThought = "thought"
+	EntryTool    = "tool"
+	EntryNotice  = "notice"
+	EntryCommand = "command"
+)
+
+// Tool is one tool call, folded by its id across updates.
+type Tool struct {
+	ID       string
+	Name     string
+	Title    string
+	Kind     string
+	Status   string
+	Output   string
+	Diff     string
+	DiffPath string
+	Exit     int
+	HasExit  bool
+}
+
+// Entry is one transcript block.
+type Entry struct {
+	Kind      string
+	ID        string
+	Text      string
+	Tool      *Tool
+	Streaming bool
+}
+
+// Model is the whole chat state the surface renders.
+type Model struct {
+	Title       string
+	Draft       string
+	Cursor      int
+	Entries     []Entry
+	Mode        string
+	Model       string
+	Effort      string
+	ContextUsed int
+	ContextSize int
+	Cost        float64
+	Working     bool
+	Commands    []string
+}
+
+// MaxDraftLines caps the composer height.
+const MaxDraftLines = 8
+
+// AppendChunk adds streamed text to the last entry of kind, starting one if
+// the last entry is not that kind.
+func (m *Model) AppendChunk(kind, id, text string) {
+	if n := len(m.Entries); n > 0 && m.Entries[n-1].Kind == kind && m.Entries[n-1].ID == id {
+		m.Entries[n-1].Text += text
+		m.Entries[n-1].Streaming = true
+		return
+	}
+	m.Entries = append(m.Entries, Entry{Kind: kind, ID: id, Text: text, Streaming: true})
+}
+
+// AddUser adds the prompt echo.
+func (m *Model) AddUser(text string) {
+	m.Entries = append(m.Entries, Entry{Kind: EntryUser, Text: text})
+}
+
+// AddNotice adds a notice line.
+func (m *Model) AddNotice(text string) {
+	m.Entries = append(m.Entries, Entry{Kind: EntryNotice, Text: text})
+}
+
+// FinishStreaming clears the streaming flag of the last entry.
+func (m *Model) FinishStreaming() {
+	if n := len(m.Entries); n > 0 {
+		m.Entries[n-1].Streaming = false
+	}
+}
+
+// ApplyTool folds one tool_call or tool_call_update into its tool.
+func (m *Model) ApplyTool(b acp.UpdateBody) {
+	var tool *Tool
+	for i := len(m.Entries) - 1; i >= 0; i-- {
+		if m.Entries[i].Kind == EntryTool && m.Entries[i].Tool != nil && m.Entries[i].Tool.ID == b.ToolCallID {
+			tool = m.Entries[i].Tool
+			break
+		}
+	}
+	if tool == nil {
+		tool = &Tool{ID: b.ToolCallID}
+		m.Entries = append(m.Entries, Entry{Kind: EntryTool, ID: b.ToolCallID, Tool: tool})
+	}
+	if b.Name != "" {
+		tool.Name = b.Name
+	}
+	if b.Title != "" {
+		tool.Title = b.Title
+	}
+	if b.ToolKind != "" {
+		tool.Kind = b.ToolKind
+	}
+	if b.Status != "" {
+		tool.Status = b.Status
+	}
+	for _, item := range b.Items() {
+		switch item.Type {
+		case "content":
+			if item.Content != nil && item.Content.Text != "" {
+				tool.Output += item.Content.Text
+			}
+		case "diff":
+			tool.Diff = buildUnifiedDiff(item.OldText, item.NewText)
+			tool.DiffPath = item.Path
+		}
+	}
+	var out struct {
+		Metadata struct {
+			Exit int `json:"exit"`
+		} `json:"metadata"`
+	}
+	if len(b.RawOutput) > 0 && json.Unmarshal(b.RawOutput, &out) == nil {
+		if out.Metadata.Exit != 0 {
+			tool.Exit = out.Metadata.Exit
+			tool.HasExit = true
+		}
+	}
+}
+
+// SetDraft replaces the composer text and puts the caret at its end.
+func (m *Model) SetDraft(text string) {
+	m.Draft = text
+	m.Cursor = len([]rune(text))
+}
+
+// Runes returns the draft as runes.
+func (m *Model) Runes() []rune { return []rune(m.Draft) }
+
+// Insert types text at the caret.
+func (m *Model) Insert(text string) {
+	r := m.Runes()
+	at := clamp(m.Cursor, 0, len(r))
+	next := append(append(append([]rune{}, r[:at]...), []rune(text)...), r[at:]...)
+	m.Draft = string(next)
+	m.Cursor = at + len([]rune(text))
+}
+
+// Backspace deletes one rune before the caret.
+func (m *Model) Backspace() {
+	r := m.Runes()
+	if m.Cursor <= 0 || m.Cursor > len(r) {
+		return
+	}
+	m.Draft = string(append(r[:m.Cursor-1], r[m.Cursor:]...))
+	m.Cursor--
+}
+
+// DeleteForward deletes one rune after the caret.
+func (m *Model) DeleteForward() {
+	r := m.Runes()
+	if m.Cursor >= len(r) {
+		return
+	}
+	m.Draft = string(append(r[:m.Cursor], r[m.Cursor+1:]...))
+}
+
+// Move moves the caret by delta runes.
+func (m *Model) Move(delta int) {
+	m.Cursor = clamp(m.Cursor+delta, 0, len(m.Runes()))
+}
+
+func clamp(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func buildUnifiedDiff(oldText, newText string) string {
+	if oldText == newText {
+		return ""
+	}
+	var b strings.Builder
+	for _, line := range strings.Split(oldText, "\n") {
+		b.WriteString("-" + line + "\n")
+	}
+	for _, line := range strings.Split(newText, "\n") {
+		b.WriteString("+" + line + "\n")
+	}
+	return b.String()
+}

@@ -1,0 +1,622 @@
+package ui
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/linuxmobile/tern-opencode/internal/acp"
+	"github.com/stencil-hq/tern-sdk/go/tern"
+)
+
+// Launch is what the command line asked the surface to do.
+type Launch struct {
+	CWD      string
+	Sessions []string
+	Auto     bool
+}
+
+var debugFile *os.File
+
+func debugf(format string, args ...any) {
+	if debugFile == nil {
+		return
+	}
+	fmt.Fprintf(debugFile, format+"\n", args...)
+}
+
+func openDebug(path string) {
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err == nil {
+		debugFile = f
+	}
+}
+
+// Options configure Run.
+type Options struct {
+	Version      string
+	OpencodeBin  string
+	Launch       Launch
+	DataDir      string
+	SandboxRoots func() []string
+}
+
+// App owns the surface, the ACP client and the chat model.
+type App struct {
+	opts     Options
+	surface  *tern.Surface
+	client   *acp.Client
+	started  chan *acp.Client
+	startErr chan error
+	session  string
+	cwd      string
+
+	mu        sync.Mutex
+	clientMu  sync.Mutex
+	writerMu  sync.Mutex
+	renderCh  chan struct{}
+	model     Model
+	sendable  bool
+	prompting bool
+	lastDraft string
+	lastTitle string
+}
+
+// Run starts the ACP client in the background and runs the surface loop
+// until the user quits or the input ends.
+func Run(ctx context.Context, sess *tern.Session, opts Options) error {
+	openDebug(os.Getenv("TOPENCODE_DEBUG"))
+	debugf("run: cwd=%s bin=%s", opts.Launch.CWD, opts.OpencodeBin)
+	app := &App{
+		opts:     opts,
+		started:  make(chan *acp.Client, 1),
+		startErr: make(chan error, 1),
+		renderCh: make(chan struct{}, 1),
+	}
+	app.cwd = opts.Launch.CWD
+	if app.cwd == "" {
+		app.cwd, _ = os.Getwd()
+	}
+	go app.startClient(ctx)
+
+	sf, err := sess.Open(tern.SurfaceOptions{
+		Mode:  tern.Inline,
+		Title: "OpenCode · " + filepath.Base(app.cwd),
+		Role:  roleApp + ".chat",
+		Chat:  true,
+		Font:  tern.FontSans,
+	})
+	if err != nil {
+		return err
+	}
+	app.surface = sf
+	go app.renderLoop(ctx)
+	app.render()
+	return sess.Run(ctx, app.handle)
+}
+
+// renderLoop is the only caller of Surface.Render: renders coalesce into one
+// pending frame, and a frame blocked on flow-control credits never keeps the
+// ACP read goroutine (which feeds onUpdate) waiting on the model lock.
+func (a *App) renderLoop(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-a.renderCh:
+			if a.surface == nil {
+				continue
+			}
+			a.mu.Lock()
+			view := render(&a.model, a.sendable)
+			title := a.model.Title
+			changed := title != "" && title != a.lastTitle
+			if changed {
+				a.lastTitle = title
+			}
+			a.mu.Unlock()
+			_ = a.surface.Render(view)
+			if changed {
+				a.setTitle(title)
+			}
+		}
+	}
+}
+
+func (a *App) startClient(ctx context.Context) {
+	debugf("client: start %s acp", a.opts.OpencodeBin)
+	client, err := acp.Start(ctx, a.opts.OpencodeBin, a.opts.Version)
+	if err != nil {
+		debugf("client: start error: %v", err)
+		a.startErr <- err
+		return
+	}
+	a.setClient(client)
+	client.SetUpdateHandler(a.onUpdate)
+	client.SetReverseHandler(a.onReverse)
+	if debugFile != nil {
+		client.Record(debugFile)
+	}
+	debugf("client: initialize")
+	if _, err := client.Initialize(ctx); err != nil {
+		debugf("client: initialize error: %v", err)
+		a.startErr <- err
+		return
+	}
+	debugf("client: ready")
+	a.started <- client
+	a.mu.Lock()
+	a.sendable = true
+	a.mu.Unlock()
+	a.render()
+}
+
+func (a *App) setClient(c *acp.Client) {
+	a.clientMu.Lock()
+	a.client = c
+	a.clientMu.Unlock()
+}
+
+func (a *App) getClient() *acp.Client {
+	a.clientMu.Lock()
+	defer a.clientMu.Unlock()
+	return a.client
+}
+
+func (a *App) setSession(id string) {
+	a.clientMu.Lock()
+	a.session = id
+	a.clientMu.Unlock()
+}
+
+func (a *App) getSession() string {
+	a.clientMu.Lock()
+	defer a.clientMu.Unlock()
+	return a.session
+}
+
+func (a *App) onUpdate(u acp.Update) {
+	if raw, err := json.Marshal(u.Body); err == nil {
+		debugf("update: %s %s", u.Body.Kind, truncate(string(raw), 240))
+	}
+	a.mu.Lock()
+	b := u.Body
+	switch b.Kind {
+	case "agent_message_chunk":
+		if blk := b.Chunk(); blk != nil {
+			a.model.AppendChunk(EntryReply, b.MessageID, blk.Text)
+		}
+	case "agent_thought_chunk":
+		if blk := b.Chunk(); blk != nil {
+			a.model.AppendChunk(EntryThought, b.MessageID, blk.Text)
+		}
+	case "user_message_chunk":
+		if blk := b.Chunk(); blk != nil {
+			a.model.AddUser(blk.Text)
+		}
+	case "tool_call", "tool_call_update":
+		a.model.ApplyTool(b)
+	case "plan":
+		lines := ""
+		for _, p := range b.Plan {
+			lines += fmt.Sprintf("%s %s\n", planMark(p.Status), p.Content)
+		}
+		a.model.AddNotice(lines)
+	case "available_commands_update":
+		a.model.Commands = a.model.Commands[:0]
+		for _, c := range b.AvailableCommands {
+			a.model.Commands = append(a.model.Commands, c.Name)
+		}
+	case "config_option_update":
+		a.applyConfig(b.ConfigOptions)
+	case "session_info_update":
+		if b.Title != "" {
+			a.model.Title = b.Title
+		}
+	case "usage_update":
+		a.model.ContextUsed = b.Used
+		a.model.ContextSize = b.Size
+		if b.Cost != nil {
+			a.model.Cost = b.Cost.Amount
+		}
+	}
+	a.mu.Unlock()
+	a.render()
+}
+
+func planMark(status string) string {
+	switch status {
+	case "completed":
+		return "[x]"
+	case "in_progress":
+		return "[~]"
+	default:
+		return "[ ]"
+	}
+}
+
+func (a *App) applyConfig(opts []acp.ConfigOption) {
+	for _, o := range opts {
+		switch o.ID {
+		case "model":
+			a.model.Model = o.CurrentValue
+		case "effort":
+			a.model.Effort = o.CurrentValue
+		case "mode":
+			a.model.Mode = o.CurrentValue
+		}
+	}
+}
+
+func (a *App) onReverse(method string, params json.RawMessage) (any, error) {
+	debugf("reverse: %s %s", method, truncate(string(params), 240))
+	switch method {
+	case "session/request_permission":
+		var req struct {
+			ToolCall struct {
+				Title string `json:"title"`
+			} `json:"toolCall"`
+			Options []struct {
+				OptionID string `json:"optionId"`
+				Kind     string `json:"kind"`
+			} `json:"options"`
+		}
+		if err := json.Unmarshal(params, &req); err != nil {
+			return acp.PermissionCancelled(), nil
+		}
+		if a.opts.Launch.Auto {
+			for _, o := range req.Options {
+				if o.Kind == "allow_once" || o.Kind == "allow_always" {
+					a.notice("auto-approved: " + req.ToolCall.Title)
+					return acp.PermissionSelected(o.OptionID), nil
+				}
+			}
+			return acp.PermissionCancelled(), nil
+		}
+		a.notice("permission requested, rejected (--auto allows): " + req.ToolCall.Title)
+		for _, o := range req.Options {
+			if o.Kind == "reject_once" || o.Kind == "reject_always" {
+				return acp.PermissionSelected(o.OptionID), nil
+			}
+		}
+		return acp.PermissionCancelled(), nil
+	case "elicitation/create":
+		var req struct {
+			Message         string `json:"message"`
+			RequestedSchema struct {
+				Properties map[string]struct {
+					Enum []string `json:"enum"`
+					Type string   `json:"type"`
+				} `json:"properties"`
+			} `json:"requestedSchema"`
+		}
+		_ = json.Unmarshal(params, &req)
+		if !a.opts.Launch.Auto {
+			a.notice("question declined (no question UI yet): " + req.Message)
+			return acp.ElicitationDecline(), nil
+		}
+		content := map[string]any{}
+		for k, spec := range req.RequestedSchema.Properties {
+			if len(spec.Enum) > 0 {
+				content[k] = spec.Enum[0]
+			} else if spec.Type == "string" {
+				content[k] = ""
+			}
+		}
+		return acp.ElicitationAccept(content), nil
+	case "fs/read_text_file":
+		var req struct {
+			Path string `json:"path"`
+		}
+		_ = json.Unmarshal(params, &req)
+		if !a.allowed(req.Path) {
+			return nil, errors.New("outside workspace")
+		}
+		data, err := os.ReadFile(req.Path)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"content": string(data)}, nil
+	case "fs/write_text_file":
+		var req struct {
+			Path    string `json:"path"`
+			Content string `json:"content"`
+		}
+		_ = json.Unmarshal(params, &req)
+		if !a.allowed(req.Path) {
+			return nil, errors.New("outside workspace")
+		}
+		if err := os.MkdirAll(filepath.Dir(req.Path), 0o755); err != nil {
+			return nil, err
+		}
+		return nil, os.WriteFile(req.Path, []byte(req.Content), 0o644)
+	}
+	return nil, acp.ErrMethodNotFound
+}
+
+func (a *App) allowed(path string) bool {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		resolved = filepath.Clean(path)
+	}
+	for _, root := range a.opts.SandboxRoots() {
+		if rel, err := filepath.Rel(root, resolved); err == nil && rel != ".." && !filepath.IsAbs(rel) && !hasDotDot(rel) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) notice(text string) {
+	a.mu.Lock()
+	a.model.AddNotice(text)
+	a.mu.Unlock()
+	a.render()
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}
+
+func hasDotDot(rel string) bool {
+	for _, part := range filepath.SplitList(rel) {
+		if part == ".." {
+			return true
+		}
+	}
+	for _, part := range splitPath(rel) {
+		if part == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+func splitPath(p string) []string {
+	var out []string
+	for p != "" && p != "." {
+		dir, file := filepath.Split(p)
+		if file != "" {
+			out = append(out, file)
+		}
+		p = filepath.Clean(dir)
+	}
+	return out
+}
+
+func (a *App) handle(input tern.Input) error {
+	switch ev := input.(type) {
+	case tern.Key:
+		return a.onKey(ev)
+	case *tern.Send:
+		a.mu.Lock()
+		a.model.SetDraft(ev.Text)
+		a.mu.Unlock()
+		return a.submit()
+	case *tern.Edit:
+		a.mu.Lock()
+		a.model.Draft = ev.Text
+		a.model.Cursor = ev.Cursor
+		a.mu.Unlock()
+		a.render()
+	case *tern.Undo:
+		a.mu.Lock()
+		a.model.SetDraft(a.lastDraft)
+		a.mu.Unlock()
+		a.render()
+	case *tern.Gone:
+		return tern.ErrStop
+	}
+	return nil
+}
+
+func (a *App) onKey(k tern.Key) error {
+	a.mu.Lock()
+	text := k.Text
+	ctrl := k.Ctrl
+	name := k.Name
+	a.mu.Unlock()
+
+	if ctrl {
+		switch name {
+		case "c":
+			if a.isPrompting() {
+				a.cancelPrompt()
+				return nil
+			}
+			return tern.ErrStop
+		case "j":
+			a.mu.Lock()
+			a.model.Insert("\n")
+			a.mu.Unlock()
+			a.render()
+			return nil
+		}
+		return nil
+	}
+	switch name {
+	case "escape":
+		if a.isPrompting() {
+			a.cancelPrompt()
+		}
+		return nil
+	case "enter":
+		return a.submit()
+	case "backspace":
+		a.mu.Lock()
+		a.model.Backspace()
+		a.mu.Unlock()
+		a.render()
+		return nil
+	case "delete":
+		a.mu.Lock()
+		a.model.DeleteForward()
+		a.mu.Unlock()
+		a.render()
+		return nil
+	case "left":
+		a.mu.Lock()
+		a.model.Move(-1)
+		a.mu.Unlock()
+		a.render()
+		return nil
+	case "right":
+		a.mu.Lock()
+		a.model.Move(1)
+		a.mu.Unlock()
+		a.render()
+		return nil
+	case "home":
+		a.mu.Lock()
+		a.model.Cursor = 0
+		a.mu.Unlock()
+		a.render()
+		return nil
+	case "end":
+		a.mu.Lock()
+		a.model.Move(len(a.model.Runes()))
+		a.mu.Unlock()
+		a.render()
+		return nil
+	case "tab":
+		a.cycleMode()
+		return nil
+	}
+	if text != "" {
+		a.mu.Lock()
+		a.model.Insert(text)
+		a.mu.Unlock()
+		a.render()
+	}
+	return nil
+}
+
+func (a *App) isPrompting() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.prompting
+}
+
+func (a *App) cancelPrompt() {
+	client := a.getClient()
+	if sid := a.getSession(); client != nil && sid != "" {
+		_ = client.Cancel(sid)
+	}
+}
+
+func (a *App) cycleMode() {
+	client := a.getClient()
+	sid := a.getSession()
+	if client == nil || sid == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	a.mu.Lock()
+	next := "plan"
+	if a.model.Mode == "plan" {
+		next = "build"
+	}
+	a.mu.Unlock()
+	if err := client.SetMode(ctx, sid, next); err != nil {
+		return
+	}
+	a.mu.Lock()
+	a.model.Mode = next
+	a.mu.Unlock()
+	a.render()
+}
+
+func (a *App) submit() error {
+	a.mu.Lock()
+	text := a.model.Draft
+	if text == "" || a.prompting || !a.sendable {
+		a.mu.Unlock()
+		return nil
+	}
+	a.lastDraft = text
+	a.model.SetDraft("")
+	a.model.AddUser(text)
+	a.model.Working = true
+	a.prompting = true
+	a.mu.Unlock()
+	a.render()
+	go a.runPrompt(text)
+	return nil
+}
+
+func (a *App) runPrompt(text string) {
+	var client *acp.Client
+	select {
+	case client = <-a.started:
+		a.started <- client
+	case err := <-a.startErr:
+		a.startErr <- err
+		a.finishPrompt("ACP unavailable: " + err.Error())
+		return
+	case <-time.After(30 * time.Second):
+		a.finishPrompt("ACP start timed out")
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if a.getSession() == "" {
+		debugf("prompt: session/new")
+		sid, opts, err := client.NewSession(ctx, a.cwd, nil)
+		if err != nil {
+			debugf("prompt: session/new error: %v", err)
+			a.finishPrompt("session error: " + err.Error())
+			return
+		}
+		debugf("prompt: session/new ok %s", sid)
+		a.setSession(sid)
+		a.mu.Lock()
+		a.applyConfig(opts)
+		a.mu.Unlock()
+	}
+	debugf("prompt: send %q", text)
+	res, err := client.Prompt(ctx, a.getSession(), []acp.Block{acp.TextBlock(text)})
+	debugf("prompt: result stop=%v err=%v", res != nil, err)
+	if err != nil && ctx.Err() == nil {
+		a.finishPrompt("prompt error: " + err.Error())
+		return
+	}
+	msg := usageNotice(res)
+	a.finishPrompt(msg)
+}
+
+func (a *App) finishPrompt(notice string) {
+	a.mu.Lock()
+	a.prompting = false
+	a.model.Working = false
+	a.model.FinishStreaming()
+	if notice != "" {
+		a.model.AddNotice(notice)
+	}
+	a.mu.Unlock()
+	a.render()
+}
+
+func (a *App) render() {
+	select {
+	case a.renderCh <- struct{}{}:
+	default:
+	}
+}
+
+func (a *App) setTitle(title string) {
+	a.writerMu.Lock()
+	defer a.writerMu.Unlock()
+	fmt.Fprintf(os.Stdout, "\x1b]0;%s\x1b\\", title)
+}
