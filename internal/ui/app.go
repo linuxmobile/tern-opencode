@@ -226,34 +226,35 @@ func (a *App) renderLoop(ctx context.Context) {
 				pv = a.picker
 			}
 			h := handlers{
-				approve:     a.resolveApproval,
-				change:      a.questionSetAnswer,
-				act:         a.questionAction,
-				selectQ:     a.questionSelect,
-				pickCommand: a.pickCommand,
-				pickFile:    a.pickFile,
-				unstage:     a.unstage,
-				attach:      func() { go a.stageClipboardImage() },
-				pickResume:  a.pickResume,
-				openChild:   a.openChild,
-				closeChild:  a.closeChild,
-				reconnect:   a.reconnect,
-				trayOpen:    a.trayOpen,
-				trayStop:    a.trayStop,
-				trayOK:      a.sess != nil && a.sess.Caps().HasFeature("tray"),
-				suggest:     a.suggestPrompt,
-				plusToggle:  a.togglePlus,
-				plusPick:    a.plusAction,
-				plusOpen:    a.plusOpen,
-				setModel:    func(v string) { a.setConfigArg("model", v) },
-				setMode:     func(v string) { a.setModeArg(v) },
-				setEffort:   func(v string) { a.setConfigArg("effort", v) },
-				sendNow:     func() { _ = a.submit() },
-				stopTurn:    a.cancelPrompt,
-				cycleMode:   a.cycleMode,
-				focusEditor: a.focusEditor,
-				version:     a.opts.Version,
-				logoBlob:    a.logoBlob,
+				approve:      a.resolveApproval,
+				change:       a.questionSetAnswer,
+				act:          a.questionAction,
+				selectQ:      a.questionSelect,
+				pickCommand:  a.pickCommand,
+				pickFile:     a.pickFile,
+				unstage:      a.unstage,
+				attach:       func() { go a.stageClipboardImage() },
+				pickResume:   a.pickResume,
+				resumeSelect: a.resumeSelect,
+				openChild:    a.openChild,
+				closeChild:   a.closeChild,
+				reconnect:    a.reconnect,
+				trayOpen:     a.trayOpen,
+				trayStop:     a.trayStop,
+				trayOK:       a.sess != nil && a.sess.Caps().HasFeature("tray"),
+				suggest:      a.suggestPrompt,
+				plusToggle:   a.togglePlus,
+				plusPick:     a.plusAction,
+				plusOpen:     a.plusOpen,
+				setModel:     func(v string) { a.setConfigArg("model", v) },
+				setMode:      func(v string) { a.setModeArg(v) },
+				setEffort:    func(v string) { a.setConfigArg("effort", v) },
+				sendNow:      func() { _ = a.submit() },
+				stopTurn:     a.cancelPrompt,
+				cycleMode:    a.cycleMode,
+				focusEditor:  a.focusEditor,
+				version:      a.opts.Version,
+				logoBlob:     a.logoBlob,
 			}
 			view := render(&a.model, qv, pv, a.sendable && qv == nil && pv == nil, h, pending)
 			var childView tern.View
@@ -1354,20 +1355,29 @@ func (a *App) onKey(k tern.Key) error {
 	}
 
 	if a.hasPicker() {
-		if n, err := strconv.Atoi(name); err == nil && n >= 1 && n <= 9 {
+		switch name {
+		case "escape":
+			a.closePicker()
+		case "up":
+			a.resumeMove(-1)
+		case "down":
+			a.resumeMove(1)
+		case "enter":
 			a.mu.Lock()
 			var id string
-			if a.picker != nil && n-1 < len(a.picker.items) {
-				id = a.picker.items[n-1].ID
+			if a.picker != nil {
+				id = effectiveResumeSelected(a.picker, filteredResumeItems(a.picker))
 			}
 			a.mu.Unlock()
 			if id != "" {
 				a.pickResume(id)
 			}
-			return nil
-		}
-		if name == "escape" {
-			a.closePicker()
+		case "backspace":
+			a.resumeType("", true)
+		default:
+			if text != "" && !ctrl {
+				a.resumeType(text, false)
+			}
 		}
 		return nil
 	}

@@ -81,34 +81,35 @@ func toolStatus(status string) ui.RunState {
 
 // handlers are the app callbacks a rendered view routes events to.
 type handlers struct {
-	approve     func(toolID, act, scope string)
-	change      func(item string, value any)
-	act         func(act, item string, values map[string]any)
-	selectQ     func(item string)
-	pickCommand func(name string)
-	pickFile    func(path string)
-	unstage     func(name string)
-	attach      func()
-	pickResume  func(id string)
-	openChild   func(toolID string)
-	closeChild  func()
-	reconnect   func()
-	trayOpen    func(ref string)
-	trayStop    func(ref string)
-	trayOK      bool
-	suggest     func(text string)
-	plusToggle  func()
-	plusPick    func(act string)
-	plusOpen    bool
-	setModel    func(v string)
-	setMode     func(v string)
-	setEffort   func(v string)
-	sendNow     func()
-	stopTurn    func()
-	cycleMode   func()
-	focusEditor func(id string)
-	version     string
-	logoBlob    string
+	approve      func(toolID, act, scope string)
+	change       func(item string, value any)
+	act          func(act, item string, values map[string]any)
+	selectQ      func(item string)
+	pickCommand  func(name string)
+	pickFile     func(path string)
+	unstage      func(name string)
+	attach       func()
+	pickResume   func(id string)
+	resumeSelect func(id string)
+	openChild    func(toolID string)
+	closeChild   func()
+	reconnect    func()
+	trayOpen     func(ref string)
+	trayStop     func(ref string)
+	trayOK       bool
+	suggest      func(text string)
+	plusToggle   func()
+	plusPick     func(act string)
+	plusOpen     bool
+	setModel     func(v string)
+	setMode      func(v string)
+	setEffort    func(v string)
+	sendNow      func()
+	stopTurn     func()
+	cycleMode    func()
+	focusEditor  func(id string)
+	version      string
+	logoBlob     string
 }
 
 // attachmentNode renders one sent attachment as a tile or chip.
@@ -919,21 +920,43 @@ func fileSuggestions(m *Model, h handlers) tern.Element {
 	}
 }
 
-// resumeSuggestions renders the session picker in the dock.
-func resumeSuggestions(rv *resumeView, h handlers) tern.Element {
-	items := make([]ui.Suggestion, 0, len(rv.items))
-	for _, it := range rv.items {
-		items = append(items, ui.Suggestion{ID: it.ID, Text: it.Title, Detail: it.Detail})
+// resumePicker renders the session picker sheet in the layer.
+func resumePicker(rv *resumeView, h handlers) tern.Element {
+	filtered := filteredResumeItems(rv)
+	items := make([]ui.PickerItem, 0, len(filtered))
+	for _, it := range filtered {
+		items = append(items, ui.PickerItem{
+			ID:     it.ID,
+			Label:  ui.T(it.Title),
+			Detail: ui.T(it.Detail),
+			Icon:   "history",
+		})
 	}
-	return ui.Suggestions{
-		Common: ui.Common{
-			Key: "resume",
+	query := rv.query
+	total := len(rv.items)
+	return ui.Picker{
+		PickerCommon: ui.PickerCommon{
+			Key:  "resume",
+			Role: "topencode.resume.picker",
+			OnSelect: func(ev *tern.Select) {
+				h.resumeSelect(ev.Item)
+			},
 			OnActivate: func(ev *tern.Activate) {
 				h.pickResume(ev.Item)
 			},
 		},
-		Variant: ui.SuggestRows,
-		Items:   items,
+		Size:        ui.SizeMD,
+		Preview:     ui.PaneNone,
+		Title:       ui.T("Resume session"),
+		Subtitle:    ui.T("sessions in this folder"),
+		Icon:        "history",
+		Query:       &query,
+		Placeholder: "Filter sessions…",
+		Noun:        "session",
+		Selected:    effectiveResumeSelected(rv, filtered),
+		Total:       &total,
+		Items:       items,
+		Empty:       ui.T("No sessions match"),
 	}
 }
 
@@ -1000,7 +1023,7 @@ func render(m *Model, q *questionView, rv *resumeView, sendable bool, h handlers
 	case q != nil:
 		dock = append(dock, questionsNode(q, h))
 	case rv != nil:
-		dock = append(dock, resumeSuggestions(rv, h))
+		layer = resumePicker(rv, h)
 	default:
 		if sug := fileSuggestions(m, h); sug != nil {
 			layer = popupOverlay("complete", sug)

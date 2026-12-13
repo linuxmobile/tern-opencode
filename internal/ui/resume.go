@@ -21,7 +21,43 @@ type resumeItem struct {
 
 // resumeView is the picker snapshot the renderer draws.
 type resumeView struct {
-	items []resumeItem
+	items    []resumeItem
+	query    string
+	selected string
+}
+
+// filteredResumeItems applies the picker's search query.
+func filteredResumeItems(rv *resumeView) []resumeItem {
+	if rv == nil {
+		return nil
+	}
+	q := strings.ToLower(strings.TrimSpace(rv.query))
+	if q == "" {
+		return rv.items
+	}
+	var out []resumeItem
+	for _, it := range rv.items {
+		if strings.Contains(strings.ToLower(it.Title), q) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// effectiveResumeSelected resolves the selection against the
+// filtered rows, falling back to the first match.
+func effectiveResumeSelected(rv *resumeView, items []resumeItem) string {
+	if rv != nil {
+		for _, it := range items {
+			if it.ID == rv.selected {
+				return it.ID
+			}
+		}
+	}
+	if len(items) > 0 {
+		return items[0].ID
+	}
+	return ""
 }
 
 // paneState is the per-pane last-session record.
@@ -215,10 +251,73 @@ func (a *App) openPicker() {
 			return
 		}
 		a.mu.Lock()
-		a.picker = &resumeView{items: items}
+		a.picker = &resumeView{items: items, selected: items[0].ID}
 		a.mu.Unlock()
 		a.render()
 	}()
+}
+
+// resumeSelect records a pointer selection in the picker.
+func (a *App) resumeSelect(id string) {
+	a.mu.Lock()
+	if a.picker != nil {
+		a.picker.selected = id
+	}
+	a.mu.Unlock()
+	a.render()
+}
+
+// resumeMove moves the picker selection by delta rows.
+func (a *App) resumeMove(delta int) {
+	a.mu.Lock()
+	rv := a.picker
+	if rv == nil {
+		a.mu.Unlock()
+		return
+	}
+	items := filteredResumeItems(rv)
+	if len(items) == 0 {
+		a.mu.Unlock()
+		return
+	}
+	sel := effectiveResumeSelected(rv, items)
+	idx := 0
+	for i, it := range items {
+		if it.ID == sel {
+			idx = i
+			break
+		}
+	}
+	idx = clamp(idx+delta, 0, len(items)-1)
+	rv.selected = items[idx].ID
+	a.mu.Unlock()
+	a.render()
+}
+
+// resumeType edits the picker query: text appends, backspace trims
+// one rune. The selection resets to the first match.
+func (a *App) resumeType(text string, backspace bool) {
+	a.mu.Lock()
+	rv := a.picker
+	if rv == nil {
+		a.mu.Unlock()
+		return
+	}
+	if backspace {
+		runes := []rune(rv.query)
+		if len(runes) > 0 {
+			rv.query = string(runes[:len(runes)-1])
+		}
+	} else {
+		rv.query += text
+	}
+	if items := filteredResumeItems(rv); len(items) > 0 {
+		rv.selected = items[0].ID
+	} else {
+		rv.selected = ""
+	}
+	a.mu.Unlock()
+	a.render()
 }
 
 // closePicker hides the resume picker.
