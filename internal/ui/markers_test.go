@@ -188,8 +188,8 @@ func TestComposerPartMarkers(t *testing.T) {
 	if parts["omp.composer.effort"] != "effort" {
 		t.Fatalf("bar parts = %v, want effort marker on the effort select", parts)
 	}
-	if v, ok := parts["omp.composer.mode"]; ok && v != nil {
-		t.Fatalf("mode part = %v, want none", v)
+	if parts["omp.composer.mode"] != "extras" {
+		t.Fatalf("mode part = %v, want extras (foldable at narrow widths)", parts["omp.composer.mode"])
 	}
 	meter := contextMeter(m).(ui.Meter)
 	if meter.Props["composerPart"] != "usage" {

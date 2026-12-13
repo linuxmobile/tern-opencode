@@ -323,7 +323,7 @@ func TestTranscriptCacheInvalidation(t *testing.T) {
 }
 
 func TestSurfaceCSS(t *testing.T) {
-	for _, want := range []string{"topencode.notice", "topencode.child.head", "omp.composer.bar", ".sf-place", ".sf-select-v", "text-overflow: ellipsis", "topencode.composer.send", "order: 10", ".sf-menu-pop", "light-dark(#ffffff, #232327)"} {
+	for _, want := range []string{"topencode.notice", "topencode.child.head", "omp.composer.bar", ".sf-place", ".sf-btn-label", "text-overflow: ellipsis", "topencode.composer.send", "order: 10", ".sf-menu-pop", "light-dark(#ffffff, #232327)"} {
 		if !strings.Contains(surfaceCSS, want) {
 			t.Fatalf("surfaceCSS missing %s", want)
 		}

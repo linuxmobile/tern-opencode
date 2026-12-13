@@ -809,6 +809,7 @@ func plusMenu(h handlers) tern.Element {
 		Common: ui.Common{
 			Key:   "bar-plus",
 			Title: "Add to prompt",
+			Props: map[string]any{"composerPart": "extras"},
 		},
 		Icon:    ui.IconPlus,
 		Trigger: ui.ButtonQuiet,
@@ -871,6 +872,7 @@ func modeMenu(m *Model, h handlers) tern.Element {
 			Key:   "omp.composer.mode",
 			Role:  "topencode.composer.mode",
 			Title: "Mode",
+			Props: map[string]any{"composerPart": "extras"},
 		},
 		Text:    label,
 		Caret:   true,

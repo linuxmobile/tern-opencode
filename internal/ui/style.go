@@ -7,10 +7,12 @@ const surfaceCSS = `
 .sf-menu-pop { background-color: light-dark(#ffffff, #232327); }
 [data-role='topencode.child.head'] { padding: 4px 0; }
 .sf-row[data-role='omp.composer.bar'] { align-items: center; }
-.sf-row[data-role='omp.composer.bar'] .sf-select { align-self: center; min-width: 0; }
-.sf-row[data-role='omp.composer.bar'] .sf-select-btn { min-width: 0; }
-.sf-row[data-role='omp.composer.bar'] .sf-select-v { overflow: hidden; text-overflow: ellipsis; }
-.sf-place { align-self: center; min-width: 0; }
+.sf-row[data-role='omp.composer.bar'] .sf-button { flex-shrink: 1; min-width: 0; }
+.sf-row[data-role='omp.composer.bar'] .sf-menu-trigger { flex-shrink: 1; min-width: 0; }
+.sf-row[data-role='omp.composer.bar'] .sf-btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-place { align-self: center; flex-shrink: 1; min-width: 0; order: 8; }
+.sf-row[data-role='omp.composer.bar'] .sf-place-dir { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sf-row[data-role='omp.composer.bar'] .sf-place-leaf { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sf-row[data-role='omp.composer.bar'] [data-role='omp.composer.working'] { order: 9; }
 .sf-row[data-role='omp.composer.bar'] [data-role='topencode.composer.send'] { order: 10; }
 
