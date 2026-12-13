@@ -58,12 +58,20 @@ type QuestionPrompt struct {
 	HasOther    bool
 }
 
+// entryDiff is one file diff carried by a command card.
+type entryDiff struct {
+	Path string
+	Text string
+}
+
 // Entry is one transcript block.
 type Entry struct {
 	Kind      string
 	ID        string
+	Title     string
 	Text      string
 	Tool      *Tool
+	Diffs     []entryDiff
 	Streaming bool
 }
 
@@ -107,6 +115,11 @@ func (m *Model) AddNotice(text string) {
 	m.Entries = append(m.Entries, Entry{Kind: EntryNotice, Text: text})
 }
 
+// AddCommand adds a local command card.
+func (m *Model) AddCommand(title, text string) {
+	m.Entries = append(m.Entries, Entry{Kind: EntryCommand, Title: title, Text: text})
+}
+
 // FinishStreaming clears the streaming flag of the last entry.
 func (m *Model) FinishStreaming() {
 	if n := len(m.Entries); n > 0 {
@@ -138,6 +151,9 @@ func (m *Model) ApplyTool(b acp.UpdateBody) {
 	}
 	if b.Status != "" {
 		tool.Status = b.Status
+	}
+	if tool.DiffPath == "" && len(b.Locations) > 0 {
+		tool.DiffPath = b.Locations[0].Path
 	}
 	for _, item := range b.Items() {
 		switch item.Type {

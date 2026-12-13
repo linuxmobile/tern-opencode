@@ -1,0 +1,475 @@
+package ui
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/stencil-hq/tern-sdk/go/tern"
+)
+
+// localCommands are the slash commands the surface handles itself.
+var localCommands = []string{
+	"help", "usage", "context", "diff", "export", "copy",
+	"clear", "new", "model", "effort", "mode", "exit", "quit",
+}
+
+// commandHelp describes each local command for /help and completion.
+var commandHelp = map[string]string{
+	"help":    "show this list",
+	"usage":   "session, model and context usage",
+	"context": "context window usage",
+	"diff":    "file changes from this session",
+	"export":  "write the transcript to a markdown file",
+	"copy":    "copy the last reply to the clipboard",
+	"clear":   "clear the transcript",
+	"new":     "start a new session",
+	"model":   "show or set the model",
+	"effort":  "show or set the effort",
+	"mode":    "show or set the mode (build/plan)",
+	"exit":    "quit",
+	"quit":    "quit",
+}
+
+const shellTimeout = 30 * time.Second
+
+// maxShellOutput caps a !shell card, keeping the tail.
+const maxShellOutput = 64 << 10
+
+// commandHint is one completion candidate for the composer.
+type commandHint struct {
+	Name   string
+	Detail string
+}
+
+func isLocalCommand(name string) bool {
+	for _, n := range localCommands {
+		if n == name {
+			return true
+		}
+	}
+	return false
+}
+
+// parseCommand reports whether text is a local command, its name and args.
+// "!<cmd>" parses as the shell command with cmd as args.
+func parseCommand(text string) (name, args string, ok bool) {
+	if strings.HasPrefix(text, "!") {
+		return "shell", strings.TrimSpace(text[1:]), true
+	}
+	if !strings.HasPrefix(text, "/") {
+		return "", "", false
+	}
+	rest := text[1:]
+	if i := strings.IndexAny(rest, " \t\n"); i >= 0 {
+		name, args = rest[:i], strings.TrimSpace(rest[i:])
+	} else {
+		name = rest
+	}
+	name = strings.ToLower(name)
+	if !isLocalCommand(name) {
+		return "", "", false
+	}
+	return name, args, true
+}
+
+// commandCompletions lists local commands, then server commands, matching
+// the partial slash word in draft.
+func commandCompletions(draft string, server []string) []commandHint {
+	if !strings.HasPrefix(draft, "/") || strings.ContainsAny(draft, " \t\n") {
+		return nil
+	}
+	prefix := strings.ToLower(draft[1:])
+	seen := map[string]bool{}
+	var out []commandHint
+	for _, name := range localCommands {
+		if strings.HasPrefix(name, prefix) {
+			out = append(out, commandHint{Name: name, Detail: commandHelp[name]})
+			seen[name] = true
+		}
+	}
+	for _, name := range server {
+		name = strings.TrimPrefix(name, "/")
+		if name == "" || seen[strings.ToLower(name)] {
+			continue
+		}
+		if strings.HasPrefix(strings.ToLower(name), prefix) {
+			out = append(out, commandHint{Name: name})
+			seen[strings.ToLower(name)] = true
+		}
+	}
+	if len(out) > 8 {
+		out = out[:8]
+	}
+	return out
+}
+
+func helpText() string {
+	var b strings.Builder
+	for _, name := range localCommands {
+		fmt.Fprintf(&b, "/%-8s %s\n", name, commandHelp[name])
+	}
+	b.WriteString("!cmd      run a shell command here")
+	return b.String()
+}
+
+// runLocal executes one local command. It returns tern.ErrStop for /exit.
+func (a *App) runLocal(name, args string) error {
+	switch name {
+	case "exit", "quit":
+		return tern.ErrStop
+	case "help":
+		a.commandCard("/help", helpText())
+	case "usage":
+		a.commandCard("/usage", a.usageText(true))
+	case "context":
+		a.commandCard("/context", a.usageText(false))
+	case "diff":
+		a.showDiff()
+	case "export":
+		a.exportTranscript(args)
+	case "copy":
+		a.copyLastReply()
+	case "clear":
+		a.mu.Lock()
+		a.model.Entries = nil
+		a.mu.Unlock()
+		a.render()
+	case "new":
+		a.setSession("")
+		a.mu.Lock()
+		a.model.Entries = nil
+		a.model.Title = ""
+		a.model.ContextUsed = 0
+		a.model.ContextSize = 0
+		a.model.Cost = 0
+		a.mu.Unlock()
+		a.render()
+	case "model", "effort":
+		a.setConfigArg(name, args)
+	case "mode":
+		a.setModeArg(args)
+	case "shell":
+		a.runShell(args)
+	}
+	return nil
+}
+
+func (a *App) commandCard(title, text string) {
+	a.mu.Lock()
+	a.model.AddCommand(title, text)
+	a.mu.Unlock()
+	a.render()
+}
+
+// usageText renders the session state lines for /usage and /context.
+func (a *App) usageText(full bool) string {
+	a.mu.Lock()
+	m := a.model
+	a.mu.Unlock()
+	var b strings.Builder
+	line := func(k, v string) {
+		if v == "" {
+			v = "—"
+		}
+		fmt.Fprintf(&b, "%-10s %s\n", k, v)
+	}
+	if full {
+		line("session", a.getSession())
+		line("title", m.Title)
+		line("cwd", a.cwd)
+	}
+	line("model", m.Model)
+	line("mode", m.Mode)
+	line("effort", m.Effort)
+	ctx := "unknown yet"
+	if m.ContextSize > 0 {
+		ctx = fmt.Sprintf("%d%% · %s of %s", m.ContextUsed*100/m.ContextSize, shortTokens(m.ContextUsed), shortTokens(m.ContextSize))
+	}
+	line("context", ctx)
+	if full {
+		cost := "—"
+		if m.Cost > 0 {
+			cost = fmt.Sprintf("$%.4f", m.Cost)
+		}
+		line("cost", cost)
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// createdDiff synthesizes an added-lines diff for a file a write tool
+// created without sending diff items, or "" when not applicable.
+func (a *App) createdDiff(t *Tool) string {
+	if t.Diff != "" || t.DiffPath == "" || !strings.Contains(t.Output, "Created file") {
+		return ""
+	}
+	path := t.DiffPath
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(a.cwd, path)
+	}
+	path = filepath.Clean(path)
+	if !withinDir(a.cwd, path) {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) > 128<<10 {
+		return ""
+	}
+	var b strings.Builder
+	for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+		b.WriteString("+" + line + "\n")
+	}
+	return b.String()
+}
+
+// showDiff adds a card with every tool diff of the session.
+func (a *App) showDiff() {
+	a.mu.Lock()
+	var diffs []entryDiff
+	for _, e := range a.model.Entries {
+		if e.Kind != EntryTool || e.Tool == nil {
+			continue
+		}
+		if e.Tool.Diff != "" {
+			diffs = append(diffs, entryDiff{Path: e.Tool.DiffPath, Text: e.Tool.Diff})
+		} else if text := a.createdDiff(e.Tool); text != "" {
+			diffs = append(diffs, entryDiff{Path: e.Tool.DiffPath, Text: text})
+		}
+	}
+	if len(diffs) == 0 {
+		a.mu.Unlock()
+		a.notice("No file changes in this session yet.")
+		return
+	}
+	a.model.Entries = append(a.model.Entries, Entry{Kind: EntryCommand, Title: "Session changes", Diffs: diffs})
+	a.mu.Unlock()
+	a.render()
+}
+
+// exportTranscript writes the transcript as markdown inside the workspace.
+func (a *App) exportTranscript(args string) {
+	fields := strings.Fields(args)
+	name := "opencode-export.md"
+	if len(fields) > 0 {
+		name = fields[0]
+	}
+	path := name
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(a.cwd, path)
+	}
+	path = filepath.Clean(path)
+	if !withinDir(a.cwd, path) {
+		a.notice("/export path must stay inside the workspace: " + name)
+		return
+	}
+	a.mu.Lock()
+	content := a.exportMarkdownLocked()
+	a.mu.Unlock()
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		a.notice("/export failed: " + err.Error())
+		return
+	}
+	a.commandCard("/export", "wrote "+path)
+}
+
+// withinDir reports whether path is inside root (or root itself).
+func withinDir(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+// exportMarkdownLocked renders the transcript as markdown. Caller holds mu.
+func (a *App) exportMarkdownLocked() string {
+	var b strings.Builder
+	title := a.model.Title
+	if title == "" {
+		title = "OpenCode session"
+	}
+	fmt.Fprintf(&b, "# %s\n\n", title)
+	for _, e := range a.model.Entries {
+		switch e.Kind {
+		case EntryUser:
+			fmt.Fprintf(&b, "## You\n\n%s\n\n", e.Text)
+		case EntryReply:
+			fmt.Fprintf(&b, "%s\n\n", e.Text)
+		case EntryThought:
+			fmt.Fprintf(&b, "> %s\n\n", strings.ReplaceAll(e.Text, "\n", "\n> "))
+		case EntryTool:
+			t := e.Tool
+			head := t.Title
+			if head == "" {
+				head = t.Name
+			}
+			fmt.Fprintf(&b, "### %s\n\n", head)
+			if t.Diff != "" {
+				fmt.Fprintf(&b, "```diff\n%s\n```\n\n", t.Diff)
+			}
+			if t.Output != "" {
+				fmt.Fprintf(&b, "```\n%s\n```\n\n", t.Output)
+			}
+		case EntryNotice:
+			fmt.Fprintf(&b, "%s\n\n", e.Text)
+		case EntryCommand:
+			fmt.Fprintf(&b, "### %s\n\n", e.Title)
+			for _, d := range e.Diffs {
+				fmt.Fprintf(&b, "```diff\n%s\n```\n\n", d.Text)
+			}
+			if e.Text != "" {
+				fmt.Fprintf(&b, "```\n%s\n```\n\n", e.Text)
+			}
+		}
+	}
+	return b.String()
+}
+
+// copyLastReply puts the last assistant reply on the clipboard via OSC 52.
+func (a *App) copyLastReply() {
+	a.mu.Lock()
+	text := ""
+	for i := len(a.model.Entries) - 1; i >= 0; i-- {
+		if a.model.Entries[i].Kind == EntryReply && a.model.Entries[i].Text != "" {
+			text = a.model.Entries[i].Text
+			break
+		}
+	}
+	a.mu.Unlock()
+	if text == "" {
+		a.notice("nothing to copy yet")
+		return
+	}
+	if len(text) > 256<<10 {
+		a.notice("/copy: reply too large to copy")
+		return
+	}
+	a.writerMu.Lock()
+	fmt.Fprintf(os.Stdout, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(text)))
+	a.writerMu.Unlock()
+	a.commandCard("/copy", fmt.Sprintf("copied last reply (%d chars)", len([]rune(text))))
+}
+
+// setConfigArg shows the current value or sets it when args are given.
+func (a *App) setConfigArg(name, args string) {
+	a.mu.Lock()
+	current := a.model.Model
+	if name == "effort" {
+		current = a.model.Effort
+	}
+	a.mu.Unlock()
+	if args == "" {
+		a.commandCard("/"+name, "current "+name+": "+current)
+		return
+	}
+	client := a.getClient()
+	sid := a.getSession()
+	if client == nil || sid == "" {
+		a.notice("/" + name + ": no session yet — send a message first")
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := client.SetConfigOption(ctx, sid, name, args); err != nil {
+			a.notice("/" + name + " failed: " + err.Error())
+			return
+		}
+		a.mu.Lock()
+		if name == "model" {
+			a.model.Model = args
+		} else {
+			a.model.Effort = args
+		}
+		a.mu.Unlock()
+		a.render()
+		a.notice(name + " set to " + args)
+	}()
+}
+
+// setModeArg shows the current mode or sets it when args are given.
+func (a *App) setModeArg(args string) {
+	a.mu.Lock()
+	current := a.model.Mode
+	a.mu.Unlock()
+	if args == "" {
+		a.commandCard("/mode", "current mode: "+current)
+		return
+	}
+	client := a.getClient()
+	sid := a.getSession()
+	if client == nil || sid == "" {
+		a.notice("/mode: no session yet — send a message first")
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := client.SetMode(ctx, sid, args); err != nil {
+			a.notice("/mode failed: " + err.Error())
+			return
+		}
+		a.mu.Lock()
+		a.model.Mode = args
+		a.mu.Unlock()
+		a.render()
+		a.notice("mode set to " + args)
+	}()
+}
+
+// runShell runs a local ! command in the workspace and fills its card.
+func (a *App) runShell(cmdline string) {
+	if cmdline == "" {
+		a.notice("! needs a command, e.g. !ls")
+		return
+	}
+	a.mu.Lock()
+	a.shellSeq++
+	id := fmt.Sprintf("shell-%d", a.shellSeq)
+	a.model.Entries = append(a.model.Entries, Entry{Kind: EntryCommand, ID: id, Title: "$ " + cmdline, Text: "running…"})
+	a.mu.Unlock()
+	a.render()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), shellTimeout)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "/bin/sh", "-c", cmdline)
+		cmd.Dir = a.cwd
+		out, err := cmd.CombinedOutput()
+		text := string(out)
+		if len(text) > maxShellOutput {
+			text = "[… earlier output omitted]\n" + text[len(text)-maxShellOutput:]
+		}
+		if text == "" {
+			text = "(no output)"
+		}
+		if err != nil {
+			if ctx.Err() == context.DeadlineExceeded {
+				text += "\n[timed out]"
+			} else {
+				text += "\n[" + err.Error() + "]"
+			}
+		}
+		a.mu.Lock()
+		for i := range a.model.Entries {
+			if a.model.Entries[i].Kind == EntryCommand && a.model.Entries[i].ID == id {
+				a.model.Entries[i].Text = text
+				break
+			}
+		}
+		a.mu.Unlock()
+		a.render()
+	}()
+}
+
+// pickCommand puts a completed command word into the composer.
+func (a *App) pickCommand(name string) {
+	a.mu.Lock()
+	a.model.SetDraft("/" + strings.TrimPrefix(name, "/") + " ")
+	a.mu.Unlock()
+	a.render()
+}

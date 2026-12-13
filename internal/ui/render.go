@@ -28,10 +28,11 @@ func toolStatus(status string) ui.RunState {
 
 // handlers are the app callbacks a rendered view routes events to.
 type handlers struct {
-	approve func(toolID, act, scope string)
-	change  func(item string, value any)
-	act     func(act, item string, values map[string]any)
-	selectQ func(item string)
+	approve     func(toolID, act, scope string)
+	change      func(item string, value any)
+	act         func(act, item string, values map[string]any)
+	selectQ     func(item string)
+	pickCommand func(name string)
 }
 
 func scopeValue(v any) string {
@@ -87,6 +88,19 @@ func entryNode(i int, e Entry, onApproval func(toolID, act, scope string)) tern.
 		return ui.Text{
 			Common: ui.Common{Key: fmt.Sprintf("n%d", i), Role: "topencode.notice", Tone: ui.ToneMuted},
 			Text:   e.Text,
+		}
+	case EntryCommand:
+		children := []tern.Element{}
+		for _, d := range e.Diffs {
+			children = append(children, ui.Diff{Path: d.Path, Text: d.Text})
+		}
+		if e.Text != "" {
+			children = append(children, ui.Code{Text: e.Text, Lang: "text"})
+		}
+		return ui.Card{
+			Common:   ui.Common{Key: fmt.Sprintf("c%d", i), Role: "topencode.command"},
+			Head:     ui.T(e.Title),
+			Children: ui.Nodes(children...),
 		}
 	case EntryTool:
 		t := e.Tool
@@ -239,11 +253,35 @@ func questionsNode(q *questionView, h handlers) tern.Element {
 	}
 }
 
+// commandSuggestions renders the / completion row for the current draft.
+func commandSuggestions(m *Model, h handlers) tern.Element {
+	hints := commandCompletions(m.Draft, m.Commands)
+	if len(hints) == 0 {
+		return nil
+	}
+	items := make([]ui.Suggestion, 0, len(hints))
+	for _, hint := range hints {
+		items = append(items, ui.Suggestion{ID: hint.Name, Text: "/" + hint.Name, Detail: hint.Detail})
+	}
+	return ui.Suggestions{
+		Common: ui.Common{
+			Key: "commands",
+			OnActivate: func(ev *tern.Activate) {
+				h.pickCommand(ev.Item)
+			},
+		},
+		Variant: ui.SuggestRows,
+		Items:   items,
+	}
+}
+
 func render(m *Model, q *questionView, sendable bool, h handlers) tern.View {
 	main := ui.Nodes(transcript(m, h.approve)...)
 	dock := []tern.Element{}
 	if q != nil {
 		dock = append(dock, questionsNode(q, h))
+	} else if sug := commandSuggestions(m, h); sug != nil {
+		dock = append(dock, sug)
 	}
 	dock = append(dock, composerNode(m, sendable))
 	return tern.View{Main: main, Dock: ui.Nodes(dock...)}

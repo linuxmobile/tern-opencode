@@ -71,6 +71,7 @@ type App struct {
 	questions []*pendingQuestion
 	sendable  bool
 	prompting bool
+	shellSeq  int
 	lastDraft string
 	lastTitle string
 }
@@ -162,10 +163,11 @@ func (a *App) renderLoop(ctx context.Context) {
 				qv = pq.view()
 			}
 			view := render(&a.model, qv, a.sendable && qv == nil, handlers{
-				approve: a.resolveApproval,
-				change:  a.questionSetAnswer,
-				act:     a.questionAction,
-				selectQ: a.questionSelect,
+				approve:     a.resolveApproval,
+				change:      a.questionSetAnswer,
+				act:         a.questionAction,
+				selectQ:     a.questionSelect,
+				pickCommand: a.pickCommand,
 			})
 			title := a.model.Title
 			changed := title != "" && title != a.lastTitle
@@ -992,12 +994,26 @@ func (a *App) cycleMode() {
 func (a *App) submit() error {
 	a.mu.Lock()
 	text := a.model.Draft
-	if text == "" || a.prompting || !a.sendable {
+	if text == "" {
+		a.mu.Unlock()
+		return nil
+	}
+	name, args, local := parseCommand(text)
+	if !local && (a.prompting || !a.sendable) {
 		a.mu.Unlock()
 		return nil
 	}
 	a.lastDraft = text
 	a.model.SetDraft("")
+	if local {
+		prompting := a.prompting
+		a.mu.Unlock()
+		if (name == "clear" || name == "new") && prompting {
+			a.notice("/" + name + ": wait for the current turn to finish")
+			return nil
+		}
+		return a.runLocal(name, args)
+	}
 	a.model.AddUser(text)
 	a.model.Working = true
 	a.prompting = true
