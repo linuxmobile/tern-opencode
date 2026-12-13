@@ -1,6 +1,11 @@
 package ui
 
-// openCodeLogo is the block-letter OpenCode mark the stock TUI draws.
-const openCodeLogo = "█▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█\n" +
-	"█  █ █  █ █▀▀▀ █  █ █    █  █ █  █ █▀▀▀\n" +
-	"▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀"
+// openCodeO is the O of the OpenCode mark, scaled up from the stock TUI's
+// block-letter wordmark.
+const openCodeO = "███▀▀▀▀▀▀███\n" +
+	"███▀▀▀▀▀▀███\n" +
+	"███      ███\n" +
+	"███      ███\n" +
+	"███      ███\n" +
+	"▀▀▀▀▀▀▀▀▀▀▀▀\n" +
+	"▀▀▀▀▀▀▀▀▀▀▀▀"

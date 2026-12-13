@@ -26,7 +26,7 @@ func TestWelcomeNode(t *testing.T) {
 			for _, c := range col.Children {
 				if txt, ok := c.(ui.Text); ok {
 					for _, sp := range txt.Spans {
-						if sp.T == openCodeLogo {
+						if sp.T == openCodeO {
 							sawLogo = true
 						}
 					}

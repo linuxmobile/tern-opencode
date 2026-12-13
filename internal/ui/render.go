@@ -304,8 +304,8 @@ func welcomeNode(m *Model, h handlers) tern.Element {
 		Gap:    ui.GapXS,
 		Children: ui.Nodes(
 			ui.Text{
-				Common: ui.Common{Key: "logo"},
-				Spans:  []ui.Span{{T: openCodeLogo, S: "mono strong"}},
+				Common: ui.Common{Key: "logo", Tone: ui.ToneAccent},
+				Spans:  []ui.Span{{T: openCodeO, S: "mono"}},
 				Wrap:   ui.WrapNone,
 			},
 			ui.Text{
