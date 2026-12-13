@@ -583,6 +583,90 @@ func (m *Model) Move(delta int) {
 	m.Cursor = clamp(m.Cursor+delta, 0, len(m.Runes()))
 }
 
+// draftState is one undo step for the composer draft. Cursor is a
+// rune index, the model's internal unit; UTF-16 offsets exist only
+// at the editor wire boundary (cursor prop, edit events).
+type draftState struct {
+	text   string
+	cursor int
+}
+
+// utf16Len counts UTF-16 code units in s.
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r > 0xFFFF {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
+// utf16Offset returns the UTF-16 offset of rune index r in s,
+// clamped to the end of the text.
+func utf16Offset(s string, r int) int {
+	n := 0
+	i := 0
+	for _, ch := range s {
+		if i >= r {
+			break
+		}
+		if ch > 0xFFFF {
+			n += 2
+		} else {
+			n++
+		}
+		i++
+	}
+	return n
+}
+
+// runeIndexAtUTF16 returns the rune index for UTF-16 offset u in s.
+// An offset inside a surrogate pair rounds down to that rune; past
+// the end clamps to the end.
+func runeIndexAtUTF16(s string, u int) int {
+	if u <= 0 {
+		return 0
+	}
+	n := 0
+	i := 0
+	for _, ch := range s {
+		w := 1
+		if ch > 0xFFFF {
+			w = 2
+		}
+		if n+w > u {
+			return i
+		}
+		n += w
+		i++
+	}
+	return i
+}
+
+// spliceUTF16 replaces UTF-16 range [from, to) of s with ins.
+func spliceUTF16(s string, from, to int, ins string) string {
+	fr := runeIndexAtUTF16(s, from)
+	rr := runeIndexAtUTF16(s, to)
+	if rr < fr {
+		rr = fr
+	}
+	r := []rune(s)
+	if fr > len(r) {
+		fr = len(r)
+	}
+	if rr > len(r) {
+		rr = len(r)
+	}
+	out := make([]rune, 0, len(r)-(rr-fr)+len([]rune(ins)))
+	out = append(out, r[:fr]...)
+	out = append(out, []rune(ins)...)
+	out = append(out, r[rr:]...)
+	return string(out)
+}
+
 func clamp(v, lo, hi int) int {
 	if v < lo {
 		return lo

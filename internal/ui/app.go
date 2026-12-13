@@ -126,7 +126,7 @@ type App struct {
 	sendable      bool
 	prompting     bool
 	shellSeq      int
-	lastDraft     string
+	undoStack     []draftState
 	lastTitle     string
 	logoBlob      string
 	catalogModels []catalogModel
@@ -156,6 +156,7 @@ type pendingQuestion struct {
 	items     []QuestionPrompt
 	answers   map[string]any
 	other     map[string]string
+	otherUndo map[string][]string
 	step      int
 	answer    chan questionAnswer
 	formID    string
@@ -1230,6 +1231,7 @@ func (a *App) questionDecline() {
 // suggestPrompt puts a starter prompt into the composer.
 func (a *App) suggestPrompt(text string) {
 	a.mu.Lock()
+	a.pushUndoLocked()
 	a.model.SetDraft(text)
 	a.mu.Unlock()
 	a.render()
@@ -1372,12 +1374,28 @@ func (a *App) plusAction(act string) {
 }
 
 // insertText inserts text at the caret unless a modal dock is open.
+const maxUndoSteps = 100
+
+// pushUndoLocked records the current draft as one undo step.
+// Caller holds a.mu and is about to mutate the draft.
+func (a *App) pushUndoLocked() {
+	cur := draftState{text: a.model.Draft, cursor: a.model.Cursor}
+	if n := len(a.undoStack); n > 0 && a.undoStack[n-1] == cur {
+		return
+	}
+	a.undoStack = append(a.undoStack, cur)
+	if len(a.undoStack) > maxUndoSteps {
+		a.undoStack = a.undoStack[len(a.undoStack)-maxUndoSteps:]
+	}
+}
+
 func (a *App) insertText(s string) {
 	a.mu.Lock()
 	if a.frontQuestionLocked() != nil || a.picker != nil {
 		a.mu.Unlock()
 		return
 	}
+	a.pushUndoLocked()
 	a.model.Insert(s)
 	a.mu.Unlock()
 	a.render()
@@ -1768,26 +1786,45 @@ func (a *App) handle(input tern.Input) error {
 		return a.submit()
 	case *tern.Edit:
 		a.mu.Lock()
-		if a.modelPicker != nil && strings.HasSuffix(ev.ID, ".model-search") {
-			a.modelPicker.query = ev.Text
-			a.modelPicker.selected = effectiveModelSelected(a.modelPicker, filteredModels(a.modelPicker))
-			a.mu.Unlock()
-			a.render()
-			return nil
-		}
 		if pq := a.frontQuestionLocked(); pq != nil && strings.HasSuffix(ev.ID, ".other") {
-			pq.other[strings.TrimSuffix(ev.ID, ".other")] = ev.Text
+			key := strings.TrimSuffix(ev.ID, ".other")
+			cur := pq.other[key]
+			if ev.Len == utf16Len(cur) {
+				next := spliceUTF16(cur, ev.From, ev.To, ev.Text)
+				if next != cur {
+					if pq.otherUndo == nil {
+						pq.otherUndo = map[string][]string{}
+					}
+					pq.otherUndo[key] = append(pq.otherUndo[key], cur)
+					pq.other[key] = next
+				}
+			}
 		} else if (a.picker != nil || a.modelPicker != nil) && (ev.ID == composerID || strings.HasSuffix(ev.ID, "."+composerID)) {
 			// Keys belong to the open picker's search, not the draft.
-		} else {
-			a.model.Draft = ev.Text
-			a.model.Cursor = ev.Cursor
+		} else if ev.Len == utf16Len(a.model.Draft) {
+			next := spliceUTF16(a.model.Draft, ev.From, ev.To, ev.Text)
+			if next != a.model.Draft {
+				a.pushUndoLocked()
+			}
+			a.model.Draft = next
+			a.model.Cursor = runeIndexAtUTF16(next, ev.Cursor)
 		}
 		a.mu.Unlock()
 		a.render()
 	case *tern.Undo:
 		a.mu.Lock()
-		a.model.SetDraft(a.lastDraft)
+		if pq := a.frontQuestionLocked(); pq != nil && strings.HasSuffix(ev.ID, ".other") {
+			key := strings.TrimSuffix(ev.ID, ".other")
+			if stack := pq.otherUndo[key]; len(stack) > 0 {
+				pq.other[key] = stack[len(stack)-1]
+				pq.otherUndo[key] = stack[:len(stack)-1]
+			}
+		} else if n := len(a.undoStack); n > 0 {
+			prev := a.undoStack[n-1]
+			a.undoStack = a.undoStack[:n-1]
+			a.model.Draft = prev.text
+			a.model.Cursor = clamp(prev.cursor, 0, len(a.model.Runes()))
+		}
 		a.mu.Unlock()
 		a.render()
 	case *tern.Focus:
@@ -2061,6 +2098,7 @@ func (a *App) onKey(k tern.Key) error {
 			return tern.ErrStop
 		case "j":
 			a.mu.Lock()
+			a.pushUndoLocked()
 			a.model.Insert("\n")
 			a.mu.Unlock()
 			a.render()
@@ -2089,12 +2127,14 @@ func (a *App) onKey(k tern.Key) error {
 		return a.submit()
 	case "backspace":
 		a.mu.Lock()
+		a.pushUndoLocked()
 		a.model.Backspace()
 		a.mu.Unlock()
 		a.render()
 		return nil
 	case "delete":
 		a.mu.Lock()
+		a.pushUndoLocked()
 		a.model.DeleteForward()
 		a.mu.Unlock()
 		a.render()
@@ -2133,6 +2173,7 @@ func (a *App) onKey(k tern.Key) error {
 	if text != "" {
 		a.mu.Lock()
 		a.plusOpen = false
+		a.pushUndoLocked()
 		a.model.Insert(text)
 		a.mu.Unlock()
 		a.render()
@@ -2271,7 +2312,7 @@ func (a *App) submit() error {
 		a.mu.Unlock()
 		return nil
 	}
-	a.lastDraft = text
+	a.pushUndoLocked()
 	a.model.SetDraft("")
 	if local {
 		prompting := a.prompting

@@ -600,6 +600,7 @@ func (a *App) runShell(cmdline string) {
 func (a *App) pickCommand(name string) {
 	a.mu.Lock()
 	a.plusOpen = false
+	a.pushUndoLocked()
 	a.model.SetDraft("/" + strings.TrimPrefix(name, "/") + " ")
 	a.mu.Unlock()
 	a.render()

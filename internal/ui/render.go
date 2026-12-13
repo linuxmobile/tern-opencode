@@ -641,6 +641,7 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 	if meter := contextMeter(m); meter != nil {
 		children = append(children, meter)
 	}
+	cursor16 := utf16Offset(m.Draft, m.Cursor)
 	children = append(children,
 		ui.Row{
 			Common: ui.Common{Key: "body", Role: "omp.composer.line"},
@@ -661,7 +662,7 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 				},
 				Field: ui.Field{
 					Text:        m.Draft,
-					Cursor:      new(m.Cursor),
+					Cursor:      &cursor16,
 					Placeholder: ui.T("Ask anything, / for commands, @ for context…"),
 					Sendable:    sendable,
 					Readonly:    readonly,
