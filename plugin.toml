@@ -1,0 +1,8 @@
+schema = 1
+id = "opencode"
+name = "OpenCode"
+version = "0.1.0"
+description = "OpenCode in Tern, on the way to a native surface like omp."
+icon = "sparkles"
+host = "host.luau"
+window = "window.luau"
