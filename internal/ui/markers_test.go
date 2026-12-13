@@ -175,9 +175,15 @@ func TestComposerPartMarkers(t *testing.T) {
 		if sel, ok := child.(ui.Select); ok {
 			parts[sel.Key] = sel.Props["composerPart"]
 		}
+		if btn, ok := child.(ui.Button); ok {
+			parts[btn.Key] = btn.Props["composerPart"]
+		}
 	}
-	if parts["omp.composer.model"] != "model" || parts["omp.composer.effort"] != "effort" {
-		t.Fatalf("select parts = %v", parts)
+	if parts["omp.composer.model"] != "model" {
+		t.Fatalf("bar parts = %v, want model marker on the model button", parts)
+	}
+	if v, ok := parts["omp.composer.effort"]; ok && v != nil {
+		t.Fatalf("effort part in bar = %v, want none (effort lives in the panel)", v)
 	}
 	if v, ok := parts["omp.composer.mode"]; ok && v != nil {
 		t.Fatalf("mode part = %v, want none", v)

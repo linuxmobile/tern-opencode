@@ -288,7 +288,7 @@ func variantTitle(id string) string {
 // effortOption builds the effort config option for one model, mirroring
 // the ACP layer: variant ids in order, "default" deduplicated in place.
 func effortOption(models []catalogModel, advertised string) (acp.ConfigOption, bool) {
-	sep := strings.LastIndex(advertised, "/")
+	sep := strings.Index(advertised, "/")
 	if sep < 0 {
 		return acp.ConfigOption{}, false
 	}

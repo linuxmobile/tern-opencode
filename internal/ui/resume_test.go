@@ -78,7 +78,7 @@ func TestResumePickerFilterAndKeys(t *testing.T) {
 func TestResumePickerRendersInLayer(t *testing.T) {
 	rv := &resumeView{items: []resumeItem{{ID: "s1", Title: "Alpha work", Detail: "2026-12-12 10:00"}}, selected: "s1"}
 	h := handlers{pickResume: func(string) {}, resumeSelect: func(string) {}}
-	view := render(&Model{Dir: "/tmp/ws"}, nil, rv, true, h, nil)
+	view := render(&Model{Dir: "/tmp/ws"}, nil, rv, nil, true, h, nil)
 	nodes, ok := view.Layer.(tern.Nodes)
 	if !ok || len(nodes) != 1 {
 		t.Fatalf("layer = %T", view.Layer)

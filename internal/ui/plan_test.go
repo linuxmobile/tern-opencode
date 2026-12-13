@@ -82,7 +82,7 @@ func TestPlanHUDVisibility(t *testing.T) {
 	h := handlers{}
 	m := &Model{Dir: "/tmp/ws"}
 	m.SetPlan([]planItem{{Text: "one", Status: "in_progress"}})
-	view := render(m, nil, nil, true, h, nil)
+	view := render(m, nil, nil, nil, true, h, nil)
 	found := false
 	for _, child := range view.Dock.(tern.Nodes) {
 		if cl, ok := child.(ui.Checklist); ok && cl.Mode == ui.ChecklistHUD {
@@ -93,7 +93,7 @@ func TestPlanHUDVisibility(t *testing.T) {
 		t.Fatal("HUD missing while plan unfinished")
 	}
 	m.SetPlan([]planItem{{Text: "one", Status: "completed"}})
-	view = render(m, nil, nil, true, h, nil)
+	view = render(m, nil, nil, nil, true, h, nil)
 	for _, child := range view.Dock.(tern.Nodes) {
 		if cl, ok := child.(ui.Checklist); ok && cl.Mode == ui.ChecklistHUD {
 			t.Fatal("HUD shown with finished plan")

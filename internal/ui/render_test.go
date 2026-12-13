@@ -191,15 +191,15 @@ func TestBarShortModelLabels(t *testing.T) {
 	row := barNode(m, h).(ui.Row)
 	found := false
 	for _, child := range row.Children {
-		if sel, ok := child.(ui.Select); ok && sel.Key == "omp.composer.model" {
+		if btn, ok := child.(ui.Button); ok && btn.Key == "omp.composer.model" {
 			found = true
-			if sel.Placeholder != "y-z-long-model" {
-				t.Fatalf("placeholder = %q, want shortened id", sel.Placeholder)
+			if btn.Text != "y-z-long-model" {
+				t.Fatalf("label = %q, want shortened id", btn.Text)
 			}
 		}
 	}
 	if !found {
-		t.Fatal("model select missing")
+		t.Fatal("model button missing")
 	}
 }
 
@@ -208,20 +208,28 @@ func TestBarOrderAndUsageSegment(t *testing.T) {
 	h := handlers{setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
 	row := barNode(m, h).(ui.Row)
 	var keys []string
-	var usage string
+	var usage, modelLabel string
 	for _, child := range row.Children {
 		switch c := child.(type) {
 		case ui.Select:
 			keys = append(keys, c.Key)
+		case ui.Button:
+			keys = append(keys, c.Key)
+			if c.Key == "omp.composer.model" {
+				modelLabel = c.Text
+			}
 		case ui.Text:
 			if c.Key == "bar-usage" && len(c.Spans) > 0 {
 				usage = c.Spans[0].T
 			}
 		}
 	}
-	want := "omp.composer.model,omp.composer.effort,omp.composer.mode"
+	want := "bar-plus,omp.composer.model,omp.composer.mode"
 	if strings.Join(keys, ",") != want {
 		t.Fatalf("bar order = %v, want %s", keys, want)
+	}
+	if modelLabel != "M · High" {
+		t.Fatalf("model button label = %q, want model · effort combined", modelLabel)
 	}
 	if usage != "24% · 240k/1M · $1.23" {
 		t.Fatalf("usage = %q", usage)
@@ -293,7 +301,7 @@ func TestRenderCompletionIsOverlay(t *testing.T) {
 	h := handlers{suggest: func(string) {}, cycleMode: func() {}, plusToggle: func() {}, plusPick: func(string) {}}
 	m := &Model{Dir: "/tmp/ws"}
 	m.SetDraft("/h")
-	view := render(m, nil, nil, true, h, nil)
+	view := render(m, nil, nil, nil, true, h, nil)
 	layerNodes, ok := view.Layer.(tern.Nodes)
 	if !ok || len(layerNodes) != 1 {
 		t.Fatalf("layer = %T", view.Layer)
@@ -306,11 +314,11 @@ func TestRenderCompletionIsOverlay(t *testing.T) {
 		t.Fatalf("overlay role = %q", overlay.Role)
 	}
 	m.SetDraft("hello")
-	if view := render(m, nil, nil, true, h, nil); view.Layer != nil {
+	if view := render(m, nil, nil, nil, true, h, nil); view.Layer != nil {
 		t.Fatalf("plain draft layer = %T", view.Layer)
 	}
 	h.plusOpen = true
-	if view := render(m, nil, nil, true, h, nil); view.Layer == nil {
+	if view := render(m, nil, nil, nil, true, h, nil); view.Layer == nil {
 		t.Fatal("plus menu layer missing")
 	}
 }

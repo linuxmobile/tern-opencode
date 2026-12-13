@@ -78,13 +78,17 @@ func TestBarNodeSelects(t *testing.T) {
 		t.Fatalf("bar node type %T", barNode(m, h))
 	}
 	var selects int
+	modelBtn := false
 	for _, c := range row.Children {
 		if _, ok := c.(ui.Select); ok {
 			selects++
 		}
+		if b, ok := c.(ui.Button); ok && b.Key == "omp.composer.model" {
+			modelBtn = true
+		}
 	}
-	if selects != 2 {
-		t.Fatalf("selects = %d (mode, model expected; effort falls back to badge)", selects)
+	if selects != 1 || !modelBtn {
+		t.Fatalf("selects = %d modelBtn=%v (mode select + model button expected; effort lives in the panel)", selects, modelBtn)
 	}
 	// Without options the model/mode fall back to badges; plus is a button.
 	if btn, ok := row.Children[0].(ui.Button); !ok || btn.Icon != ui.IconPlus {

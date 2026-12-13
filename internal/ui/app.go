@@ -84,6 +84,8 @@ type App struct {
 	approvals       []*pendingApproval
 	questions       []*pendingQuestion
 	picker          *resumeView
+	modelPicker     *modelPickerView
+	providerNames   map[string]string
 
 	childSurface  *tern.Surface
 	detailSurface *tern.Surface
@@ -254,6 +256,7 @@ func (a *App) renderLoop(ctx context.Context) {
 			if a.picker != nil {
 				pv = a.picker
 			}
+			mv := a.modelPicker
 			h := handlers{
 				approve:      a.resolveApproval,
 				change:       a.questionSetAnswer,
@@ -280,6 +283,10 @@ func (a *App) renderLoop(ctx context.Context) {
 				setModel:     func(v string) { a.setConfigArg("model", v) },
 				setMode:      func(v string) { a.setModeArg(v) },
 				setEffort:    func(v string) { a.setConfigArg("effort", v) },
+				openModels:   a.openModelPicker,
+				modelSelect:  a.modelSelect,
+				modelPick:    a.modelActivate,
+				modelEffort:  a.modelEffortPick,
 				sendNow:      func() { _ = a.submit() },
 				stopTurn:     a.cancelPrompt,
 				cycleMode:    a.cycleMode,
@@ -287,7 +294,7 @@ func (a *App) renderLoop(ctx context.Context) {
 				version:      a.opts.Version,
 				logoBlob:     a.logoBlob,
 			}
-			view := render(&a.model, qv, pv, a.sendable && qv == nil && pv == nil, h, pending)
+			view := render(&a.model, qv, pv, mv, a.sendable && qv == nil && pv == nil && mv == nil, h, pending)
 			var childView tern.View
 			childSF := a.childSurface
 			hasChild := childSF != nil
@@ -309,7 +316,7 @@ func (a *App) renderLoop(ctx context.Context) {
 			if changed {
 				a.lastTitle = title
 			}
-			modalOpen := qv != nil || pv != nil || a.viewingChild != "" || a.detailToolID != ""
+			modalOpen := qv != nil || pv != nil || mv != nil || a.viewingChild != "" || a.detailToolID != ""
 			wantFocus := !modalOpen && (a.focusPending || a.wasModalOpen)
 			if wantFocus {
 				a.focusPending = false
@@ -1263,7 +1270,7 @@ func optionChoices(o acp.ConfigOption) []configChoice {
 				} else if !strings.HasPrefix(detail, provider) {
 					detail = provider + " · " + detail
 				}
-			} else if i := strings.LastIndex(label, "/"); i > 0 && !strings.Contains(label, " ") {
+			} else if i := strings.Index(label, "/"); i > 0 && !strings.Contains(label, " ") {
 				provider := label[:i]
 				label = label[i+1:]
 				if detail == "" {
@@ -1399,6 +1406,12 @@ func (a *App) applyCatalog(cat *catalogData) {
 	a.mu.Lock()
 	a.catalogDone = true
 	a.catalogModels = cat.Models
+	if len(cat.Providers) > 0 {
+		a.providerNames = make(map[string]string, len(cat.Providers))
+		for _, p := range cat.Providers {
+			a.providerNames[p.ID] = p.Name
+		}
+	}
 	a.model.Skills = mergeSkills(a.model.Skills, catalogSkills)
 	for _, o := range opts {
 		switch o.ID {
@@ -1686,7 +1699,7 @@ func (a *App) focusEditor(id string) {
 		return
 	}
 	a.mu.Lock()
-	blocked := a.picker != nil || a.viewingChild != "" || a.detailToolID != ""
+	blocked := a.picker != nil || a.modelPicker != nil || a.viewingChild != "" || a.detailToolID != ""
 	sf := a.surface
 	a.mu.Unlock()
 	if blocked || sf == nil || sf.Closed() {
@@ -1777,6 +1790,30 @@ func (a *App) onKey(k tern.Key) error {
 			a.frontApproval("always", "always")
 		case "n", "escape":
 			a.frontApproval("deny", "")
+		}
+		return nil
+	}
+
+	if a.hasModelPicker() {
+		switch name {
+		case "escape":
+			a.closeModelPicker()
+		case "up":
+			a.modelMove(-1)
+		case "down":
+			a.modelMove(1)
+		case "enter":
+			a.modelActivate("")
+		case "tab", "right":
+			a.modelCycleEffort(1)
+		case "left":
+			a.modelCycleEffort(-1)
+		case "backspace":
+			a.modelType("", true)
+		default:
+			if text != "" && !ctrl {
+				a.modelType(text, false)
+			}
 		}
 		return nil
 	}
@@ -2337,7 +2374,7 @@ func (a *App) subscribeEvents(ctx context.Context, client *opserver.Client) {
 // child drill-in owns the surface. Shared by the DB watch and SSE.
 func (a *App) triggerWatchReload() {
 	sid := a.getSession()
-	if sid == "" || a.isPrompting() || a.hasPicker() || a.hasQuestion() {
+	if sid == "" || a.isPrompting() || a.hasPicker() || a.hasModelPicker() || a.hasQuestion() {
 		return
 	}
 	a.mu.Lock()

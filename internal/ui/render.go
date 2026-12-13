@@ -106,6 +106,10 @@ type handlers struct {
 	setModel     func(v string)
 	setMode      func(v string)
 	setEffort    func(v string)
+	openModels   func()
+	modelSelect  func(id string)
+	modelPick    func(id string)
+	modelEffort  func(id string)
 	sendNow      func()
 	stopTurn     func()
 	cycleMode    func()
@@ -850,14 +854,40 @@ func contextMeter(m *Model) tern.Element {
 	}
 }
 
+// modelButton is the bar's model+effort button; it opens the
+// grouped model panel. Without a catalog it degrades to the
+// placeholder badge.
+func modelButton(m *Model, h handlers) []tern.Element {
+	if len(m.ModelOpts) == 0 {
+		return configSelect("omp.composer.model", m.Model, m.ModelOpts, h.setModel, true)
+	}
+	label := shortModelLabel(m)
+	if len(m.EffortOpts) > 0 && m.Effort != "" {
+		label += " · " + variantTitle(m.Effort)
+	}
+	return []tern.Element{ui.Button{
+		Common: ui.Common{
+			Key:   "omp.composer.model",
+			Role:  "topencode.composer.model",
+			Title: "Model and effort",
+			Props: map[string]any{"composerPart": "model"},
+			OnClick: func(*tern.Action) {
+				if h.openModels != nil {
+					h.openModels()
+				}
+			},
+		},
+		Text:    label,
+		Icon:    ui.IconSparkle,
+		Variant: ui.ButtonQuiet,
+	}}
+}
+
 // barNode renders the composer control bar: + menu, model,
 // effort, mode, then the usage/cost segment pinned right.
 func barNode(m *Model, h handlers) tern.Element {
 	children := []tern.Element{plusButton(h)}
-	children = append(children, configSelect("omp.composer.model", m.Model, m.ModelOpts, h.setModel, true)...)
-	if len(m.EffortOpts) > 0 || m.Model == "" {
-		children = append(children, configSelect("omp.composer.effort", m.Effort, m.EffortOpts, h.setEffort, false)...)
-	}
+	children = append(children, modelButton(m, h)...)
 	children = append(children, configSelect("omp.composer.mode", m.Mode, m.ModeOpts, h.setMode, false)...)
 	if txt := barUsageText(m); txt != "" {
 		children = append(children, ui.Text{Common: ui.Common{Key: "bar-spacer", Grow: 1}})
@@ -915,7 +945,7 @@ func shortModelLabel(m *Model) string {
 		}
 	}
 	label := m.Model
-	if i := strings.LastIndex(label, "/"); i > 0 && !strings.Contains(label, " ") {
+	if i := strings.Index(label, "/"); i > 0 && !strings.Contains(label, " ") {
 		label = label[i+1:]
 	}
 	return label
@@ -1049,6 +1079,127 @@ func resumePicker(rv *resumeView, h handlers) tern.Element {
 	}
 }
 
+// modelEffortPreview is the panel's below-list pane: the selected
+// model's effort chips, applied on click.
+func modelEffortPreview(mv *modelPickerView, h handlers) []tern.Element {
+	it := mv.item(effectiveModelSelected(mv, filteredModels(mv)))
+	if it == nil {
+		return nil
+	}
+	line := ui.Text{
+		Common: ui.Common{Key: "model-preview-line"},
+		Spans: []ui.Span{
+			{T: it.Label, S: "strong"},
+			{T: " · " + it.Provider, S: "muted"},
+		},
+		Wrap: ui.WrapNone,
+	}
+	if len(it.Efforts) == 0 {
+		return []tern.Element{line}
+	}
+	chips := make([]tern.Element, 0, len(it.Efforts))
+	for _, id := range it.Efforts {
+		id := id
+		variant := ui.ButtonQuiet
+		if id == mv.effort {
+			variant = ui.ButtonPrimary
+		}
+		chips = append(chips, ui.Button{
+			Common: ui.Common{
+				Key:   "effort-" + id,
+				Props: map[string]any{"composerPart": "effort"},
+				OnClick: func(*tern.Action) {
+					if h.modelEffort != nil {
+						h.modelEffort(id)
+					}
+				},
+			},
+			Text:    variantTitle(id),
+			Variant: variant,
+		})
+	}
+	return []tern.Element{line, ui.Row{Common: ui.Common{Key: "model-efforts"}, Gap: ui.GapSM, Wrap: true, Children: ui.Nodes(chips...)}}
+}
+
+// modelPickerNode renders the grouped model panel in the layer.
+func modelPickerNode(mv *modelPickerView, h handlers) tern.Element {
+	filtered := filteredModels(mv)
+	items := make([]ui.PickerItem, 0, len(filtered))
+	order := make([]ui.OrderEntry, 0, len(filtered)+4)
+	lastProvider := ""
+	providerIdx := map[string]int{}
+	for _, it := range filtered {
+		if it.ProviderID != lastProvider {
+			count := 0
+			order = append(order, ui.OrderEntry{Group: it.ProviderID, Label: ui.T(it.Provider), Count: &count})
+			providerIdx[it.ProviderID] = len(order) - 1
+			lastProvider = it.ProviderID
+		}
+		idx := providerIdx[it.ProviderID]
+		*order[idx].Count++
+		order = append(order, ui.OrderEntry{ID: it.Value})
+		facts := map[string]any{}
+		if it.Context > 0 {
+			facts["ctx"] = ui.T(shortContext(it.Context))
+		}
+		if it.HasPrice {
+			if it.Free {
+				facts["price"] = ui.T("Free")
+			} else {
+				facts["price"] = ui.T(fmt.Sprintf("$%g/$%g", it.PriceIn, it.PriceOut))
+			}
+		}
+		detail := it.Value
+		if detail == it.Label {
+			detail = ""
+		}
+		items = append(items, ui.PickerItem{
+			ID:     it.Value,
+			Label:  ui.T(it.Label),
+			Detail: ui.T(detail),
+			Icon:   ui.IconSparkle,
+			Facts:  facts,
+		})
+	}
+	query := mv.query
+	total := len(mv.items)
+	var current []string
+	if mv.current != "" {
+		current = []string{mv.current}
+	}
+	return ui.Picker{
+		PickerCommon: ui.PickerCommon{
+			Key:  "model-picker",
+			Role: "topencode.model.picker",
+			OnSelect: func(ev *tern.Select) {
+				h.modelSelect(ev.Item)
+			},
+			OnActivate: func(ev *tern.Activate) {
+				h.modelPick(ev.Item)
+			},
+		},
+		Size:        ui.SizeLG,
+		Preview:     ui.PaneBelow,
+		Title:       ui.T("Model"),
+		Subtitle:    ui.T("effort below · tab cycles"),
+		Icon:        ui.IconSparkle,
+		Query:       &query,
+		Placeholder: "Search models…",
+		Noun:        "model",
+		Selected:    effectiveModelSelected(mv, filtered),
+		Current:     current,
+		Total:       &total,
+		Items:       items,
+		Order:       order,
+		Columns: []ui.PickerColumn{
+			{ID: "ctx", Head: "Context"},
+			{ID: "price", Head: "$/M"},
+		},
+		Empty:    ui.T("No models match"),
+		Children: ui.Nodes(modelEffortPreview(mv, h)...),
+	}
+}
+
 // trayNode renders the dock tray of subagent cards, feature-gated.
 func trayNode(cards []trayCard, m *Model, h handlers) tern.Element {
 	mainState := "idle"
@@ -1104,7 +1255,7 @@ func trayNode(cards []trayCard, m *Model, h handlers) tern.Element {
 	}
 }
 
-func render(m *Model, q *questionView, rv *resumeView, sendable bool, h handlers, pending []stagedAttachment) tern.View {
+func render(m *Model, q *questionView, rv *resumeView, mv *modelPickerView, sendable bool, h handlers, pending []stagedAttachment) tern.View {
 	main := ui.Nodes(transcript(m, h)...)
 	dock := []tern.Element{}
 	var layer tern.Element
@@ -1113,6 +1264,8 @@ func render(m *Model, q *questionView, rv *resumeView, sendable bool, h handlers
 		dock = append(dock, questionsNode(q, h))
 	case rv != nil:
 		layer = resumePicker(rv, h)
+	case mv != nil:
+		layer = modelPickerNode(mv, h)
 	default:
 		if sug := fileSuggestions(m, h); sug != nil {
 			layer = popupOverlay("complete", sug)
