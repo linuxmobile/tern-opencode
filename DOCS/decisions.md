@@ -652,3 +652,19 @@ superseded ones get a strike-through note pointing at the replacement.
   rendered lost/invisible in the real split layout (D25);
   the anchored picker is Tern's own completion surface and
   renders identically in harness and real panes.
+
+## D33. Mechanical cleanup: rune-safe cuts, catalog-only modes
+
+- **Decision:** Byte-slice truncations that could split UTF-8
+  (tray lines, resume titles/dates, report message, shell
+  output tail) go through `truncateRunes`/`tailBytes`.
+  `nextMode` with no catalog options keeps the current mode
+  instead of hardcoding a `build`/`plan` pair. Dead CSS
+  (the never-emitted `topencode.model.rail` rules) deleted;
+  the bar `order` rules stay — harness-verified the send
+  button slides before the cwd text without them.
+  `Messages` errors after 32 pages instead of silently
+  truncating a transcript.
+- **Why:** Mojibake mid-character, a phantom mode pair when
+  the catalog is absent, and silent transcript loss are all
+  correctness issues hiding in "cosmetic" code.
