@@ -255,3 +255,25 @@ superseded ones get a strike-through note pointing at the replacement.
   Fold-thinking switch, or the under-thought md rail);
   `composerPart="mode"` (not a valid part; the select keeps its
   role only).
+
+## D16. The `+` block chooser is Luau-block territory; TSP companions use commands, binds, and the Files button
+
+- **Decision:** OpenCode does not appear in the tab bar's `+` block
+  chooser, and no spawn takeover is attempted. Instead the window
+  half carries the visible affordances: palette commands with
+  default keybinds (`ctrl+alt+o` new chat, `ctrl+alt+r` resume
+  picker), a Files-pane header button opening a chat in the pane's
+  folder, and a Review Changes command delegating to Tern's
+  built-in `review_changes`.
+- **Why:** The chooser lists block *kinds* — built-ins plus plugin
+  `[[blocks]]`, each of which must be implemented in Luau
+  (`tern.block.define`). Our surface is a Go TSP program (D9); a
+  Luau block cannot hand its pane to the companion, and proxying
+  TSP frames through Luau would reimplement the companion. The
+  precedent agrees: tern-agy (same architecture) declares no
+  blocks (verified against its upstream `plugin.toml`).
+- **Rejected:** rewriting the chat as a Luau block (loses the Go
+  companion, ACP client and catalog work for one menu slot);
+  rewriting the spawn filter to substitute topencode for omp in
+  agent blocks (agy-tern's trick — replaces the user's built-in
+  agent everywhere, against D6 coexistence).

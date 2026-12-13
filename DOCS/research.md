@@ -210,3 +210,28 @@ Blind spots the references leave open, which this plugin owns:
   `--continue`, wrong with multiple sessions per folder).
 - Rich transcript rendering of OpenCode history (projects indexes text
   only; no tool/reasoning/diff rendering anywhere).
+
+## 5. Native Tern tools (window integrations)
+
+The `scripts/*` doc pages are control-harness command families, but the
+features behind them are window built-ins. From `window.luau` they are
+reachable as commands (`cx:command`), actions (`cx:action`, `tern.bind`),
+or typed sub-APIs (`cx.git`, `cx.docs`, `cx.agents`, `cx.board`, …). The
+companion (a TSP program) cannot invoke them; the window half brokers.
+
+| Native tool | Integration | Status |
+| --- | --- | --- |
+| `review_changes` / git block | Palette command delegates to the built-in (focused pane's checkout) | Adopted |
+| Files pane | Header button opens an OpenCode chat in the pane's folder (`tern.files.button`) | Adopted |
+| Palette/keymap | `keys` on commands: `ctrl+alt+o` new chat, `ctrl+alt+r` resume | Adopted |
+| `cx.git` (status/log/diff/stage/commit/branches) | Could power `/diff` and commit flows later; mutation stays behind explicit user commands, never automatic | Deferred |
+| `cx.docs` (open-doc read/write) | Could attach the focused editor's buffer to a chat; needs a window↔companion prompt bridge (Carly exports are one-way in) | Deferred |
+| `send_selection_to_agent` | Tern-side; targets agent blocks — ours is `Chat: true`, verify it lands in our composer | Verify opportunistically |
+| Notebook/board/database/browser blocks | No ACP counterpart; Carly exports already let Carly open chats beside them | None (by design) |
+| `+` block chooser (tab bar) | Lists Luau block kinds (`[[blocks]]` + `tern.block.define`) only. A TSP companion cannot appear there without reimplementing the chat in Lua; tern-agy declares no blocks either (verified upstream). Spawn-filter takeover of the agent entry (agy-tern's trick) rejected: it replaces omp for everyone | Documented, equivalents adopted instead |
+
+The UI-builder reference (`reference/ui.html`) mirrors the Go SDK struct
+for struct (the companion is the Go context). Luau-only builders with no
+Go counterpart: `diagnostic`, `overflow`, `path`/`link` span helpers,
+and every `tern.parse.*` helper — where the companion needs one (path
+hrefs, diffstats) it builds the same shapes directly.

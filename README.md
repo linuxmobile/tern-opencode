@@ -43,8 +43,14 @@ shows **Building topencode…** until it is ready.
 - Type `opencode` in any Tern pane: the native chat opens.
 - `opencode --plain`, `TERN_TSP=0 opencode`, or any non-chat subcommand
   (`opencode run`, `opencode auth`, …) stays the stock CLI.
-- Palette (group **OpenCode**): **New Chat**, **Split Chat**, **Resume Last
-  Chat**, **Rebuild Companion**.
+- Palette (group **OpenCode**): **New Chat** (`ctrl+alt+o`), **Split Chat**,
+  **Resume Chat…** (`ctrl+alt+r`), **Resume Last Chat**, **Review Changes**
+  (Tern's native git review of the focused pane), **Rebuild Companion**.
+- The Files pane header carries an **OpenCode Chat** button that opens a
+  chat in the folder the pane shows.
+- The tab bar's `+` block chooser lists Luau block kinds only, so the
+  native surface can't appear there; the binds and Files button above are
+  the one-step equivalents.
 - `topencode --help` shows the surface's own flags.
 
 ## Not this plugin
