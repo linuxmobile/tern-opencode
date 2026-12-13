@@ -318,3 +318,33 @@ superseded ones get a strike-through note pointing at the replacement.
   coupling and a second prompt path for a background concern);
   `sqlite3` CLI queries instead of stat (precise per-session
   signal, but an external binary dependency for a coarse flag).
+  *(The SSE rejection was revisited at explicit user request —
+  see D19.)*
+
+## D19. Migrate to the shared service over HTTP+SSE (staged)
+
+- **Decision:** Move the control plane from a private `opencode
+  acp` subprocess to the user's running opencode service (the
+  instance Rune/TUI/mobile share), over the v2 `/api` surface:
+  REST for sessions/config/prompts/permissions, SSE
+  (`/api/event`) for realtime deltas. Staged: (1) SSE read-mirror
+  as merge-reload trigger alongside ACP (done); (2) event-driven
+  transcript mapping replacing ACP notifications; (3) prompt,
+  permission, question, and config writes via REST, ACP retired
+  (spawn-own-`serve` remains the no-service fallback, same client).
+  Discovery reads `service.json` (url, pid, password) and verifies
+  pid liveness; this amends D7 to the extent of that one
+  per-service password — provider credentials (`auth.json`) stay
+  unread, and user config stays unwritten.
+- **Why:** The private-ACP isolation (D2) makes cross-client sync
+  impossible in principle — proven live twice (frozen session list,
+  invisible external turns). Rune and the mobile clients are
+  realtime precisely because they share one server and fold SSE
+  deltas; the user asked for that behaviour explicitly. Stage 1
+  verified live against the running service: full v2 event
+  sequence for an external turn, mirrored into the pane.
+- **Cost accepted:** v1/v2 API churn becomes ours (pinned to v2
+  `/api`, which the catalog already uses); SSE drops need REST
+  snapshot resync (merge-append from D18-era work serves);
+  service lifecycle edges (stale record, service restart) need
+  reconnect logic the ACP pipe never had.
