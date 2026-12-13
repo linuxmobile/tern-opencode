@@ -442,7 +442,9 @@ func barNode(m *Model, h handlers) tern.Element {
 	children := []tern.Element{plusSelect(h)}
 	children = append(children, configSelect("topencode.composer.mode", m.Mode, m.ModeOpts, h.setMode, false)...)
 	children = append(children, configSelect("topencode.composer.model", m.Model, m.ModelOpts, h.setModel, true)...)
-	children = append(children, configSelect("topencode.composer.effort", m.Effort, m.EffortOpts, h.setEffort, false)...)
+	if len(m.EffortOpts) > 0 || m.Model == "" {
+		children = append(children, configSelect("topencode.composer.effort", m.Effort, m.EffortOpts, h.setEffort, false)...)
+	}
 	children = append(children, ui.Spinner{Common: ui.Common{Role: "topencode.composer.working", Hidden: !m.Working}})
 	if ctx := contextText(m); ctx != "" {
 		children = append(children, ui.Badge{Common: ui.Common{Role: "topencode.composer.context", Grow: 1}, Text: ctx})
