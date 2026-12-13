@@ -425,3 +425,24 @@ superseded ones get a strike-through note pointing at the replacement.
   anchors send in the bar corner. Duplicated context text in bar
   and meter disagreed in rounding and invited the cumulative
   348M misread (session-record tokens are lifetime totals, D20).
+
+## D23. Small anchored model panel; Tab autocompletes
+
+- **Decision:** The model panel is a small `ui.Overlay` anchored
+  above the bar's model button (full hierarchical node id;
+  a bare key leaves the overlay `lost`), not a layer sheet:
+  search head with counts, one suggestions list (Favorites,
+  Recent, then provider groups — rows carry effort/price detail,
+  `★`/`✓` markers, no number keycaps), effort chips and key
+  hints in the footer. ↑/↓ navigate, ←/→ cycle effort, Ctrl+F
+  toggles favorite, Enter applies; Tab is deliberately unused
+  inside the panel. Recent (cap 12, newest first) and favorites
+  persist in companion state (`model-history.json` in the plugin
+  data dir), recorded on panel applies, `/model`, and session
+  loads. In the composer, Tab accepts the first `/` or `@`
+  completion (autocomplete instead of digit-picking); digit
+  keys remain only for the `+` menu.
+- **Why:** Rune's selector is a compact anchored popover and the
+  user asked for that shape, recent support like omp's, arrows
+  over Tab in the panel, and Tab reserved for command completion
+  rather than `1`-style picking (D13 amended accordingly).
