@@ -872,3 +872,23 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Why:** At bar scale, 2px reads as sloppiness; measured
   ink centers now coincide across plus, model, effort,
   and mode.
+
+## D45. Prompts submitted while busy are queued, not dropped
+
+- **Decision:** Enter (or the editor `send` action) while a
+  turn runs captures the prompt — attachments included,
+  collected at queue time — into a local queue shown as
+  removable pills in the dock (`chatPart="queue"`). Each
+  turn finish (`finishPrompt`, the single drain point for
+  SSE idle, the done-watcher safety net, and ACP returns)
+  pops one queued prompt: user bubble appended, prompt sent.
+  Clicking a pill removes that queued prompt.
+- **Why:** Previously `submit()` returned silently while
+  `prompting`, so a message typed during a long turn could
+  not be sent at all — the user had to wait, then re-Enter.
+  Queueing is the native chat contract (cf. Rune's queued
+  prompts) and the editor's `sendable` flag correctly stays
+  true while busy; only sendability-gating was wrong.
+- **Verified:** harness — prompt sent while busy shows the
+  pill, clears the draft, and auto-sends at turn end
+  (second reply received with no further input).
