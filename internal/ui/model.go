@@ -81,6 +81,7 @@ type Entry struct {
 	ID          string
 	Title       string
 	Text        string
+	Button      string
 	Tool        *Tool
 	Diffs       []entryDiff
 	Attachments []entryAttachment

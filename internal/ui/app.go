@@ -83,6 +83,9 @@ type App struct {
 	childModel   Model
 	viewingChild string
 	resolving    map[string]bool
+	reconnecting bool
+	appDead      bool
+	lastRetry    string
 	sendable     bool
 	prompting    bool
 	shellSeq     int
@@ -160,6 +163,9 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 	go app.renderLoop(ctx)
 	app.render()
 	err = sess.Run(ctx, app.handle)
+	app.mu.Lock()
+	app.appDead = true
+	app.mu.Unlock()
 	app.reportState("clear", "", "")
 	return err
 }
@@ -198,6 +204,7 @@ func (a *App) renderLoop(ctx context.Context) {
 				pickResume:  a.pickResume,
 				openChild:   a.openChild,
 				closeChild:  a.closeChild,
+				reconnect:   a.reconnect,
 			}
 			view := render(&a.model, qv, pv, a.sendable && qv == nil && pv == nil, h, pending)
 			var childView tern.View
@@ -229,12 +236,14 @@ func (a *App) startClient(ctx context.Context) {
 	if err != nil {
 		debugf("client: start error: %v", err)
 		a.reportState("error", "", err.Error())
+		a.showReconnectCard("OpenCode ACP could not start: " + err.Error())
 		a.startErr <- err
 		return
 	}
 	a.setClient(client)
 	client.SetUpdateHandler(a.onUpdate)
 	client.SetReverseHandler(a.onReverse)
+	client.SetCloseHandler(func() { a.onClientClosed(client) })
 	if debugFile != nil {
 		client.Record(debugFile)
 	}
@@ -242,6 +251,7 @@ func (a *App) startClient(ctx context.Context) {
 	if _, err := client.Initialize(ctx); err != nil {
 		debugf("client: initialize error: %v", err)
 		a.reportState("error", "", err.Error())
+		a.showReconnectCard("OpenCode ACP could not initialize: " + err.Error())
 		a.startErr <- err
 		return
 	}
@@ -341,6 +351,9 @@ func (a *App) onUpdate(u acp.Update) {
 	resolveTool := ""
 	switch b.Kind {
 	case "agent_message_chunk":
+		if !isChild {
+			a.lastRetry = ""
+		}
 		if blk := b.Chunk(); blk != nil {
 			m.AppendChunk(EntryReply, b.MessageID, blk.Text)
 		}
@@ -387,11 +400,21 @@ func (a *App) onUpdate(u acp.Update) {
 				defer a.savePaneState()
 			}
 		}
+		if !isChild {
+			if text := retryNotice(b.Meta); text != "" && text != a.lastRetry {
+				a.lastRetry = text
+				m.AddNotice("Retrying: " + text)
+			}
+		}
 	case "usage_update":
 		m.ContextUsed = b.Used
 		m.ContextSize = b.Size
 		if b.Cost != nil {
 			m.Cost = b.Cost.Amount
+		}
+	default:
+		if isCompactionKind(b.Kind) {
+			m.AddNotice(compactionText(b.Kind))
 		}
 	}
 	a.mu.Unlock()
@@ -1207,17 +1230,34 @@ func (a *App) submit() error {
 	return nil
 }
 
-func (a *App) runPrompt(blocks []acp.Block) {
-	var client *acp.Client
+// waitClient returns the live client, waiting out the initial start.
+func (a *App) waitClient() (*acp.Client, error) {
+	if c := a.getClient(); c != nil {
+		return c, nil
+	}
 	select {
-	case client = <-a.started:
-		a.started <- client
+	case c := <-a.started:
+		a.started <- c
+		if live := a.getClient(); live != nil {
+			return live, nil
+		}
+		return c, nil
 	case err := <-a.startErr:
 		a.startErr <- err
-		a.finishPrompt("ACP unavailable: " + err.Error())
-		return
+		return nil, err
 	case <-time.After(30 * time.Second):
-		a.finishPrompt("ACP start timed out")
+		return nil, errors.New("ACP start timed out")
+	}
+}
+
+func (a *App) runPrompt(blocks []acp.Block) {
+	client, err := a.waitClient()
+	if err != nil {
+		if err.Error() == "ACP start timed out" {
+			a.finishPrompt(err.Error())
+		} else {
+			a.finishPrompt("ACP unavailable: " + err.Error())
+		}
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())

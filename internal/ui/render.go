@@ -39,6 +39,7 @@ type handlers struct {
 	pickResume  func(id string)
 	openChild   func(toolID string)
 	closeChild  func()
+	reconnect   func()
 }
 
 // attachmentNode renders one sent attachment as a tile or chip.
@@ -128,6 +129,17 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 		}
 		if e.Text != "" {
 			children = append(children, ui.Code{Text: e.Text, Lang: "text"})
+		}
+		if e.Button != "" {
+			children = append(children, ui.Button{
+				Common: ui.Common{
+					Key: fmt.Sprintf("c%d-btn", i),
+					OnAction: map[string]func(*tern.Action){
+						"click": func(*tern.Action) { h.reconnect() },
+					},
+				},
+				Text: e.Button,
+			})
 		}
 		return ui.Card{
 			Common:   ui.Common{Key: fmt.Sprintf("c%d", i), Role: "topencode.command"},

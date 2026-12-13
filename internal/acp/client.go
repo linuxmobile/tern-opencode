@@ -86,7 +86,9 @@ type Client struct {
 	version   string
 	onUpdate  func(Update)
 	onReverse func(method string, params json.RawMessage) (any, error)
+	onClose   func()
 	done      chan struct{}
+	doneOnce  sync.Once
 }
 
 func newPipeClient(in io.Reader, out io.Writer) *Client {
@@ -170,6 +172,14 @@ func (c *Client) SetReverseHandler(fn func(method string, params json.RawMessage
 	c.onReverse = fn
 }
 
+// SetCloseHandler registers the sink called when the read loop ends
+// (the agent process went away or its output closed).
+func (c *Client) SetCloseHandler(fn func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.onClose = fn
+}
+
 // StderrTail returns the process stderr tail, for diagnostics.
 func (c *Client) StderrTail() string {
 	if c.stderr == nil {
@@ -178,12 +188,15 @@ func (c *Client) StderrTail() string {
 	return c.stderr.String()
 }
 
-// Close shuts the client down and fails pending calls.
-func (c *Client) Close() error {
+func (c *Client) signalDone() {
+	c.doneOnce.Do(func() { close(c.done) })
+}
+
+func (c *Client) failPending() {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
-		return nil
+		return
 	}
 	c.closed = true
 	pending := c.pending
@@ -192,7 +205,19 @@ func (c *Client) Close() error {
 	for _, p := range pending {
 		p.ch <- callResult{err: ErrClosed}
 	}
-	close(c.done)
+}
+
+// Close shuts the client down and fails pending calls.
+func (c *Client) Close() error {
+	c.mu.Lock()
+	already := c.closed
+	c.mu.Unlock()
+	if already {
+		c.signalDone()
+		return nil
+	}
+	c.failPending()
+	c.signalDone()
 	if c.outCloser != nil {
 		_ = c.outCloser.Close()
 	}
@@ -211,6 +236,16 @@ type wireMessage struct {
 }
 
 func (c *Client) readLoop() {
+	defer func() {
+		c.failPending()
+		c.signalDone()
+		c.mu.Lock()
+		fn := c.onClose
+		c.mu.Unlock()
+		if fn != nil {
+			fn()
+		}
+	}()
 	scanner := bufio.NewScanner(c.in)
 	scanner.Buffer(make([]byte, 64<<10), 32<<20)
 	for scanner.Scan() {
