@@ -825,6 +825,7 @@ func (a *App) onUpdate(u acp.Update) {
 		}
 	case "tool_call", "tool_call_update":
 		m.ApplyTool(b)
+		a.registerToolBlobs(findToolIn(m, b.ToolCallID))
 		if meta := u.ChildSession(); meta != nil && b.ToolCallID != "" {
 			if tool := findToolIn(m, b.ToolCallID); tool != nil {
 				tool.ChildID = meta.ID

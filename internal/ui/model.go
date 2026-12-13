@@ -46,6 +46,7 @@ type Tool struct {
 	Href       string
 	Intent     string
 	Output     string
+	Media      []entryAttachment
 	Diff       string
 	DiffPath   string
 	Exit       int
@@ -205,7 +206,24 @@ func mergeReplayEntries(current, replayed []Entry) []Entry {
 			return replayed
 		}
 	}
-	return append(append([]Entry{}, current...), replayed[len(current):]...)
+	out := append([]Entry{}, current...)
+	for i := range out {
+		enrichEntryMedia(&out[i], &replayed[i])
+	}
+	return append(out, replayed[len(current):]...)
+}
+
+// enrichEntryMedia fills media an entry gained in the replay
+// (a tool result read by another client, say) without touching
+// the entry the transcript already shows.
+func enrichEntryMedia(to, from *Entry) {
+	if len(to.Attachments) == 0 && len(from.Attachments) > 0 {
+		to.Attachments = from.Attachments
+	}
+	if to.Tool != nil && from.Tool != nil && len(from.Tool.Media) > 0 &&
+		(len(to.Tool.Media) == 0 || to.Tool.Media[0].Blob == "") && from.Tool.Media[0].Blob != "" {
+		to.Tool.Media = from.Tool.Media
+	}
 }
 
 func sameEntry(a, b Entry) bool {
@@ -292,6 +310,9 @@ func (m *Model) ApplyTool(b acp.UpdateBody) {
 		case "content":
 			if item.Content != nil && item.Content.Text != "" {
 				tool.Output += item.Content.Text
+			}
+			if att, ok := toolContentMedia(item.Content, tool); ok {
+				tool.addMedia(att)
 			}
 		case "diff":
 			tool.Diff = buildUnifiedDiff(item.OldText, item.NewText)
@@ -386,15 +407,60 @@ func (m *Model) ApplyToolEvent(id, name string, input []byte, status string) *To
 	return tool
 }
 
+// toolContentMedia reads one ACP tool content block's media, if
+// it carries any: an image block, a file block, or a resource.
+func toolContentMedia(blk *acp.Block, tool *Tool) (entryAttachment, bool) {
+	if blk == nil {
+		return entryAttachment{}, false
+	}
+	name := "image"
+	if tool != nil {
+		if p := tool.DiffPath; p != "" {
+			name = filepath.Base(p)
+		} else if tool.TargetKind == "path" && tool.Target != "" {
+			name = filepath.Base(tool.Target)
+		}
+	}
+	switch blk.Type {
+	case "image":
+		if blk.Data != "" {
+			return entryAttachment{Name: name, Mime: blk.MimeType, Data: blk.Data}, true
+		}
+	case "file":
+		return mediaFromURI(name, blk.URI, blk.MimeType)
+	}
+	if blk.Resource != nil {
+		return mediaFromURI(name, blk.Resource.URI, blk.Resource.MimeType)
+	}
+	return entryAttachment{}, false
+}
+
+// addMedia appends one tool-result media record, skipping an
+// identical repeat (replayed updates carry the same payload).
+func (tool *Tool) addMedia(att entryAttachment) {
+	for _, m := range tool.Media {
+		if m.Data != "" && m.Data == att.Data && m.Mime == att.Mime {
+			return
+		}
+		if m.Path != "" && m.Path == att.Path {
+			return
+		}
+	}
+	tool.Media = append(tool.Media, att)
+}
+
 // FinishToolEvent settles a tool from a service success/failure
-// event: status, full output replacement, exit code.
-func (m *Model) FinishToolEvent(id, status, output string, exit int, hasExit bool) *Tool {
+// event: status, full output replacement, media, exit code.
+func (m *Model) FinishToolEvent(id, status, output string, media []entryAttachment, exit int, hasExit bool) *Tool {
 	tool := m.findTool(id)
 	if tool == nil {
 		tool = m.ApplyToolEvent(id, "", nil, "pending")
 	}
 	if output != "" {
 		tool.Output = output
+	}
+	for _, att := range media {
+		tool.addMedia(att)
 	}
 	if hasExit && exit != 0 {
 		tool.Exit = exit

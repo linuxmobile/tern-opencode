@@ -52,5 +52,37 @@ func (a *App) registerEntryBlobs(entries []Entry) {
 		for j := range entries[i].Attachments {
 			a.registerAttBlob(&entries[i].Attachments[j])
 		}
+		if entries[i].Tool != nil {
+			a.registerToolBlobs(entries[i].Tool)
+		}
 	}
+}
+
+// registerToolBlobs turns a tool result's inline media into blobs.
+func (a *App) registerToolBlobs(tool *Tool) {
+	if tool == nil {
+		return
+	}
+	for j := range tool.Media {
+		a.registerAttBlob(&tool.Media[j])
+	}
+}
+
+// mediaFromURI builds one tool-result media record from a content
+// file item's uri: inline data stays as base64 until blob
+// registration, a file URI becomes a path, anything else is dropped.
+func mediaFromURI(name, uri, mime string) (entryAttachment, bool) {
+	if uri == "" {
+		return entryAttachment{}, false
+	}
+	if data, dmime, ok := parseDataURI(uri); ok {
+		if mime == "" {
+			mime = dmime
+		}
+		return entryAttachment{Name: name, Mime: mime, Data: data}, true
+	}
+	if strings.HasPrefix(uri, "file://") {
+		return entryAttachment{Name: name, Mime: mime, Path: strings.TrimPrefix(uri, "file://")}, true
+	}
+	return entryAttachment{}, false
 }

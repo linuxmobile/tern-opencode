@@ -33,6 +33,78 @@ func TestToolHeadCollapsedWithoutPreview(t *testing.T) {
 	}
 }
 
+func TestToolMediaRendersImageNode(t *testing.T) {
+	tool := &Tool{ID: "c1", Name: "read", Status: "completed", Target: "/tmp/shot.png", TargetKind: "path", Output: "Image read successfully", Media: []entryAttachment{{Name: "shot.png", Mime: "image/png", Blob: "deadbeef"}}}
+	h := handlers{approve: func(string, string, string) {}, openChild: func(string) {}, openDetail: func(string) {}}
+	el := entryNode(0, Entry{Kind: EntryTool, ID: "c1", Tool: tool}, h)
+	tc, ok := el.(ui.Tool)
+	if !ok {
+		t.Fatalf("element = %T", el)
+	}
+	var img *ui.Image
+	for _, ch := range tc.Children {
+		if im, ok := ch.(ui.Image); ok {
+			v := im
+			img = &v
+		}
+	}
+	if img == nil || img.Blob != "deadbeef" || img.Alt != "shot.png" {
+		t.Fatalf("children = %+v, want image node with blob", tc.Children)
+	}
+	if img.Max == nil || img.Max.H.IsZero() {
+		t.Fatalf("image must carry a height bound: %+v", img.Max)
+	}
+}
+
+func TestToolMediaNonImageRendersAttachment(t *testing.T) {
+	tool := &Tool{ID: "c1", Name: "read", Status: "completed", Media: []entryAttachment{{Name: "doc.pdf", Mime: "application/pdf", Path: "/tmp/doc.pdf"}}}
+	h := handlers{approve: func(string, string, string) {}, openChild: func(string) {}, openDetail: func(string) {}}
+	el := entryNode(0, Entry{Kind: EntryTool, ID: "c1", Tool: tool}, h)
+	tc, ok := el.(ui.Tool)
+	if !ok {
+		t.Fatalf("element = %T", el)
+	}
+	found := false
+	for _, ch := range tc.Children {
+		if _, ok := ch.(ui.Attachment); ok {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("children = %+v, want attachment node", tc.Children)
+	}
+}
+
+func TestTranscriptGalleryGroupsToolMedia(t *testing.T) {
+	tool := &Tool{ID: "c1", Name: "read", Status: "completed", Media: []entryAttachment{{Name: "shot.png", Mime: "image/png", Blob: "deadbeef"}}}
+	m := &Model{Entries: []Entry{
+		{Kind: EntryTool, ID: "c1", Tool: tool},
+		{Kind: EntryReply, Text: "seen it"},
+	}}
+	h := handlers{approve: func(string, string, string) {}, openChild: func(string) {}, openDetail: func(string) {}}
+	nodes := transcript(m, h)
+	var gallery *ui.Col
+	for _, n := range nodes {
+		if c, ok := n.(ui.Col); ok && c.Role == "omp.reads" {
+			v := c
+			gallery = &v
+		}
+	}
+	if gallery == nil {
+		t.Fatalf("nodes = %+v, want omp.reads gallery", nodes)
+	}
+	if len(gallery.Children) != 1 {
+		t.Fatalf("gallery children = %+v, want images row", gallery.Children)
+	}
+	row, ok := gallery.Children[0].(ui.Row)
+	if !ok || len(row.Children) != 1 {
+		t.Fatalf("images row = %+v", gallery.Children[0])
+	}
+	if _, ok := row.Children[0].(ui.Image); !ok {
+		t.Fatalf("gallery picture = %T, want ui.Image", row.Children[0])
+	}
+}
+
 func TestOpenToolDetailWithoutSession(t *testing.T) {
 	app := testApp()
 	app.model.Entries = append(app.model.Entries, Entry{Kind: EntryTool, ID: "c1", Tool: &Tool{ID: "c1", Name: "bash", Status: "completed"}})

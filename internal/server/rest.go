@@ -78,6 +78,7 @@ type Part struct {
 	Filename string         `json:"filename"`
 	Mime     string         `json:"mime"`
 	URL      string         `json:"url"`
+	URI      string         `json:"uri"`
 }
 
 // MessageFile is one stored prompt attachment (inline data form).

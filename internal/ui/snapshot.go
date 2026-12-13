@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 
 	"github.com/linuxmobile/tern-opencode/internal/acp"
@@ -32,7 +33,11 @@ func buildSnapshot(m *Model, msgs []server.Message) {
 						name = "file"
 					}
 					att := entryAttachment{Name: name, Mime: part.Mime}
-					if data, mime, ok := parseDataURI(part.URL); ok {
+					uri := part.URI
+					if uri == "" {
+						uri = part.URL
+					}
+					if data, mime, ok := parseDataURI(uri); ok {
 						att.Data = data
 						if att.Mime == "" {
 							att.Mime = mime
@@ -112,10 +117,44 @@ func (m *Model) addSnapshotTool(msg server.Message, part server.Part) {
 		return
 	}
 	tool.Status = snapshotToolStatus(part.State.Status)
+	var input struct {
+		Path     string `json:"path"`
+		FilePath string `json:"filePath"`
+		OldText  string `json:"oldText"`
+		NewText  string `json:"newText"`
+	}
+	if len(part.State.Input) > 0 {
+		_ = json.Unmarshal(part.State.Input, &input)
+	}
 	var output strings.Builder
 	for _, c := range part.State.Content {
-		if c.Type == "text" {
+		switch c.Type {
+		case "text":
 			output.WriteString(c.Text)
+		case "file":
+			uri := c.URI
+			if uri == "" {
+				uri = c.URL
+			}
+			name := c.Name
+			if name == "" {
+				name = c.Filename
+			}
+			if name == "" {
+				p := input.Path
+				if p == "" {
+					p = input.FilePath
+				}
+				if p != "" {
+					name = filepath.Base(p)
+				}
+			}
+			if name == "" {
+				name = "image"
+			}
+			if att, ok := mediaFromURI(name, uri, c.Mime); ok {
+				tool.addMedia(att)
+			}
 		}
 	}
 	tool.Output = output.String()
@@ -136,14 +175,6 @@ func (m *Model) addSnapshotTool(msg server.Message, part server.Part) {
 	}
 	if meta.Title != "" {
 		tool.Title = meta.Title
-	}
-	var input struct {
-		Path    string `json:"path"`
-		OldText string `json:"oldText"`
-		NewText string `json:"newText"`
-	}
-	if len(part.State.Input) > 0 {
-		_ = json.Unmarshal(part.State.Input, &input)
 	}
 	if input.OldText != "" || input.NewText != "" {
 		tool.Diff = buildUnifiedDiff(input.OldText, input.NewText)

@@ -81,6 +81,31 @@ func TestBuildSnapshotUserFiles(t *testing.T) {
 	}
 }
 
+func TestBuildSnapshotToolFileContent(t *testing.T) {
+	raw := `[
+	 {"id":"msg_a1","time":{"created":100,"completed":200},"type":"assistant","content":[
+	   {"type":"tool","id":"call_r","name":"read","state":{"status":"completed","input":{"filePath":"/tmp/shot.png"},"content":[{"type":"text","text":"Image read successfully"},{"type":"file","uri":"data:image/png;base64,aGVsbG8=","mime":"image/png"}],"metadata":{}},"time":{"created":100,"completed":150}}
+	 ]}
+	]`
+	var msgs []server.Message
+	if err := json.Unmarshal([]byte(raw), &msgs); err != nil {
+		t.Fatal(err)
+	}
+	m := &Model{Dir: "/ws"}
+	buildSnapshot(m, msgs)
+	if len(m.Entries) != 1 || m.Entries[0].Tool == nil {
+		t.Fatalf("entries = %+v", m.Entries)
+	}
+	tool := m.Entries[0].Tool
+	if tool.Output != "Image read successfully" || len(tool.Media) != 1 {
+		t.Fatalf("tool output/media = %q/%+v", tool.Output, tool.Media)
+	}
+	att := tool.Media[0]
+	if att.Name != "shot.png" || att.Mime != "image/png" || att.Data != "aGVsbG8=" {
+		t.Fatalf("media = %+v", att)
+	}
+}
+
 func TestBuildSnapshotContextUsedFromLastAssistant(t *testing.T) {
 	raw := `[
 	 {"id":"msg_a1","time":{"created":100},"type":"assistant","tokens":{"input":9000,"output":50,"cache":{"read":8000,"write":10}},"content":[{"type":"text","text":"old"}]},

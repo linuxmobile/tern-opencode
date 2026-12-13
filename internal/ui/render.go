@@ -140,6 +140,30 @@ func attachmentNode(key string, att entryAttachment) tern.Element {
 	return node
 }
 
+// toolMediaNode renders one file a tool result carried: a native
+// image (blob, height-bounded, click to zoom) for pictures, an
+// attachment chip for anything else.
+func toolMediaNode(key string, att entryAttachment, t *Tool) tern.Element {
+	if att.Name == "" && t != nil {
+		p := t.DiffPath
+		if p == "" && t.TargetKind == "path" {
+			p = t.Target
+		}
+		if p != "" {
+			att.Name = filepath.Base(p)
+		}
+	}
+	if att.Blob != "" && strings.HasPrefix(att.Mime, "image/") {
+		return ui.Image{
+			Common: ui.Common{Key: key, Max: &ui.Bounds{H: ui.Lines(16)}},
+			Blob:   att.Blob,
+			Alt:    att.Name,
+			Path:   att.Path,
+		}
+	}
+	return attachmentNode(key, att)
+}
+
 func scopeValue(v any) string {
 	s, _ := v.(string)
 	return s
@@ -295,6 +319,9 @@ func toolElement(t *Tool, h handlers, collapsed bool) tern.Element {
 	if t.Output != "" {
 		children = append(children, toolOutputNode(t))
 	}
+	for j, att := range t.Media {
+		children = append(children, toolMediaNode(fmt.Sprintf("media-%d", j), att, t))
+	}
 	if t.ChildID != "" {
 		toolID := t.ID
 		children = append(children, ui.Button{
@@ -448,14 +475,90 @@ func welcomeNode(m *Model, h handlers) tern.Element {
 	}
 }
 
+// galleryNode renders one run's tool-result media as the reads
+// gallery: pictures as blob images in a wrapping row, files as
+// chips. Tern draws the pictures over the run's fold head.
+func galleryNode(idx int, media []entryAttachment) tern.Element {
+	pics := []tern.Element{}
+	files := []tern.Element{}
+	seen := map[string]bool{}
+	for _, att := range media {
+		dedupeKey := att.Path
+		if dedupeKey == "" {
+			dedupeKey = att.Blob
+		}
+		if dedupeKey == "" {
+			dedupeKey = att.Name + "|" + att.Mime
+		}
+		if dedupeKey != "|" && seen[dedupeKey] {
+			continue
+		}
+		seen[dedupeKey] = true
+		key := fmt.Sprintf("reads%d-%d", idx, len(pics)+len(files))
+		if att.Blob != "" && strings.HasPrefix(att.Mime, "image/") {
+			attKey := key
+			pics = append(pics, ui.Image{
+				Common: ui.Common{Key: attKey, Role: "omp.reads.image", Max: &ui.Bounds{H: ui.Lines(6)}},
+				Blob:   att.Blob,
+				Alt:    att.Name,
+				Path:   att.Path,
+			})
+		} else {
+			files = append(files, attachmentNode(key, att))
+		}
+	}
+	children := []tern.Element{}
+	if len(pics) > 0 {
+		children = append(children, ui.Row{
+			Common:   ui.Common{Key: fmt.Sprintf("reads%d-images", idx), Role: "omp.reads.images"},
+			Wrap:     true,
+			Children: ui.Nodes(pics...),
+		})
+	}
+	if len(files) > 0 {
+		children = append(children, ui.Row{
+			Common:   ui.Common{Key: fmt.Sprintf("reads%d-files", idx), Role: "omp.reads.files"},
+			Gap:      ui.GapSM,
+			Wrap:     true,
+			Children: ui.Nodes(files...),
+		})
+	}
+	return ui.Col{
+		Common: ui.Common{
+			Key:   fmt.Sprintf("reads%d", idx),
+			Role:  "omp.reads",
+			Props: map[string]any{"chatPart": "reply"},
+		},
+		Gap:      ui.GapSM,
+		Children: ui.Nodes(children...),
+	}
+}
+
 func transcript(m *Model, h handlers) []tern.Element {
 	if len(m.Entries) == 0 {
 		return []tern.Element{welcomeNode(m, h)}
 	}
 	nodes := make([]tern.Element, 0, len(m.Entries))
+	var runMedia []entryAttachment
+	galleryIdx := 0
+	flush := func() {
+		if len(runMedia) == 0 {
+			return
+		}
+		nodes = append(nodes, galleryNode(galleryIdx, runMedia))
+		galleryIdx++
+		runMedia = nil
+	}
 	for i, e := range m.Entries {
+		if e.Kind == EntryTool && e.Tool != nil {
+			runMedia = append(runMedia, e.Tool.Media...)
+		}
+		if e.Kind == EntryReply || e.Kind == EntryUser {
+			flush()
+		}
 		nodes = append(nodes, entryNode(i, e, h))
 	}
+	flush()
 	return nodes
 }
 

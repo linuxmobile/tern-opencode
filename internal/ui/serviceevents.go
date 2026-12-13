@@ -77,6 +77,7 @@ func (a *App) applyServiceEvent(ev server.Event) {
 		finishLocal   bool
 		usageNotice   string
 		changedReport bool
+		finishedTool  *Tool
 	)
 	switch ev.Type {
 	case "session.text.started", "session.text.delta", "session.text.ended",
@@ -131,6 +132,9 @@ func (a *App) applyServiceEvent(ev server.Event) {
 			Content []struct {
 				Type string `json:"type"`
 				Text string `json:"text"`
+				URI  string `json:"uri"`
+				Mime string `json:"mime"`
+				Name string `json:"name"`
 			} `json:"content"`
 			Error    string          `json:"error"`
 			Metadata json.RawMessage `json:"metadata"`
@@ -141,9 +145,15 @@ func (a *App) applyServiceEvent(ev server.Event) {
 				status = "failed"
 			}
 			var out strings.Builder
+			var media []entryAttachment
 			for _, c := range d.Content {
-				if c.Type == "text" {
+				switch c.Type {
+				case "text":
 					out.WriteString(c.Text)
+				case "file":
+					if att, ok := mediaFromURI(c.Name, c.URI, c.Mime); ok {
+						media = append(media, att)
+					}
 				}
 			}
 			if d.Error != "" {
@@ -158,7 +168,7 @@ func (a *App) applyServiceEvent(ev server.Event) {
 			if len(d.Metadata) > 0 {
 				_ = json.Unmarshal(d.Metadata, &meta)
 			}
-			target.FinishToolEvent(d.ID, status, out.String(), meta.Exit, meta.Exit != 0)
+			finishedTool = target.FinishToolEvent(d.ID, status, out.String(), media, meta.Exit, meta.Exit != 0)
 		}
 	case "session.execution.started":
 		target.Working = true
@@ -254,6 +264,9 @@ func (a *App) applyServiceEvent(ev server.Event) {
 		}
 	}
 	a.mu.Unlock()
+	if finishedTool != nil {
+		a.registerToolBlobs(finishedTool)
+	}
 	if finishLocal {
 		a.finishPrompt(usageNotice)
 		return
