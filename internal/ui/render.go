@@ -329,7 +329,7 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 			Status:      toolStatus(t.Status),
 			Collapsible: true,
 			Collapsed:   &collapsed,
-			Preview:     ui.PreviewTail(4),
+			Preview:     ui.PreviewTail(10),
 			Approved:    approvedChip(t),
 			Intent:      t.Intent,
 			Children:    ui.Nodes(children...),
