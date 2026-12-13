@@ -96,6 +96,32 @@ func TestQuestionFlow(t *testing.T) {
 	}
 }
 
+func TestQuestionActionSubmitDelivers(t *testing.T) {
+	app := testApp()
+	pq := &pendingQuestion{
+		items: []QuestionPrompt{
+			{ID: "color", Prompt: "Color", Choices: []Choice{{Value: "red"}, {Value: "blue"}}},
+		},
+		answers: map[string]any{},
+		other:   map[string]string{},
+		answer:  make(chan questionAnswer, 1),
+	}
+	app.questions = append(app.questions, pq)
+
+	// The mouse Send button routes here (act=submit with values);
+	// it must deliver, not just merge.
+	app.questionAction("submit", "", map[string]any{"color": "blue"})
+
+	select {
+	case ans := <-pq.answer:
+		if ans.declined || ans.content["color"] != "blue" {
+			t.Fatalf("content = %+v", ans)
+		}
+	default:
+		t.Fatal("submit action delivered no answer")
+	}
+}
+
 func TestQuestionDecline(t *testing.T) {
 	app := testApp()
 	pq := &pendingQuestion{answers: map[string]any{}, other: map[string]string{}, answer: make(chan questionAnswer, 1)}
