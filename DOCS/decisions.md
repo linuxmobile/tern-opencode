@@ -856,3 +856,19 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Why:** A deterministic absence beats an intermittent
   overlap whose trigger lives in frontend bar layout we
   don't control (cf. #589-class clarifications).
+
+## D44. Bar items optically aligned (icon + menu labels)
+
+- **Decision:** Three measured 2px-class misalignments in
+  the composer bar, all ink-center-verified in harness
+  crops: the icon-only plus glyph sits high in its box
+  (translateY +2px on `.only-ic .sf-btn-ic`), and both
+  menu-trigger labels (effort, mode) sat 2px above the
+  plain model button's label (translateY +2px on
+  `.sf-menu-trigger .sf-btn-label`, inline-block so the
+  transform applies). Button boxes were always centered;
+  these are glyph/layout optical offsets inside Tern's
+  button internals.
+- **Why:** At bar scale, 2px reads as sloppiness; measured
+  ink centers now coincide across plus, model, effort,
+  and mode.
