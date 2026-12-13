@@ -280,6 +280,24 @@ func TestRenderCompletionIsOverlay(t *testing.T) {
 	}
 }
 
+func TestEntryKeysStableAndDeduped(t *testing.T) {
+	m := &Model{Entries: []Entry{
+		{Kind: EntryReply, ID: "msg1", Text: "one"},
+		{Kind: EntryReply, ID: "msg1", Text: "two"},
+		{Kind: EntryUser, Text: "hi"},
+	}}
+	nodes := transcript(m, handlers{})
+	if len(nodes) != 3 {
+		t.Fatalf("nodes = %d, want 3", len(nodes))
+	}
+	want := []string{"r-msg1", "r-msg1#2", "u2"}
+	for i, w := range want {
+		if got := nodeKeyOf(nodes[i]); got != w {
+			t.Fatalf("node %d key = %q, want %q", i, got, w)
+		}
+	}
+}
+
 func TestSurfaceCSS(t *testing.T) {
 	for _, want := range []string{"topencode.notice", "topencode.child.head", "omp.composer.bar", ".sf-place", ".sf-select-v", "text-overflow: ellipsis", "topencode.composer.send", "order: 10"} {
 		if !strings.Contains(surfaceCSS, want) {

@@ -21,6 +21,50 @@ func pickerFixtureApp() *App {
 	return app
 }
 
+func TestModelDisplayGroupsMatchNavigation(t *testing.T) {
+	mv := &modelPickerView{
+		items: []modelOption{
+			{Value: "p1/a", Label: "A", ProviderID: "p1", Provider: "Provider One"},
+			{Value: "p1/b", Label: "B", ProviderID: "p1", Provider: "Provider One"},
+			{Value: "p2/c", Label: "C", ProviderID: "p2", Provider: "Provider Two"},
+		},
+		favorites: []string{"p2/c"},
+		recent:    []string{"p1/b", "p2/c"},
+	}
+	filtered := filteredModels(mv)
+	groups := modelDisplayGroups(mv, filtered)
+	var flat []string
+	for _, g := range groups {
+		for _, it := range g.Items {
+			flat = append(flat, it.Value)
+		}
+	}
+	want := []string{"p2/c", "p1/b", "p1/a"}
+	if strings.Join(flat, ",") != strings.Join(want, ",") {
+		t.Fatalf("groups flat = %v, want %v", flat, want)
+	}
+	if got := displayOrder(mv, filtered); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("displayOrder = %v, want %v", got, want)
+	}
+	if len(groups) != 3 || groups[0].Title != "Favorites" || groups[1].Title != "Recent" || groups[2].Title != "Provider One" {
+		t.Fatalf("groups = %+v", groups)
+	}
+}
+
+func TestQueryHitsUTF16(t *testing.T) {
+	hits := queryHits("Muse 😀 Ember", "ember muse")
+	if len(hits) != 2 {
+		t.Fatalf("hits = %v, want 2", hits)
+	}
+	// "Muse " = 5 units; "😀" is 2 units, measuring in UTF-16.
+	if hits[0] != [2]int{8, 13} || hits[1] != [2]int{0, 4} {
+		t.Fatalf("hits = %v", hits)
+	}
+	if hits := queryHits("GPT X", "zzz"); hits != nil {
+		t.Fatalf("no-match hits = %v, want nil", hits)
+	}
+}
+
 func TestBuildModelOptionsSeparatesProviders(t *testing.T) {
 	items := pickerFixtureApp().buildModelOptions()
 	if len(items) != 3 {

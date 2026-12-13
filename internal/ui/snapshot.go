@@ -64,16 +64,24 @@ func buildSnapshot(m *Model, msgs []server.Message) {
 					if strings.TrimSpace(part.Text) == "" {
 						continue
 					}
+					id := part.ID
+					if id == "" {
+						id = msg.ID
+					}
 					m.Entries = append(m.Entries, Entry{
-						Kind: EntryThought, ID: msg.ID, Text: part.Text,
+						Kind: EntryThought, ID: id, Text: part.Text,
 						StartedMs: partStart(part, msg), FinishedMs: partEnd(part, msg),
 					})
 				case "text":
 					if part.Text == "" {
 						continue
 					}
+					id := part.ID
+					if id == "" {
+						id = msg.ID
+					}
 					m.Entries = append(m.Entries, Entry{
-						Kind: EntryReply, ID: msg.ID, Text: part.Text,
+						Kind: EntryReply, ID: id, Text: part.Text,
 						StartedMs: partStart(part, msg), FinishedMs: partEnd(part, msg),
 					})
 				case "tool":

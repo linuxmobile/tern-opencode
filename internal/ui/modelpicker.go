@@ -3,7 +3,6 @@ package ui
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -231,44 +230,100 @@ func filteredModels(mv *modelPickerView) []modelOption {
 	return out
 }
 
-func modelRowKey(mv *modelPickerView, value string) string {
-	if mv == nil {
-		return ""
-	}
-	for i, it := range mv.items {
-		if it.Value == value {
-			return fmt.Sprintf("row-%d", i)
-		}
-	}
-	return ""
+// modelGroup is one labeled section of the panel in display order.
+type modelGroup struct {
+	Title string
+	Items []modelOption
 }
 
-// displayOrder lists model values in panel display order:
-// Favorites, Recent, then provider groups, each model once.
-func displayOrder(mv *modelPickerView, filtered []modelOption) []string {
+// modelDisplayGroups is the single derivation of panel order:
+// Favorites, Recent, then provider groups over the filtered rows,
+// each model once. Keyboard navigation and rendering both use it.
+func modelDisplayGroups(mv *modelPickerView, filtered []modelOption) []modelGroup {
 	if mv == nil {
 		return nil
+	}
+	byValue := make(map[string]modelOption, len(mv.items))
+	for _, it := range mv.items {
+		byValue[it.Value] = it
 	}
 	visible := make(map[string]bool, len(filtered))
 	for _, it := range filtered {
 		visible[it.Value] = true
 	}
-	seen := map[string]bool{}
-	var out []string
-	push := func(v string) {
-		if visible[v] && !seen[v] {
-			seen[v] = true
-			out = append(out, v)
+	shown := map[string]bool{}
+	var groups []modelGroup
+	add := func(title string, items []modelOption) {
+		if len(items) == 0 {
+			return
+		}
+		for _, it := range items {
+			shown[it.Value] = true
+		}
+		groups = append(groups, modelGroup{Title: title, Items: items})
+	}
+	var favs []modelOption
+	for _, v := range mv.favorites {
+		if it, ok := byValue[v]; ok && visible[v] {
+			favs = append(favs, it)
 		}
 	}
-	for _, v := range mv.favorites {
-		push(v)
-	}
+	add("Favorites", favs)
+	var recs []modelOption
 	for _, v := range mv.recent {
-		push(v)
+		if shown[v] {
+			continue
+		}
+		if it, ok := byValue[v]; ok && visible[v] {
+			recs = append(recs, it)
+		}
+	}
+	add("Recent", recs)
+	lastProvider := ""
+	var group []modelOption
+	flush := func() {
+		if len(group) > 0 {
+			add(group[0].Provider, group)
+			group = nil
+		}
 	}
 	for _, it := range filtered {
-		push(it.Value)
+		if shown[it.Value] {
+			continue
+		}
+		if it.ProviderID != lastProvider {
+			flush()
+			lastProvider = it.ProviderID
+		}
+		group = append(group, it)
+	}
+	flush()
+	return groups
+}
+
+// displayOrder lists model values in panel display order.
+func displayOrder(mv *modelPickerView, filtered []modelOption) []string {
+	var out []string
+	for _, g := range modelDisplayGroups(mv, filtered) {
+		for _, it := range g.Items {
+			out = append(out, it.Value)
+		}
+	}
+	return out
+}
+
+// queryHits returns UTF-16 match ranges of each query word in label.
+func queryHits(label, query string) [][2]int {
+	lower := strings.ToLower(label)
+	var out [][2]int
+	for _, w := range strings.Fields(strings.ToLower(query)) {
+		idx := strings.Index(lower, w)
+		if idx < 0 {
+			continue
+		}
+		runeIdx := len([]rune(label[:idx]))
+		end := runeIdx + len([]rune(w))
+		out = append(out, [2]int{utf16Offset(label, runeIdx), utf16Offset(label, end)})
 	}
 	return out
 }

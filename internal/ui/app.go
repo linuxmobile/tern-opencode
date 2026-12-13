@@ -147,7 +147,6 @@ type App struct {
 	pendingMode   string
 	pendingEffort string
 	focusPending  bool
-	wasModalOpen  bool
 	plusOpen      bool
 }
 
@@ -346,11 +345,10 @@ func (a *App) renderLoop(ctx context.Context) {
 				a.lastTitle = title
 			}
 			modalOpen := qv != nil || pv != nil || mv != nil || a.viewingChild != "" || a.detailToolID != ""
-			wantFocus := !modalOpen && (a.focusPending || a.wasModalOpen)
+			wantFocus := !modalOpen && a.focusPending
 			if wantFocus {
 				a.focusPending = false
 			}
-			a.wasModalOpen = modalOpen
 			surface := a.surface
 			a.mu.Unlock()
 			_ = surface.Render(view)

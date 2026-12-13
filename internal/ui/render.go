@@ -192,6 +192,57 @@ func hasKind(options []ApprovalOption, kind string) bool {
 	return false
 }
 
+// entryKey is an entry's stable node key: its upstream ID when it
+// has one (snapshot parts, streamed segments), else its position.
+func entryKey(prefix string, e Entry, i int) string {
+	if e.ID != "" {
+		return prefix + "-" + e.ID
+	}
+	return fmt.Sprintf("%s%d", prefix, i)
+}
+
+func nodeKeyOf(node tern.Element) string {
+	switch n := node.(type) {
+	case ui.Message:
+		return n.Key
+	case ui.Col:
+		return n.Key
+	case ui.Text:
+		return n.Key
+	case ui.Card:
+		return n.Key
+	case ui.Checklist:
+		return n.Key
+	case ui.Tool:
+		return n.Key
+	}
+	return ""
+}
+
+func withNodeKey(node tern.Element, key string) tern.Element {
+	switch n := node.(type) {
+	case ui.Message:
+		n.Key = key
+		return n
+	case ui.Col:
+		n.Key = key
+		return n
+	case ui.Text:
+		n.Key = key
+		return n
+	case ui.Card:
+		n.Key = key
+		return n
+	case ui.Checklist:
+		n.Key = key
+		return n
+	case ui.Tool:
+		n.Key = key
+		return n
+	}
+	return node
+}
+
 func entryNode(i int, e Entry, h handlers) tern.Element {
 	switch e.Kind {
 	case EntryUser:
@@ -204,7 +255,7 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 		}
 		return ui.Message{
 			CommonWithoutActions: ui.CommonWithoutActions{
-				Key:   fmt.Sprintf("u%d", i),
+				Key:   entryKey("u", e, i),
 				Role:  "topencode.user",
 				Props: map[string]any{"chatPart": "prompt"},
 			},
@@ -223,7 +274,7 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 		}
 		return ui.Message{
 			CommonWithoutActions: ui.CommonWithoutActions{
-				Key:   fmt.Sprintf("r%d", i),
+				Key:   entryKey("r", e, i),
 				Role:  "topencode.assistant",
 				Props: props,
 			},
@@ -251,7 +302,7 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 		}
 		return ui.Col{
 			Common: ui.Common{
-				Key:   fmt.Sprintf("t%d", i),
+				Key:   entryKey("t", e, i),
 				Props: wrapProps,
 			},
 			Children: ui.Nodes(ui.Section{
@@ -266,11 +317,11 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 			}),
 		}
 	case EntryPlan:
-		return planChecklist(fmt.Sprintf("plan%d", i), e.Plan, ui.ChecklistFull)
+		return planChecklist(entryKey("plan", e, i), e.Plan, ui.ChecklistFull)
 	case EntryNotice:
 		return ui.Text{
 			Common: ui.Common{
-				Key:   fmt.Sprintf("n%d", i),
+				Key:   entryKey("n", e, i),
 				Role:  "topencode.notice",
 				Tone:  ui.ToneMuted,
 				Props: map[string]any{"chatPart": "notice"},
@@ -298,7 +349,7 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 		}
 		return ui.Card{
 			Common: ui.Common{
-				Key:   fmt.Sprintf("c%d", i),
+				Key:   entryKey("c", e, i),
 				Role:  "topencode.command",
 				Props: map[string]any{"chatPart": "note"},
 			},
@@ -496,8 +547,19 @@ func galleryNode(idx int, media []entryAttachment) tern.Element {
 		seen[dedupeKey] = true
 		key := fmt.Sprintf("reads%d-%d", idx, len(pics)+len(files))
 		if att.Blob != "" && strings.HasPrefix(att.Mime, "image/") {
+			caption := att.Path
+			if caption == "" {
+				caption = att.Name
+			}
+			peek := ui.Hovercard{Element: ui.Col{
+				Common: ui.Common{Role: "omp.reads.peek"},
+				Children: ui.Nodes(
+					ui.Image{Blob: att.Blob, Alt: att.Name, W: float64(att.W), H: float64(att.H)},
+					ui.Text{Text: caption, Truncate: ui.TruncateMiddle},
+				),
+			}}
 			pics = append(pics, ui.Image{
-				Common: ui.Common{Key: key, Role: "omp.reads.image", Max: &ui.Bounds{H: ui.Lines(6)}},
+				Common: ui.Common{Key: key, Role: "omp.reads.image", Max: &ui.Bounds{H: ui.Lines(6)}, Hovercard: peek},
 				Blob:   att.Blob,
 				Alt:    att.Name,
 				Path:   att.Path,
@@ -541,6 +603,7 @@ func transcript(m *Model, h handlers) []tern.Element {
 	nodes := make([]tern.Element, 0, len(m.Entries))
 	var runMedia []entryAttachment
 	galleryIdx := 0
+	seenKeys := map[string]int{}
 	flushSibling := func() {
 		if len(runMedia) == 0 {
 			return
@@ -568,6 +631,12 @@ func transcript(m *Model, h handlers) []tern.Element {
 			} else {
 				nodes = append(nodes, gallery)
 			}
+		}
+		if key := nodeKeyOf(node); key != "" {
+			if n := seenKeys[key]; n > 0 {
+				node = withNodeKey(node, fmt.Sprintf("%s#%d", key, n+1))
+			}
+			seenKeys[key]++
 		}
 		nodes = append(nodes, node)
 	}
@@ -1151,7 +1220,9 @@ func modelPanelDetail(mv *modelPickerView, it modelOption) string {
 
 // preferredSelected resolves the picker's Selected id. The first
 // frame after opening selects the first row; the next frame the
-// real selection, so the widget scrolls to it on change.
+// real selection, so the widget adopts it and scrolls to it (it
+// honors Selected for scroll-on-open but only takes the selection
+// bar on a post-mount change; harness-verified).
 func preferredSelected(mv *modelPickerView, filtered []modelOption) string {
 	if mv.selReady || len(filtered) == 0 {
 		return effectiveModelSelected(mv, filtered)
@@ -1169,14 +1240,6 @@ func preferredSelected(mv *modelPickerView, filtered []modelOption) string {
 // scrolling; no anchoring involved.
 func modelPickerPanel(mv *modelPickerView, h handlers) tern.Element {
 	filtered := filteredModels(mv)
-	byValue := make(map[string]modelOption, len(filtered))
-	for _, it := range mv.items {
-		byValue[it.Value] = it
-	}
-	visible := make(map[string]bool, len(filtered))
-	for _, it := range filtered {
-		visible[it.Value] = true
-	}
 	var items []ui.PickerItem
 	var order []ui.OrderEntry
 	row := func(it modelOption) {
@@ -1207,6 +1270,7 @@ func modelPickerPanel(mv *modelPickerView, h handlers) tern.Element {
 			Detail: ui.T(detail),
 			Badges: badges,
 			Facts:  facts,
+			Hits:   queryHits(it.Label, mv.query),
 			Mark:   &ui.Face{Icon: ui.IconName("provider:" + it.ProviderID), Seed: it.ProviderID, Text: it.Provider},
 		})
 		order = append(order, ui.OrderEntry{ID: it.Value})
@@ -1221,51 +1285,9 @@ func modelPickerPanel(mv *modelPickerView, h handlers) tern.Element {
 			row(it)
 		}
 	}
-	var favs []modelOption
-	favSeen := map[string]bool{}
-	for _, v := range mv.favorites {
-		if it, ok := byValue[v]; ok && visible[v] {
-			favs = append(favs, it)
-			favSeen[v] = true
-		}
+	for _, g := range modelDisplayGroups(mv, filtered) {
+		section(g.Title, g.Items)
 	}
-	section("Favorites", favs)
-	var recs []modelOption
-	for _, v := range mv.recent {
-		if favSeen[v] {
-			continue
-		}
-		if it, ok := byValue[v]; ok && visible[v] {
-			recs = append(recs, it)
-		}
-	}
-	section("Recent", recs)
-	shown := map[string]bool{}
-	for v := range favSeen {
-		shown[v] = true
-	}
-	for _, it := range recs {
-		shown[it.Value] = true
-	}
-	lastProvider := ""
-	var group []modelOption
-	flush := func() {
-		if len(group) > 0 {
-			section(group[0].Provider, group)
-			group = nil
-		}
-	}
-	for _, it := range filtered {
-		if shown[it.Value] {
-			continue
-		}
-		if it.ProviderID != lastProvider {
-			flush()
-			lastProvider = it.ProviderID
-		}
-		group = append(group, it)
-	}
-	flush()
 
 	scope := mv.scope
 	if scope == "" {
@@ -1309,8 +1331,9 @@ func modelPickerPanel(mv *modelPickerView, h handlers) tern.Element {
 	}
 	return ui.Picker{
 		PickerCommon: ui.PickerCommon{
-			Key:  "model-picker",
-			Role: "topencode.model.picker",
+			Key:   "model-picker",
+			Role:  "topencode.model.picker",
+			Props: map[string]any{"anchor": "composer"},
 			OnSelect: func(ev *tern.Select) {
 				h.modelSelect(ev.Item)
 			},
