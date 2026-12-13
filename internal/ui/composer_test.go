@@ -27,6 +27,20 @@ func TestApplyConfigStoresChoices(t *testing.T) {
 	}
 }
 
+func TestModeChoicesHaveNoDetail(t *testing.T) {
+	m := &Model{}
+	applyConfigTo(m, []acp.ConfigOption{{
+		ID: "mode", CurrentValue: "build",
+		Options: []acp.OptionItem{
+			{Value: "build", Name: "Build", Description: "The default agent. Executes tools based on configured permissions — a very long description that must not widen the popup."},
+			{Value: "plan", Name: "Plan", Description: "Read-only agent for exploring the codebase and planning work before implementation."},
+		},
+	}})
+	if len(m.ModeOpts) != 2 || m.ModeOpts[0].Detail != "" || m.ModeOpts[1].Detail != "" {
+		t.Fatalf("ModeOpts = %+v", m.ModeOpts)
+	}
+}
+
 func TestEnsureSessionExisting(t *testing.T) {
 	app := testApp()
 	app.setSession("ses_1")

@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	composerID = "composer"
-	roleApp    = "topencode"
+	composerID      = "composer"
+	composerFocusID = "dock.composer-col.body.composer"
+	roleApp         = "topencode"
 )
 
 func toolStatus(status string) ui.RunState {
@@ -52,6 +53,7 @@ type handlers struct {
 	sendNow     func()
 	stopTurn    func()
 	cycleMode   func()
+	focusEditor func(id string)
 	version     string
 	logoBlob    string
 }
@@ -414,9 +416,16 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 	children = append(children,
 		ui.Row{
 			Common: ui.Common{Key: "body", Role: "omp.composer.line"},
+			Align:  ui.AlignStart,
 			Children: ui.Nodes(ui.Editor{
 				Common: ui.Common{
-					Key: composerID,
+					Key:  composerID,
+					Grow: 1,
+					OnFocus: func(ev *tern.Focus) {
+						if h.focusEditor != nil {
+							h.focusEditor(ev.ID)
+						}
+					},
 					OnAction: map[string]func(*tern.Action){
 						"send": func(*tern.Action) { h.sendNow() },
 						"stop": func(*tern.Action) { h.stopTurn() },

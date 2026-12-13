@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stencil-hq/tern-sdk/go/tern"
 	"github.com/stencil-hq/tern-sdk/go/tern/ui"
 )
 
@@ -142,8 +143,35 @@ func TestBarNodeHasNoCwdText(t *testing.T) {
 	}
 }
 
+func TestComposerEditorFocusHandler(t *testing.T) {
+	var focusedID string
+	h := handlers{
+		plus:        func(string) {},
+		focusEditor: func(id string) { focusedID = id },
+	}
+	col, ok := composerNode(&Model{Dir: "/tmp/ws"}, true, nil, h).(ui.Col)
+	if !ok || len(col.Children) < 1 {
+		t.Fatal("composer node shape")
+	}
+	row, ok := col.Children[0].(ui.Row)
+	if !ok || row.Align != ui.AlignStart {
+		t.Fatalf("editor row = %T align %v", col.Children[0], row.Align)
+	}
+	editor, ok := row.Children[0].(ui.Editor)
+	if !ok {
+		t.Fatalf("editor child = %T", row.Children[0])
+	}
+	if editor.Common.Grow != 1 || editor.Common.OnFocus == nil {
+		t.Fatalf("editor grow %v onFocus %v", editor.Common.Grow, editor.Common.OnFocus != nil)
+	}
+	editor.Common.OnFocus(&tern.Focus{ID: composerFocusID})
+	if focusedID != composerFocusID {
+		t.Fatalf("focus id = %q", focusedID)
+	}
+}
+
 func TestSurfaceCSS(t *testing.T) {
-	for _, want := range []string{"topencode.notice", "topencode.child.head"} {
+	for _, want := range []string{"topencode.notice", "topencode.child.head", ".sf-in-end", "omp.composer.bar", ".sf-place"} {
 		if !strings.Contains(surfaceCSS, want) {
 			t.Fatalf("surfaceCSS missing %s", want)
 		}

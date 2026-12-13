@@ -103,6 +103,8 @@ type App struct {
 	pendingModel  string
 	pendingMode   string
 	pendingEffort string
+	focusPending  bool
+	wasModalOpen  bool
 }
 
 type pendingQuestion struct {
@@ -147,10 +149,11 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 	openDebug(os.Getenv("TOPENCODE_DEBUG"))
 	debugf("run: cwd=%s bin=%s pane=%q data=%s", opts.Launch.CWD, opts.OpencodeBin, paneKey(), opts.DataDir)
 	app := &App{
-		opts:     opts,
-		started:  make(chan *acp.Client, 1),
-		startErr: make(chan error, 1),
-		renderCh: make(chan struct{}, 1),
+		opts:         opts,
+		started:      make(chan *acp.Client, 1),
+		startErr:     make(chan error, 1),
+		renderCh:     make(chan struct{}, 1),
+		focusPending: true,
 	}
 	app.cwd = opts.Launch.CWD
 	if app.cwd == "" {
@@ -242,6 +245,7 @@ func (a *App) renderLoop(ctx context.Context) {
 				sendNow:     func() { _ = a.submit() },
 				stopTurn:    a.cancelPrompt,
 				cycleMode:   a.cycleMode,
+				focusEditor: a.focusEditor,
 				version:     a.opts.Version,
 				logoBlob:    a.logoBlob,
 			}
@@ -257,8 +261,18 @@ func (a *App) renderLoop(ctx context.Context) {
 			if changed {
 				a.lastTitle = title
 			}
+			modalOpen := qv != nil || pv != nil || a.viewingChild != ""
+			wantFocus := !modalOpen && (a.focusPending || a.wasModalOpen)
+			if wantFocus {
+				a.focusPending = false
+			}
+			a.wasModalOpen = modalOpen
+			surface := a.surface
 			a.mu.Unlock()
-			_ = a.surface.Render(view)
+			_ = surface.Render(view)
+			if wantFocus {
+				_ = surface.Focus(composerFocusID)
+			}
 			if hasChild {
 				_ = childSF.Render(childView)
 			}
@@ -879,21 +893,25 @@ func optionChoices(o acp.ConfigOption) []configChoice {
 			label = it.Value
 		}
 		detail := it.Description
-		if i := strings.LastIndex(label, " / "); i > 0 {
-			provider := label[:i]
-			label = label[i+len(" / "):]
-			if detail == "" {
-				detail = provider
-			} else {
-				detail = provider + " · " + detail
-			}
-		}
-		if detail == "" || !strings.Contains(detail, "Free") {
-			if strings.Contains(it.Name, "Free") && !strings.Contains(detail, "Free") {
-				if detail != "" {
-					detail += " · "
+		if o.ID == "mode" {
+			detail = ""
+		} else {
+			if i := strings.LastIndex(label, " / "); i > 0 {
+				provider := label[:i]
+				label = label[i+len(" / "):]
+				if detail == "" {
+					detail = provider
+				} else {
+					detail = provider + " · " + detail
 				}
-				detail += "Free"
+			}
+			if detail == "" || !strings.Contains(detail, "Free") {
+				if strings.Contains(it.Name, "Free") && !strings.Contains(detail, "Free") {
+					if detail != "" {
+						detail += " · "
+					}
+					detail += "Free"
+				}
 			}
 		}
 		out = append(out, configChoice{Value: it.Value, Label: label, Detail: detail})
@@ -1214,6 +1232,22 @@ func splitPath(p string) []string {
 	return out
 }
 
+// focusEditor answers a field click's focus event with the focus op,
+// unless a picker or the child drill-in owns the keys.
+func (a *App) focusEditor(id string) {
+	if id == "" {
+		return
+	}
+	a.mu.Lock()
+	blocked := a.picker != nil || a.viewingChild != ""
+	sf := a.surface
+	a.mu.Unlock()
+	if blocked || sf == nil || sf.Closed() {
+		return
+	}
+	_ = sf.Focus(id)
+}
+
 func (a *App) handle(input tern.Input) error {
 	switch ev := input.(type) {
 	case tern.Key:
@@ -1238,6 +1272,9 @@ func (a *App) handle(input tern.Input) error {
 		a.model.SetDraft(a.lastDraft)
 		a.mu.Unlock()
 		a.render()
+	case *tern.Focus:
+		a.focusEditor(ev.ID)
+		return nil
 	case *tern.Checkout:
 		debugf("checkout: shown=%v", ev.Shown)
 		a.mu.Lock()
