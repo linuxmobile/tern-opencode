@@ -60,6 +60,27 @@ func TestBuildSnapshot(t *testing.T) {
 	}
 }
 
+func TestBuildSnapshotUserFiles(t *testing.T) {
+	raw := `[
+	 {"id":"msg_u1","time":{"created":100},"type":"user","text":"@pasted-image-1.png hi","files":[
+	   {"data":"aGVsbG8=","mime":"image/png","source":{"type":"inline"},"name":"pasted-image-1.png","mention":{"start":0,"end":19,"text":"@pasted-image-1.png"}}
+	 ]}
+	]`
+	var msgs []server.Message
+	if err := json.Unmarshal([]byte(raw), &msgs); err != nil {
+		t.Fatal(err)
+	}
+	m := &Model{Dir: "/ws"}
+	buildSnapshot(m, msgs)
+	if len(m.Entries) != 1 || m.Entries[0].Kind != EntryUser {
+		t.Fatalf("entries = %+v", m.Entries)
+	}
+	atts := m.Entries[0].Attachments
+	if len(atts) != 1 || atts[0].Name != "pasted-image-1.png" || atts[0].Mime != "image/png" || atts[0].Data != "aGVsbG8=" {
+		t.Fatalf("atts = %+v", atts)
+	}
+}
+
 func TestBuildSnapshotContextUsedFromLastAssistant(t *testing.T) {
 	raw := `[
 	 {"id":"msg_a1","time":{"created":100},"type":"assistant","tokens":{"input":9000,"output":50,"cache":{"read":8000,"write":10}},"content":[{"type":"text","text":"old"}]},

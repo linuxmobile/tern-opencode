@@ -82,6 +82,31 @@ func TestRestRoundTrip(t *testing.T) {
 	if promptBody["text"] != "hello" {
 		t.Fatalf("prompt body = %v", promptBody)
 	}
+	if err := c.Prompt(ctx, "ses_1", "describe @target/test-img.png please", []PromptFile{{Data: "aGVsbG8=", Mime: "image/png", Name: "test-img.png", MentionText: "@target/test-img.png"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var fileBody struct {
+		Files []struct {
+			URI     string `json:"uri"`
+			Mime    string `json:"mime"`
+			Name    string `json:"name"`
+			Mention *struct {
+				Start int    `json:"start"`
+				End   int    `json:"end"`
+				Text  string `json:"text"`
+			} `json:"mention"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal([]byte(gotBody), &fileBody); err != nil {
+		t.Fatal(err)
+	}
+	if len(fileBody.Files) != 1 || fileBody.Files[0].URI != "data:image/png;base64,aGVsbG8=" || fileBody.Files[0].Name != "test-img.png" {
+		t.Fatalf("file body = %+v", fileBody.Files)
+	}
+	m := fileBody.Files[0].Mention
+	if m == nil || m.Start != 9 || m.End != 29 || m.Text != "@target/test-img.png" {
+		t.Fatalf("mention = %+v", m)
+	}
 	if err := c.ReplyPermission(ctx, "ses_1", "per_1", "once"); err != nil {
 		t.Fatal(err)
 	}

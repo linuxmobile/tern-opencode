@@ -415,7 +415,11 @@ func (a *App) collectAttachments(text string) (blocks []acp.Block, atts []entryA
 	var notices []string
 	var imgBlocks, resBlocks []acp.Block
 	seen := map[string]bool{}
-	add := func(att entryAttachment, blk acp.Block) {
+	add := func(att entryAttachment, blk acp.Block, tok string) {
+		blk.Name = att.Name
+		if tok != "" {
+			blk.Mention = "@" + tok
+		}
 		atts = append(atts, att)
 		if blk.Type == "image" {
 			imgBlocks = append(imgBlocks, blk)
@@ -432,9 +436,9 @@ func (a *App) collectAttachments(text string) (blocks []acp.Block, atts []entryA
 	for _, st := range staged {
 		att := entryAttachment{Name: st.Name, Mime: st.Mime, Path: st.Path, Size: int64(len(st.Data)), Blob: st.Blob}
 		if strings.HasPrefix(st.Mime, "image/") {
-			add(att, acp.ImageBlock(base64.StdEncoding.EncodeToString(st.Data), st.Mime))
+			add(att, acp.ImageBlock(base64.StdEncoding.EncodeToString(st.Data), st.Mime), "")
 		} else {
-			add(att, acp.ResourceBlock(fileURI(st.Path), string(st.Data), st.Mime))
+			add(att, acp.ResourceBlock(fileURI(st.Path), string(st.Data), st.Mime), "")
 		}
 		seen["staged:"+st.Name] = true
 	}
@@ -450,7 +454,7 @@ func (a *App) collectAttachments(text string) (blocks []acp.Block, atts []entryA
 			return
 		}
 		att := entryAttachment{Name: displayName, Path: skillMD, Mime: "text/markdown", Size: int64(len(data))}
-		add(att, acp.ResourceBlock(fileURI(skillMD), string(data), "text/markdown"))
+		add(att, acp.ResourceBlock(fileURI(skillMD), string(data), "text/markdown"), tok)
 	}
 	attachFile := func(path, tok string) {
 		data, err := os.ReadFile(path)
@@ -470,7 +474,7 @@ func (a *App) collectAttachments(text string) (blocks []acp.Block, atts []entryA
 					att.Blob = id
 				}
 			}
-			add(att, acp.ImageBlock(base64.StdEncoding.EncodeToString(data), mime))
+			add(att, acp.ImageBlock(base64.StdEncoding.EncodeToString(data), mime), tok)
 			return
 		}
 		if len(data) > maxTextAttach || !utf8.Valid(data) {
@@ -482,7 +486,7 @@ func (a *App) collectAttachments(text string) (blocks []acp.Block, atts []entryA
 			mime = "text/plain"
 		}
 		att := entryAttachment{Name: name, Path: path, Mime: mime, Size: int64(len(data))}
-		add(att, acp.ResourceBlock(fileURI(path), string(data), mime))
+		add(att, acp.ResourceBlock(fileURI(path), string(data), mime), tok)
 	}
 
 	for _, tok := range parseAtTokens(text) {

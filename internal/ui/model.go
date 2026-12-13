@@ -90,6 +90,7 @@ type entryAttachment struct {
 	Mime string
 	Size int64
 	Blob string
+	Data string // base64 image data until blob registration
 }
 
 // Entry is one transcript block.

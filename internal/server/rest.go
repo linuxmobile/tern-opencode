@@ -77,6 +77,20 @@ type Part struct {
 	Time     *PartTime      `json:"time"`
 	Filename string         `json:"filename"`
 	Mime     string         `json:"mime"`
+	URL      string         `json:"url"`
+}
+
+// MessageFile is one stored prompt attachment (inline data form).
+type MessageFile struct {
+	Data    string `json:"data"`
+	Mime    string `json:"mime"`
+	Name    string `json:"name"`
+	URI     string `json:"uri"`
+	Mention *struct {
+		Start int    `json:"start"`
+		End   int    `json:"end"`
+		Text  string `json:"text"`
+	} `json:"mention"`
 }
 
 // ToolPartState is a tool part's execution state.
@@ -89,15 +103,16 @@ type ToolPartState struct {
 
 // Message is one v2 session message (lenient subset).
 type Message struct {
-	ID      string     `json:"id"`
-	Type    string     `json:"type"`
-	Text    string     `json:"text"`
-	Agent   string     `json:"agent"`
-	Model   *ModelRef  `json:"model"`
-	Cost    float64    `json:"cost"`
-	Tokens  TokenUsage `json:"tokens"`
-	Finish  string     `json:"finish"`
-	Content []Part     `json:"content"`
+	ID      string        `json:"id"`
+	Type    string        `json:"type"`
+	Text    string        `json:"text"`
+	Agent   string        `json:"agent"`
+	Model   *ModelRef     `json:"model"`
+	Cost    float64       `json:"cost"`
+	Tokens  TokenUsage    `json:"tokens"`
+	Finish  string        `json:"finish"`
+	Content []Part        `json:"content"`
+	Files   []MessageFile `json:"files"`
 	Time    struct {
 		Created   int64 `json:"created"`
 		Completed int64 `json:"completed"`
@@ -227,10 +242,32 @@ func (c *Client) Messages(ctx context.Context, id string) ([]Message, error) {
 
 // PromptFile is one file attachment for a prompt.
 type PromptFile struct {
-	URI  string
-	Name string
-	Data string // base64 inline data, when URI is empty
-	Mime string
+	URI         string
+	Name        string
+	Data        string // base64 inline data, when URI is empty
+	Mime        string
+	MentionText string // "@token" as it appears in the prompt text
+}
+
+func promptMention(text, needle string, from int) (map[string]any, int) {
+	if needle == "" {
+		return nil, from
+	}
+	runes := []rune(text)
+	needleRunes := []rune(needle)
+	for i := from; i+len(needleRunes) <= len(runes); i++ {
+		match := true
+		for j, r := range needleRunes {
+			if runes[i+j] != r {
+				match = false
+				break
+			}
+		}
+		if match {
+			return map[string]any{"start": i, "end": i + len(needleRunes), "text": needle}, i + len(needleRunes)
+		}
+	}
+	return nil, from
 }
 
 // Prompt sends a prompt turn (enqueue; completion arrives via SSE).
@@ -238,18 +275,21 @@ func (c *Client) Prompt(ctx context.Context, id, text string, files []PromptFile
 	body := map[string]any{"text": text}
 	if len(files) > 0 {
 		attachments := make([]map[string]any, 0, len(files))
+		mentionFrom := 0
 		for _, f := range files {
 			entry := map[string]any{}
 			if f.Data != "" {
-				entry["data"] = f.Data
+				entry["uri"] = "data:" + f.Mime + ";base64," + f.Data
 				entry["mime"] = f.Mime
-				entry["source"] = map[string]string{"type": "inline"}
 			} else {
 				entry["uri"] = f.URI
-				entry["source"] = map[string]string{"type": "uri", "uri": f.URI}
 			}
 			if f.Name != "" {
 				entry["name"] = f.Name
+			}
+			if mention, next := promptMention(text, f.MentionText, mentionFrom); mention != nil {
+				entry["mention"] = mention
+				mentionFrom = next
 			}
 			attachments = append(attachments, entry)
 		}

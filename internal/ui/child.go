@@ -189,6 +189,7 @@ func (a *App) loadChildSvc(id string) {
 	}
 	tmp := &Model{Dir: a.cwd}
 	buildSnapshot(tmp, msgs)
+	a.registerEntryBlobs(tmp.Entries)
 	tmp.FinishStreaming()
 	a.mu.Lock()
 	if a.viewingChild == id {

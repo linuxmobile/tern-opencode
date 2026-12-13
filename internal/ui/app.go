@@ -2174,7 +2174,7 @@ func convertPromptBlocks(blocks []acp.Block, skills []skillEntry) (string, []ops
 		case "text":
 			text = blk.Text
 		case "image":
-			files = append(files, opserver.PromptFile{Data: blk.Data, Mime: blk.MimeType})
+			files = append(files, opserver.PromptFile{Data: blk.Data, Mime: blk.MimeType, Name: blk.Name, MentionText: blk.Mention})
 		case "resource":
 			if blk.Resource == nil {
 				continue
@@ -2194,7 +2194,13 @@ func convertPromptBlocks(blocks []acp.Block, skills []skillEntry) (string, []ops
 				}
 			}
 			if !matched {
-				files = append(files, opserver.PromptFile{URI: uri})
+				pf := opserver.PromptFile{URI: uri, Name: blk.Name, MentionText: blk.Mention}
+				if blk.Resource.Text != "" && blk.Resource.MimeType != "" {
+					pf.Data = base64.StdEncoding.EncodeToString([]byte(blk.Resource.Text))
+					pf.Mime = blk.Resource.MimeType
+					pf.URI = ""
+				}
+				files = append(files, pf)
 			}
 		}
 	}

@@ -17,6 +17,11 @@ type Block struct {
 	MimeType string    `json:"mimeType,omitempty"`
 	URI      string    `json:"uri,omitempty"`
 	Resource *Resource `json:"resource,omitempty"`
+	// Name and Mention are local annotations (never marshaled): the
+	// display name and the "@token" the block came from, for the
+	// service prompt shape.
+	Name    string `json:"-"`
+	Mention string `json:"-"`
 }
 
 // TextBlock builds a plain text prompt block.

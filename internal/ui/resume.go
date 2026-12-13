@@ -292,6 +292,7 @@ func (a *App) loadSessionByIDSvc(id string) {
 	}
 	tmp := &Model{Dir: a.cwd}
 	buildSnapshot(tmp, msgs)
+	a.registerEntryBlobs(tmp.Entries)
 	tmp.FinishStreaming()
 	a.mu.Lock()
 	a.model.Entries = mergeReplayEntries(a.model.Entries, tmp.Entries)

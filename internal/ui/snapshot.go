@@ -31,8 +31,22 @@ func buildSnapshot(m *Model, msgs []server.Message) {
 					if name == "" {
 						name = "file"
 					}
-					atts = append(atts, entryAttachment{Name: name, Mime: part.Mime})
+					att := entryAttachment{Name: name, Mime: part.Mime}
+					if data, mime, ok := parseDataURI(part.URL); ok {
+						att.Data = data
+						if att.Mime == "" {
+							att.Mime = mime
+						}
+					}
+					atts = append(atts, att)
 				}
+			}
+			for _, f := range msg.Files {
+				name := f.Name
+				if name == "" {
+					name = "file"
+				}
+				atts = append(atts, entryAttachment{Name: name, Mime: f.Mime, Data: f.Data})
 			}
 			m.AddUser(text, atts)
 		case "assistant":
