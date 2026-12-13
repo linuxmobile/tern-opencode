@@ -1,0 +1,133 @@
+package ui
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestAtToken(t *testing.T) {
+	cases := []struct {
+		draft  string
+		cursor int
+		start  int
+		query  string
+		ok     bool
+	}{
+		{"hi @DOC", 7, 3, "DOC", true},
+		{"hi @DOC file", 7, 3, "DOC", true},
+		{"@x", 2, 0, "x", true},
+		{"no at here", 10, 0, "", false},
+		{"mail a@b", 8, 0, "", false},
+		{"done @a.go ", 11, 0, "", false},
+	}
+	for _, tc := range cases {
+		start, query, ok := atToken(tc.draft, tc.cursor)
+		if start != tc.start || query != tc.query || ok != tc.ok {
+			t.Errorf("atToken(%q,%d) = %d,%q,%v want %d,%q,%v", tc.draft, tc.cursor, start, query, ok, tc.start, tc.query, tc.ok)
+		}
+	}
+}
+
+func TestParseAtTokens(t *testing.T) {
+	got := parseAtTokens("see @a.go and @docs/x.md, plus @missing.txt; mail x@y")
+	want := []string{"a.go", "docs/x.md", "missing.txt"}
+	if len(got) != len(want) {
+		t.Fatalf("tokens = %v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("tokens = %v want %v", got, want)
+		}
+	}
+}
+
+func TestFileCompletions(t *testing.T) {
+	files := []string{"src/main.go", "docs/roadmap.md", "main_test.go"}
+	got := fileCompletions("main", files)
+	if len(got) != 2 || got[0] != "main_test.go" || got[1] != "src/main.go" {
+		t.Fatalf("completions = %v", got)
+	}
+	if got := fileCompletions("road", files); len(got) != 1 || got[0] != "docs/roadmap.md" {
+		t.Fatalf("road completions = %v", got)
+	}
+}
+
+func TestPickFile(t *testing.T) {
+	app := testApp()
+	app.model.SetDraft("open @do")
+	app.pickFile("docs/x.md")
+	if app.model.Draft != "open @docs/x.md " {
+		t.Fatalf("draft = %q", app.model.Draft)
+	}
+	if app.model.Cursor != len([]rune("open @docs/x.md ")) {
+		t.Fatalf("cursor = %d", app.model.Cursor)
+	}
+}
+
+func TestCollectAttachments(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "note.txt"), []byte("hello file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), []byte{0x89, 'P', 'N', 'G'}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "big.txt"), make([]byte, maxTextAttach+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app := testApp()
+	app.cwd = dir
+	blocks, atts := app.collectAttachments("look @note.txt and @pic.png and @big.txt and @gone.txt and @../escape.txt")
+	if len(blocks) != 2 || blocks[0].Type != "image" || blocks[1].Type != "resource" {
+		t.Fatalf("blocks = %+v", blocks)
+	}
+	if blocks[1].Resource == nil || blocks[1].Resource.Text != "hello file" {
+		t.Fatalf("resource block = %+v", blocks[1])
+	}
+	if len(atts) != 2 || atts[0].Name != "note.txt" {
+		t.Fatalf("atts = %+v", atts)
+	}
+}
+
+func TestCollectStagedImage(t *testing.T) {
+	app := testApp()
+	app.cwd = t.TempDir()
+	app.pending = []stagedAttachment{{Name: "clipboard.png", Mime: "image/png", Data: []byte{1, 2, 3}}}
+	blocks, atts := app.collectAttachments("describe this")
+	if len(blocks) != 1 || blocks[0].Type != "image" || len(atts) != 1 {
+		t.Fatalf("blocks=%+v atts=%+v", blocks, atts)
+	}
+	if len(app.pending) != 0 {
+		t.Fatal("pending not drained")
+	}
+}
+
+func TestListWorkspaceFilesGit(t *testing.T) {
+	dir := t.TempDir()
+	run := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	run("init", "-q")
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sub", "f.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files := listWorkspaceFiles(dir)
+	found := false
+	for _, f := range files {
+		if f == "sub/f.txt" {
+			found = true
+		}
+	}
+	if !found || !strings.Contains(strings.Join(files, ","), "sub/f.txt") {
+		t.Fatalf("files = %v", files)
+	}
+}

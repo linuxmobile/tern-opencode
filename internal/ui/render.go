@@ -33,6 +33,28 @@ type handlers struct {
 	act         func(act, item string, values map[string]any)
 	selectQ     func(item string)
 	pickCommand func(name string)
+	pickFile    func(path string)
+	unstage     func(name string)
+	attach      func()
+}
+
+// attachmentNode renders one sent attachment as a tile or chip.
+func attachmentNode(key string, att entryAttachment) tern.Element {
+	node := ui.Attachment{
+		CommonWithoutActions: ui.CommonWithoutActions{Key: key},
+		Name:                 att.Name,
+		Mime:                 att.Mime,
+		Path:                 att.Path,
+		Blob:                 att.Blob,
+	}
+	if att.Size > 0 {
+		size := att.Size
+		node.Size = &size
+	}
+	if att.Blob != "" {
+		node.Variant = ui.AttachmentTile
+	}
+	return node
 }
 
 func scopeValue(v any) string {
@@ -66,11 +88,18 @@ func hasKind(options []ApprovalOption, kind string) bool {
 func entryNode(i int, e Entry, onApproval func(toolID, act, scope string)) tern.Element {
 	switch e.Kind {
 	case EntryUser:
+		children := []tern.Element{}
+		for j, att := range e.Attachments {
+			children = append(children, attachmentNode(fmt.Sprintf("u%d-a%d", i, j), att))
+		}
+		if e.Text != "" {
+			children = append(children, ui.Text{Text: e.Text})
+		}
 		return ui.Card{
 			Common:   ui.Common{Key: fmt.Sprintf("u%d", i), Role: "topencode.user"},
 			Variant:  ui.CardBare,
 			Head:     ui.T("You"),
-			Children: ui.Nodes(ui.Text{Text: e.Text}),
+			Children: ui.Nodes(children...),
 		}
 	case EntryReply:
 		return ui.Md{
@@ -167,31 +196,63 @@ func transcript(m *Model, onApproval func(toolID, act, scope string)) []tern.Ele
 	return nodes
 }
 
-func composerNode(m *Model, sendable bool) tern.Element {
-	return ui.Col{
-		Common: ui.Common{Key: "composer-col", Role: "topencode.editor"},
-		Children: ui.Nodes(
-			ui.Editor{
-				Common: ui.Common{Key: composerID},
-				Field: ui.Field{
-					Text:        m.Draft,
-					Cursor:      new(m.Cursor),
-					Placeholder: ui.T("Message OpenCode…"),
-					Sendable:    sendable,
+func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handlers) tern.Element {
+	children := []tern.Element{}
+	if len(pending) > 0 {
+		chips := make([]tern.Element, 0, len(pending))
+		for i, st := range pending {
+			name := st.Name
+			size := int64(len(st.Data))
+			chips = append(chips, ui.Attachment{
+				CommonWithoutActions: ui.CommonWithoutActions{
+					Key: fmt.Sprintf("staged-%d", i),
+					OnAction: map[string]func(*tern.Action){
+						"remove": func(*tern.Action) { h.unstage(name) },
+					},
 				},
-				MaxLines: MaxDraftLines,
+				Name:      st.Name,
+				Mime:      st.Mime,
+				Variant:   ui.AttachmentPill,
+				Size:      &size,
+				Blob:      st.Blob,
+				Removable: true,
+			})
+		}
+		children = append(children, ui.Row{Common: ui.Common{Key: "staged"}, Children: ui.Nodes(chips...)})
+	}
+	children = append(children,
+		ui.Editor{
+			Common: ui.Common{
+				Key: composerID,
+				OnAction: map[string]func(*tern.Action){
+					"attach": func(*tern.Action) { h.attach() },
+				},
 			},
-			ui.Row{
-				Common: ui.Common{Key: "bar", Role: "topencode.composer.bar"},
-				Children: ui.Nodes(
-					ui.Text{Common: ui.Common{Role: "topencode.composer.model"}, Text: m.Model},
-					ui.Text{Common: ui.Common{Role: "topencode.composer.mode"}, Text: m.Mode},
-					ui.Text{Common: ui.Common{Role: "topencode.composer.effort"}, Text: m.Effort},
-					ui.Spinner{Common: ui.Common{Role: "topencode.composer.working", Hidden: !m.Working}},
-					ui.Text{Common: ui.Common{Role: "topencode.composer.context"}, Text: contextText(m)},
-				),
+			Field: ui.Field{
+				Text:        m.Draft,
+				Cursor:      new(m.Cursor),
+				Placeholder: ui.T("Message OpenCode…"),
+				Sendable:    sendable,
+				Buttons: []ui.FieldButton{
+					{Act: "attach", Icon: "image", Title: "Attach clipboard image", Keys: []string{"ctrl", "v"}},
+				},
 			},
-		),
+			MaxLines: MaxDraftLines,
+		},
+		ui.Row{
+			Common: ui.Common{Key: "bar", Role: "topencode.composer.bar"},
+			Children: ui.Nodes(
+				ui.Text{Common: ui.Common{Role: "topencode.composer.model"}, Text: m.Model},
+				ui.Text{Common: ui.Common{Role: "topencode.composer.mode"}, Text: m.Mode},
+				ui.Text{Common: ui.Common{Role: "topencode.composer.effort"}, Text: m.Effort},
+				ui.Spinner{Common: ui.Common{Role: "topencode.composer.working", Hidden: !m.Working}},
+				ui.Text{Common: ui.Common{Role: "topencode.composer.context"}, Text: contextText(m)},
+			),
+		},
+	)
+	return ui.Col{
+		Common:   ui.Common{Key: "composer-col", Role: "topencode.editor"},
+		Children: ui.Nodes(children...),
 	}
 }
 
@@ -275,15 +336,42 @@ func commandSuggestions(m *Model, h handlers) tern.Element {
 	}
 }
 
-func render(m *Model, q *questionView, sendable bool, h handlers) tern.View {
+// fileSuggestions renders the @ completion row for the current draft.
+func fileSuggestions(m *Model, h handlers) tern.Element {
+	_, query, ok := atToken(m.Draft, m.Cursor)
+	if !ok {
+		return nil
+	}
+	var items []ui.Suggestion
+	for _, f := range fileCompletions(query, m.Files) {
+		items = append(items, ui.Suggestion{ID: f, Text: "@" + f})
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	return ui.Suggestions{
+		Common: ui.Common{
+			Key: "files",
+			OnActivate: func(ev *tern.Activate) {
+				h.pickFile(ev.Item)
+			},
+		},
+		Variant: ui.SuggestRows,
+		Items:   items,
+	}
+}
+
+func render(m *Model, q *questionView, sendable bool, h handlers, pending []stagedAttachment) tern.View {
 	main := ui.Nodes(transcript(m, h.approve)...)
 	dock := []tern.Element{}
 	if q != nil {
 		dock = append(dock, questionsNode(q, h))
+	} else if sug := fileSuggestions(m, h); sug != nil {
+		dock = append(dock, sug)
 	} else if sug := commandSuggestions(m, h); sug != nil {
 		dock = append(dock, sug)
 	}
-	dock = append(dock, composerNode(m, sendable))
+	dock = append(dock, composerNode(m, sendable, pending, h))
 	return tern.View{Main: main, Dock: ui.Nodes(dock...)}
 }
 

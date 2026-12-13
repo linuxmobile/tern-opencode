@@ -2,9 +2,11 @@ package ui
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -54,13 +56,16 @@ type Options struct {
 
 // App owns the surface, the ACP client and the chat model.
 type App struct {
-	opts     Options
-	surface  *tern.Surface
-	client   *acp.Client
-	started  chan *acp.Client
-	startErr chan error
-	session  string
-	cwd      string
+	opts         Options
+	sess         *tern.Session
+	surface      *tern.Surface
+	client       *acp.Client
+	started      chan *acp.Client
+	startErr     chan error
+	session      string
+	cwd          string
+	pending      []stagedAttachment
+	filesLoading bool
 
 	mu        sync.Mutex
 	clientMu  sync.Mutex
@@ -127,7 +132,9 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 	if app.cwd == "" {
 		app.cwd, _ = os.Getwd()
 	}
+	app.sess = sess
 	go app.startClient(ctx)
+	go app.loadFiles()
 
 	sf, err := sess.Open(tern.SurfaceOptions{
 		Mode:  tern.Inline,
@@ -162,13 +169,17 @@ func (a *App) renderLoop(ctx context.Context) {
 			if pq := a.frontQuestionLocked(); pq != nil {
 				qv = pq.view()
 			}
+			pending := append([]stagedAttachment{}, a.pending...)
 			view := render(&a.model, qv, a.sendable && qv == nil, handlers{
 				approve:     a.resolveApproval,
 				change:      a.questionSetAnswer,
 				act:         a.questionAction,
 				selectQ:     a.questionSelect,
 				pickCommand: a.pickCommand,
-			})
+				pickFile:    a.pickFile,
+				unstage:     a.unstage,
+				attach:      func() { go a.stageClipboardImage() },
+			}, pending)
 			title := a.model.Title
 			changed := title != "" && title != a.lastTitle
 			if changed {
@@ -282,7 +293,7 @@ func (a *App) onUpdate(u acp.Update) {
 		}
 	case "user_message_chunk":
 		if blk := b.Chunk(); blk != nil {
-			a.model.AddUser(blk.Text)
+			a.model.AddUser(blk.Text, a.chunkAttachments(blk))
 		}
 	case "tool_call", "tool_call_update":
 		a.model.ApplyTool(b)
@@ -312,6 +323,35 @@ func (a *App) onUpdate(u acp.Update) {
 	}
 	a.mu.Unlock()
 	a.render()
+}
+
+// chunkAttachments maps a replayed user chunk's media to a card record.
+func (a *App) chunkAttachments(blk *acp.Block) []entryAttachment {
+	switch blk.Type {
+	case "image":
+		att := entryAttachment{Name: "image", Mime: blk.MimeType}
+		if data, err := base64.StdEncoding.DecodeString(blk.Data); err == nil {
+			att.Size = int64(len(data))
+			if a.sess != nil {
+				if id, err := a.sess.Blob(data, blk.MimeType); err == nil {
+					att.Blob = id
+				}
+			}
+		}
+		return []entryAttachment{att}
+	case "resource":
+		if blk.Resource != nil {
+			name := blk.Resource.URI
+			if i := strings.LastIndex(name, "/"); i >= 0 {
+				name = name[i+1:]
+			}
+			if un, err := url.PathUnescape(name); err == nil {
+				name = un
+			}
+			return []entryAttachment{{Name: name, Mime: blk.Resource.MimeType, Size: int64(len(blk.Resource.Text))}}
+		}
+	}
+	return nil
 }
 
 func planMark(status string) string {
@@ -842,6 +882,7 @@ func (a *App) onKey(k tern.Key) error {
 	ctrl := k.Ctrl
 	name := k.Name
 	a.mu.Unlock()
+	debugf("key: name=%q ctrl=%v text=%q", name, ctrl, text)
 
 	if a.hasApprovals() {
 		switch name {
@@ -894,6 +935,9 @@ func (a *App) onKey(k tern.Key) error {
 			a.model.Insert("\n")
 			a.mu.Unlock()
 			a.render()
+			return nil
+		case "v":
+			go a.stageClipboardImage()
 			return nil
 		}
 		return nil
@@ -1014,16 +1058,20 @@ func (a *App) submit() error {
 		}
 		return a.runLocal(name, args)
 	}
-	a.model.AddUser(text)
+	a.mu.Unlock()
+	blocks, atts := a.collectAttachments(text)
+	blocks = append(blocks, acp.TextBlock(text))
+	a.mu.Lock()
+	a.model.AddUser(text, atts)
 	a.model.Working = true
 	a.prompting = true
 	a.mu.Unlock()
 	a.render()
-	go a.runPrompt(text)
+	go a.runPrompt(blocks)
 	return nil
 }
 
-func (a *App) runPrompt(text string) {
+func (a *App) runPrompt(blocks []acp.Block) {
 	var client *acp.Client
 	select {
 	case client = <-a.started:
@@ -1052,8 +1100,8 @@ func (a *App) runPrompt(text string) {
 		a.applyConfig(opts)
 		a.mu.Unlock()
 	}
-	debugf("prompt: send %q", text)
-	res, err := client.Prompt(ctx, a.getSession(), []acp.Block{acp.TextBlock(text)})
+	debugf("prompt: send %d blocks", len(blocks))
+	res, err := client.Prompt(ctx, a.getSession(), blocks)
 	debugf("prompt: result stop=%v err=%v", res != nil, err)
 	if err != nil && ctx.Err() == nil {
 		a.finishPrompt("prompt error: " + err.Error())
@@ -1073,6 +1121,7 @@ func (a *App) finishPrompt(notice string) {
 	}
 	a.mu.Unlock()
 	a.render()
+	go a.loadFiles()
 }
 
 func (a *App) render() {

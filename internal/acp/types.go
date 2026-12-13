@@ -2,17 +2,30 @@ package acp
 
 import "encoding/json"
 
+// Resource is the embedded-resource payload of a resource block.
+type Resource struct {
+	URI      string `json:"uri"`
+	Text     string `json:"text"`
+	MimeType string `json:"mimeType,omitempty"`
+}
+
 // Block is one ACP content block (prompt input or chunk payload).
 type Block struct {
-	Type     string `json:"type"`
-	Text     string `json:"text,omitempty"`
-	Data     string `json:"data,omitempty"`
-	MimeType string `json:"mimeType,omitempty"`
-	URI      string `json:"uri,omitempty"`
+	Type     string    `json:"type"`
+	Text     string    `json:"text,omitempty"`
+	Data     string    `json:"data,omitempty"`
+	MimeType string    `json:"mimeType,omitempty"`
+	URI      string    `json:"uri,omitempty"`
+	Resource *Resource `json:"resource,omitempty"`
 }
 
 // TextBlock builds a plain text prompt block.
 func TextBlock(s string) Block { return Block{Type: "text", Text: s} }
+
+// ResourceBlock builds an embedded file-resource prompt block.
+func ResourceBlock(uri, text, mime string) Block {
+	return Block{Type: "resource", Resource: &Resource{URI: uri, Text: text, MimeType: mime}}
+}
 
 // ImageBlock builds a base64 image prompt block.
 func ImageBlock(data, mime string) Block {

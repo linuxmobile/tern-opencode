@@ -64,15 +64,25 @@ type entryDiff struct {
 	Text string
 }
 
+// entryAttachment is one file carried by a user message.
+type entryAttachment struct {
+	Name string
+	Path string
+	Mime string
+	Size int64
+	Blob string
+}
+
 // Entry is one transcript block.
 type Entry struct {
-	Kind      string
-	ID        string
-	Title     string
-	Text      string
-	Tool      *Tool
-	Diffs     []entryDiff
-	Streaming bool
+	Kind        string
+	ID          string
+	Title       string
+	Text        string
+	Tool        *Tool
+	Diffs       []entryDiff
+	Attachments []entryAttachment
+	Streaming   bool
 }
 
 // Model is the whole chat state the surface renders.
@@ -89,6 +99,7 @@ type Model struct {
 	Cost        float64
 	Working     bool
 	Commands    []string
+	Files       []string
 }
 
 // MaxDraftLines caps the composer height.
@@ -105,9 +116,9 @@ func (m *Model) AppendChunk(kind, id, text string) {
 	m.Entries = append(m.Entries, Entry{Kind: kind, ID: id, Text: text, Streaming: true})
 }
 
-// AddUser adds the prompt echo.
-func (m *Model) AddUser(text string) {
-	m.Entries = append(m.Entries, Entry{Kind: EntryUser, Text: text})
+// AddUser adds the prompt echo with its attachments.
+func (m *Model) AddUser(text string, atts []entryAttachment) {
+	m.Entries = append(m.Entries, Entry{Kind: EntryUser, Text: text, Attachments: atts})
 }
 
 // AddNotice adds a notice line.
