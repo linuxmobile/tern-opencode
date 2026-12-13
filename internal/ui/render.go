@@ -259,16 +259,9 @@ func welcomeNode(m *Model, h handlers) tern.Element {
 			{ID: "Run the tests and fix any failures.", Text: "Run the tests"},
 		},
 	}
-	hints := ui.Row{
-		Common: ui.Common{Key: "welcome-hints"},
-		Children: ui.Nodes(
-			ui.Kbd{Keys: []string{"ctrl", "j"}},
-			ui.Text{Text: " newline  "},
-			ui.Kbd{Keys: []string{"shift", "tab"}},
-			ui.Text{Text: " mode  "},
-			ui.Kbd{Keys: []string{"esc"}},
-			ui.Text{Text: " stop turn  ·  / commands  ·  @ files"},
-		),
+	hints := ui.Text{
+		Common: ui.Common{Key: "welcome-hints", Tone: ui.ToneMuted},
+		Text:   "Ctrl+J newline · Shift+Tab mode · Esc stop turn · / commands · @ files",
 	}
 	return ui.Card{
 		Common: ui.Common{Key: "welcome", Role: "topencode.welcome"},
