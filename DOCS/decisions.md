@@ -706,6 +706,10 @@ superseded ones get a strike-through note pointing at the replacement.
   answered by keyboard Enter (which calls `questionSubmit`
   directly) or from another client. It now routes to
   `questionSubmit`.
+- **Why:** The meter clamped to a permanent red 100% as
+  cumulative input+cache grew past the window, and
+  tern-opencode questions were unanswerable by mouse —
+  both reported live against this session.
 
 ## D36. Batch 8 filed upstream (tern-sdk #583–#590)
 
@@ -779,7 +783,26 @@ superseded ones get a strike-through note pointing at the replacement.
   omp's hidden-token cosmetic during completion; every
   variant that manipulated editor text under an active hold
   corrupted in ways a still frame could catch.
-- **Why:** The meter clamped to a permanent red 100% as
-  cumulative input+cache grew past the window, and
-  tern-opencode questions were unanswerable by mouse —
-  both reported live against this session.
+
+## D40. Completion typing uses full renders + spliced display
+
+- **Decision:** Supersedes the completion half of D38/D39.
+  While completion shows, keystrokes take full renders (no
+  raw ops): the frontend editor's buffer corrupts under
+  every raw-op shape tried (`OpSet{text}`, `OpText`
+  append/replace, picker-first or editor-first — settled
+  displays like `/resresume`, `/xresume` harness-verified),
+  and picker-only ops leave the token duplicated in editor
+  and pill. Instead the editor node receives the
+  token-spliced display text (`editorDisplay`: query range
+  removed, cursor at token start) and the picker anchors at
+  the caret with no query range — settled states are always
+  correct (`/` in editor, query in pill). Plain typing
+  (no completion) keeps the D38 fast ops. Remaining cost:
+  completion frames pay full `Render` compile (~150–200ms
+  at 3100 entries — tern-sdk#591), so token chars can flash
+  in the editor for a frame or two on very large sessions
+  until the upstream compile cache lands.
+- **Why:** Settled-state correctness beats both duplication
+  and corruption; the lag is bounded, measurable, and filed
+  upstream with numbers.
