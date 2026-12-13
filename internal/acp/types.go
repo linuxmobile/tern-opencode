@@ -66,6 +66,20 @@ type ChildSessionMeta struct {
 	Title    string `json:"title,omitempty"`
 }
 
+// Child returns the child-session meta of a session/list entry, if any.
+func (s SessionInfo) Child() *ChildSessionMeta {
+	if len(s.Meta) == 0 {
+		return nil
+	}
+	var meta struct {
+		Child *ChildSessionMeta `json:"opencode/child-session"`
+	}
+	if json.Unmarshal(s.Meta, &meta) != nil {
+		return nil
+	}
+	return meta.Child
+}
+
 // ChildSession returns the child-session meta carried by this update, if any.
 func (u Update) ChildSession() *ChildSessionMeta {
 	if len(u.Body.Meta) == 0 {

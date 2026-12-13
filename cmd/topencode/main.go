@@ -196,6 +196,11 @@ func execStock(args []string) error {
 
 func main() {
 	argv0 := filepath.Base(os.Args[0])
+	if argv0 != "opencode" && argv0 != "opencode.exe" {
+		if _, ok := listSessionsCWD(os.Args[1:]); ok {
+			os.Exit(runListSessions(os.Args[1:]))
+		}
+	}
 	env := environment{
 		argv0:       argv0,
 		interactive: term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())),

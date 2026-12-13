@@ -65,24 +65,36 @@ local function nativeAvailable(): boolean
 	return built and not IS_WINDOWS
 end
 
-local function launch(cx: WindowCx, how: "tab" | "split", extra: string)
+type LaunchResult = { pane: number?, cwd: string, native: boolean }
+
+local function launchChat(cx: WindowCx, how: "tab" | "split", extra: string, cwdOverride: string?): LaunchResult
 	local cwd = focusedCwd(cx)
-	local command: string
-	if nativeAvailable() then
-		command = posixQuote(COMPANION) .. " --agent-block" .. extra
-	else
-		command = "opencode" .. extra
+	if cwdOverride ~= nil and cwdOverride ~= "" and string.sub(cwdOverride, 1, 1) == "/" then
+		cwd = cwdOverride
+	end
+	local native = nativeAvailable()
+	local command = if native then posixQuote(COMPANION) .. " --agent-block" .. extra else "opencode" .. extra
+	local spec = { cwd = cwd, command = command }
+	local pane: number? = nil
+	if how == "split" then
+		local id = cx.session:focused()
+		if id ~= nil then
+			pane = cx.layout:split(id, "right", spec)
+		end
+	end
+	if pane == nil then
+		pane = cx.layout:new_tab(spec)
+	end
+	return { pane = pane, cwd = cwd, native = native }
+end
+
+local function launch(cx: WindowCx, how: "tab" | "split", extra: string)
+	local result = launchChat(cx, how, extra, nil)
+	if not result.native then
 		local st = cachedState
 		cx:toast("info", "OpenCode: stock interface", if st ~= nil and st.state == "building" then "The native surface is still building; typing `opencode` opens it once ready." else "The native surface is not built; typing `opencode` stays stock.")
 	end
-	local spec = { cwd = cwd, command = command }
-	if how == "split" then
-		local id = cx.session:focused()
-		if id ~= nil and cx.layout:split(id, "right", spec) ~= nil then
-			return
-		end
-	end
-	cx.layout:new_tab(spec)
+	return result
 end
 
 if not IS_IOS then
@@ -156,4 +168,59 @@ if not IS_IOS then
 			cx:toast("info", "Rebuilding topencode…", "Background build queued; open panes keep running.")
 		end,
 	})
+
+	local function exportChat(how: "tab" | "split", extra: string)
+		return function(cwd: string?, cx: WindowCx, _call: ExportCall): LaunchResult
+			return launchChat(cx, how, extra, cwd)
+		end
+	end
+
+	tern.carly.export("new_chat", {
+		sig = "(cwd: string?) -> {pane: number?, cwd: string, native: boolean}",
+		doc = "Open a new OpenCode chat in a tab: the native surface when built, else stock opencode. cwd defaults to the focused pane's directory.",
+	}, exportChat("tab", ""))
+	tern.carly.export("split_chat", {
+		sig = "(cwd: string?) -> {pane: number?, cwd: string, native: boolean}",
+		doc = "Open a new OpenCode chat in a split beside the focused pane. cwd defaults to the focused pane's directory.",
+	}, exportChat("split", ""))
+	tern.carly.export("resume_last", {
+		sig = "(cwd: string?) -> {pane: number?, cwd: string, native: boolean}",
+		doc = "Open the most recent OpenCode session in cwd (default: focused pane directory) in a new tab.",
+	}, exportChat("tab", " --continue"))
+	tern.carly.export("resume_chat", {
+		sig = "(cwd: string?) -> {pane: number?, cwd: string, native: boolean}",
+		doc = "Open the OpenCode resume picker in a new tab. cwd defaults to the focused pane's directory.",
+	}, function(cwd: string?, cx: WindowCx, _call: ExportCall): LaunchResult
+		local extra = if nativeAvailable() then " --open-resume" else " --continue"
+		return launchChat(cx, "tab", extra, cwd)
+	end)
+	tern.carly.export("chats", {
+		sig = "(cwd: string?) -> {{id: string, title: string, updatedAt: string, cwd: string, child: boolean}}",
+		doc = "List OpenCode sessions in cwd (default: focused pane directory), newest first. child marks subagent sessions.",
+	}, function(cwd: string?, cx: WindowCx, call: ExportCall)
+		local dir: string = cwd or ""
+		if dir == "" or string.sub(dir, 1, 1) ~= "/" then
+			dir = focusedCwd(cx)
+		end
+		if not fileExistsSafe(COMPANION) then
+			call:fail("topencode binary is not built yet")
+			return call:wait(1000)
+		end
+		tern.process.run({ COMPANION, "--list-sessions", dir }, { timeout_ms = 20000 }, function(result: ProcessResult, _freshCx: WindowCx?)
+			if result.status ~= 0 then
+				call:fail(string.match(result.stderr or "", "[^\r\n]+") or "list-sessions failed")
+				return
+			end
+			local ok, decoded = pcall(tern.json.decode, result.stdout or "")
+			if ok then
+				call:reply(decoded)
+			else
+				call:fail("could not parse companion output")
+			end
+		end)
+		return call:wait(25000)
+	end)
+	tern.carly.context(function(cx: WindowCx): string?
+		return "OpenCode native chats via plugins.opencode exports: new_chat(cwd?), split_chat(cwd?), resume_last(cwd?), resume_chat(cwd?), chats(cwd?). Focused pane cwd: " .. focusedCwd(cx)
+	end)
 end

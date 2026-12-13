@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"time"
 
@@ -12,16 +11,7 @@ import (
 
 // childMetaOf returns the child-session meta of a session/list entry.
 func childMetaOf(s acp.SessionInfo) *acp.ChildSessionMeta {
-	if len(s.Meta) == 0 {
-		return nil
-	}
-	var meta struct {
-		Child *acp.ChildSessionMeta `json:"opencode/child-session"`
-	}
-	if json.Unmarshal(s.Meta, &meta) != nil {
-		return nil
-	}
-	return meta.Child
+	return s.Child()
 }
 
 // isSubagentTool reports whether a tool runs a subagent session.
