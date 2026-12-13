@@ -83,15 +83,16 @@ func TestTranscriptGalleryGroupsToolMedia(t *testing.T) {
 	}}
 	h := handlers{approve: func(string, string, string) {}, openChild: func(string) {}, openDetail: func(string) {}}
 	nodes := transcript(m, h)
-	var gallery *ui.Col
-	for _, n := range nodes {
-		if c, ok := n.(ui.Col); ok && c.Role == "omp.reads" {
-			v := c
-			gallery = &v
-		}
+	if len(nodes) != 2 {
+		t.Fatalf("nodes = %+v, want tool + reply", nodes)
 	}
-	if gallery == nil {
-		t.Fatalf("nodes = %+v, want omp.reads gallery", nodes)
+	msg, ok := nodes[1].(ui.Message)
+	if !ok || len(msg.Children) != 2 {
+		t.Fatalf("reply = %T %+v, want gallery + body", nodes[1], nodes[1])
+	}
+	gallery, ok := msg.Children[0].(ui.Col)
+	if !ok || gallery.Role != "omp.reads" {
+		t.Fatalf("first reply child = %T %+v, want omp.reads gallery", msg.Children[0], msg.Children[0])
 	}
 	if len(gallery.Children) != 1 {
 		t.Fatalf("gallery children = %+v, want images row", gallery.Children)

@@ -1,7 +1,12 @@
 package ui
 
 import (
+	"bytes"
 	"encoding/base64"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"strings"
 )
 
@@ -39,6 +44,11 @@ func (a *App) registerAttBlob(att *entryAttachment) {
 	data, ok := decodeAttachmentData(att.Data, maxBlobRegisterBytes)
 	if !ok {
 		return
+	}
+	if att.W == 0 {
+		if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
+			att.W, att.H = cfg.Width, cfg.Height
+		}
 	}
 	if id, err := a.sess.Blob(data, att.Mime); err == nil && id != "" {
 		att.Blob = id

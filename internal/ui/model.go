@@ -95,6 +95,8 @@ type entryAttachment struct {
 	Size int64
 	Blob string
 	Data string // base64 image data until blob registration
+	W    int    // natural pixel width, when decoded
+	H    int    // natural pixel height, when decoded
 }
 
 // Entry is one transcript block.

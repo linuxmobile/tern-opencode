@@ -496,12 +496,13 @@ func galleryNode(idx int, media []entryAttachment) tern.Element {
 		seen[dedupeKey] = true
 		key := fmt.Sprintf("reads%d-%d", idx, len(pics)+len(files))
 		if att.Blob != "" && strings.HasPrefix(att.Mime, "image/") {
-			attKey := key
 			pics = append(pics, ui.Image{
-				Common: ui.Common{Key: attKey, Role: "omp.reads.image", Max: &ui.Bounds{H: ui.Lines(6)}},
+				Common: ui.Common{Key: key, Role: "omp.reads.image", Max: &ui.Bounds{H: ui.Lines(6)}},
 				Blob:   att.Blob,
 				Alt:    att.Name,
 				Path:   att.Path,
+				W:      float64(att.W),
+				H:      float64(att.H),
 			})
 		} else {
 			files = append(files, attachmentNode(key, att))
@@ -525,9 +526,8 @@ func galleryNode(idx int, media []entryAttachment) tern.Element {
 	}
 	return ui.Col{
 		Common: ui.Common{
-			Key:   fmt.Sprintf("reads%d", idx),
-			Role:  "omp.reads",
-			Props: map[string]any{"chatPart": "reply"},
+			Key:  fmt.Sprintf("reads%d", idx),
+			Role: "omp.reads",
 		},
 		Gap:      ui.GapSM,
 		Children: ui.Nodes(children...),
@@ -541,7 +541,7 @@ func transcript(m *Model, h handlers) []tern.Element {
 	nodes := make([]tern.Element, 0, len(m.Entries))
 	var runMedia []entryAttachment
 	galleryIdx := 0
-	flush := func() {
+	flushSibling := func() {
 		if len(runMedia) == 0 {
 			return
 		}
@@ -553,12 +553,25 @@ func transcript(m *Model, h handlers) []tern.Element {
 		if e.Kind == EntryTool && e.Tool != nil {
 			runMedia = append(runMedia, e.Tool.Media...)
 		}
-		if e.Kind == EntryReply || e.Kind == EntryUser {
-			flush()
+		node := entryNode(i, e, h)
+		if len(runMedia) > 0 && (e.Kind == EntryReply || e.Kind == EntryUser) {
+			gallery := galleryNode(galleryIdx, runMedia)
+			galleryIdx++
+			runMedia = nil
+			if e.Kind == EntryReply {
+				if msg, ok := node.(ui.Message); ok {
+					msg.Children = append([]tern.Element{gallery}, msg.Children...)
+					node = msg
+				} else {
+					nodes = append(nodes, gallery)
+				}
+			} else {
+				nodes = append(nodes, gallery)
+			}
 		}
-		nodes = append(nodes, entryNode(i, e, h))
+		nodes = append(nodes, node)
 	}
-	flush()
+	flushSibling()
 	return nodes
 }
 
