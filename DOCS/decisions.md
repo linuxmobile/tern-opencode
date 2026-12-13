@@ -489,3 +489,24 @@ superseded ones get a strike-through note pointing at the replacement.
   behave identically in harness and real Tern. The overlay's
   placement failures only appeared in the real split layout,
   which the harness cannot reproduce — native elements only.
+
+## D26. Effort, mode, and plus are native menus; dismissal is event-driven
+
+- **Decision:** Effort, mode, and the `+` menu are `ui.Menu`
+  triggers in the composer bar (dense variant, radio rows with
+  checks for effort/mode, icon rows with keycap hints for `+`).
+  Menu open state mirrors Tern `toggle` events; picks arrive as
+  `action` events routed by node id; keyboard arrows/Enter/Esc
+  drive `active` from the key handler. Outside-click dismissal
+  is Tern's own `close` Action (dim clicks on sheets and menus),
+  wired once in the top-level handler to close every popup.
+  The model list stays a Picker sheet (D25) — 381 rows need
+  virtual scrolling and fact columns a menu cannot do. Picker
+  `Size` tiers are responsive breakpoints, not literal sizes:
+  `md` measured smallest for small lists, `xs`/`sm` render
+  larger sheets. No custom overlays, focus calls, or timed
+  re-renders remain in the panel paths.
+- **Why:** `Select` dropdowns and a Picker sheet for two-row
+  mode/effort choices both read as foreign; the menu element is
+  the documented native dropdown (frosted sheet, radio groups,
+  outside-press dismissal) matching omp/Rune proportions.
