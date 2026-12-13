@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/linuxmobile/tern-opencode/internal/acp"
+	server "github.com/linuxmobile/tern-opencode/internal/server"
 )
 
 // resumeItem is one entry of the resume picker.
@@ -221,6 +222,13 @@ func resumeItems(sessions []acp.SessionInfo) []resumeItem {
 
 // fetchResumeItems lists this cwd's sessions for the picker.
 func (a *App) fetchResumeItems(ctx context.Context) ([]resumeItem, error) {
+	if a.svcMode {
+		sessions, err := a.svc.ListSessions(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return resumeItemsFromServer(sessions, a.cwd), nil
+	}
 	client := a.getClient()
 	if client == nil {
 		return nil, acp.ErrClosed
@@ -230,6 +238,71 @@ func (a *App) fetchResumeItems(ctx context.Context) ([]resumeItem, error) {
 		return nil, err
 	}
 	return resumeItems(sessions), nil
+}
+
+// resumeItemsFromServer maps service sessions in one directory to
+// picker items, dropping subagent children.
+func resumeItemsFromServer(sessions []server.Session, cwd string) []resumeItem {
+	var out []resumeItem
+	for _, s := range sessions {
+		if s.ParentID != "" || s.Location.Directory != cwd {
+			continue
+		}
+		title := s.Title
+		if title == "" {
+			title = s.ID
+			if len(title) > 20 {
+				title = title[:20]
+			}
+		}
+		detail := ""
+		if s.Time.Updated > 0 {
+			detail = time.UnixMilli(s.Time.Updated).UTC().Format("2006-01-02 15:04")
+		}
+		out = append(out, resumeItem{ID: s.ID, Title: title, Detail: detail, UpdatedAt: detail})
+	}
+	return out
+}
+
+// loadSessionByIDSvc loads a service session snapshot and merges
+// it into the transcript (append-only when history matches).
+func (a *App) loadSessionByIDSvc(id string) {
+	if a.isPrompting() {
+		a.notice("/resume: wait for the current turn to finish")
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	prev := a.getSession()
+	debugf("resume: load %s (service)", id)
+	a.setSession(id)
+	msgs, err := a.svc.Messages(ctx, id)
+	if err != nil {
+		debugf("resume: messages error: %v", err)
+		a.notice("could not resume " + id + ": " + err.Error())
+		a.setSession(prev)
+		return
+	}
+	tmp := &Model{Dir: a.cwd}
+	buildSnapshot(tmp, msgs)
+	sess, _ := a.svc.GetSession(ctx, id)
+	tmp.FinishStreaming()
+	a.mu.Lock()
+	a.model.Entries = mergeReplayEntries(a.model.Entries, tmp.Entries)
+	if tmp.Title != "" {
+		a.model.Title = tmp.Title
+	}
+	if tmp.ContextSize > 0 {
+		a.model.ContextUsed = tmp.ContextUsed
+		a.model.ContextSize = tmp.ContextSize
+		a.model.Cost = tmp.Cost
+	}
+	a.applySessionFieldsLocked(sess)
+	a.model.FinishStreaming()
+	a.mu.Unlock()
+	a.refreshBaseline()
+	a.savePaneState()
+	a.render()
 }
 
 // openPicker lists sessions and shows the resume picker.
@@ -367,6 +440,10 @@ func (a *App) continueLatest() {
 // then merges: a matching prefix keeps the on-screen entries (and
 // scroll position) and appends only the new tail.
 func (a *App) loadSessionByID(id string) {
+	if a.svcMode {
+		a.loadSessionByIDSvc(id)
+		return
+	}
 	client := a.getClient()
 	if client == nil {
 		a.notice("/resume: ACP unavailable")

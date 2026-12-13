@@ -1,6 +1,10 @@
 package ui
 
-import "strings"
+import (
+	"context"
+	"strings"
+	"time"
+)
 
 // trayCard is one dock tray card for a subagent tool.
 type trayCard struct {
@@ -120,6 +124,22 @@ func (a *App) trayOpen(ref string) {
 // trayStop cancels the subagent session named by a tray card ref.
 func (a *App) trayStop(ref string) {
 	debugf("tray: stop %q", ref)
+	if a.svcMode {
+		sid := ref
+		if !strings.HasPrefix(ref, "ses_") {
+			a.mu.Lock()
+			if tool := a.findToolByRef(ref); tool != nil {
+				sid = tool.ChildID
+			}
+			a.mu.Unlock()
+		}
+		if sid != "" && sid != ref || strings.HasPrefix(sid, "ses_") {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			_ = a.svc.Interrupt(ctx, sid)
+			cancel()
+		}
+		return
+	}
 	client := a.getClient()
 	if client == nil {
 		return

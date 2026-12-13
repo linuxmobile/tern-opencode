@@ -429,8 +429,38 @@ func (a *App) setConfigArg(name, args string) {
 		a.render()
 		return
 	}
-	client := a.getClient()
 	sid := a.getSession()
+	if a.svcMode && sid != "" {
+		a.mu.Lock()
+		curModel := a.model.Model
+		a.mu.Unlock()
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			ref := a.modelRefFor(args, "")
+			if name == "effort" {
+				ref = a.modelRefFor(curModel, args)
+			}
+			if err := a.svc.SetModel(ctx, sid, ref); err != nil {
+				a.notice("/" + name + " failed: " + err.Error())
+				return
+			}
+			a.mu.Lock()
+			if name == "model" {
+				a.model.Model = args
+				if ref.Variant != "" {
+					a.model.Effort = ref.Variant
+				}
+			} else {
+				a.model.Effort = args
+			}
+			a.mu.Unlock()
+			a.render()
+			a.notice(name + " set to " + args)
+		}()
+		return
+	}
+	client := a.getClient()
 	if client == nil || sid == "" {
 		a.notice("/" + name + ": no session yet — send a message first")
 		return
@@ -469,6 +499,27 @@ func (a *App) setModeArg(args string) {
 		a.model.Mode = args
 		a.mu.Unlock()
 		a.render()
+		return
+	}
+	if a.svcMode {
+		sid := a.getSession()
+		if sid == "" {
+			a.notice("/mode: no session yet — send a message first")
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := a.svc.SetAgent(ctx, sid, args); err != nil {
+				a.notice("/mode failed: " + err.Error())
+				return
+			}
+			a.mu.Lock()
+			a.model.Mode = args
+			a.mu.Unlock()
+			a.render()
+			a.notice("mode set to " + args)
+		}()
 		return
 	}
 	client := a.getClient()

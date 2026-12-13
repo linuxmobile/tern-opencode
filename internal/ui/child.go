@@ -29,6 +29,9 @@ func isSubagentTool(t *Tool) bool {
 // maybeResolveChild starts a background lookup for a finished subagent
 // tool whose session id did not arrive with its updates.
 func (a *App) maybeResolveChild(toolID string) {
+	if a.svcMode {
+		return
+	}
 	a.mu.Lock()
 	tool := a.findToolLocked(toolID)
 	if tool == nil || tool.ChildID != "" || !isSubagentTool(tool) {
@@ -148,6 +151,10 @@ func (a *App) openChild(toolID string) {
 
 // loadChild replays the child session into the drill-in model.
 func (a *App) loadChild(id string) {
+	if a.svcMode {
+		a.loadChildSvc(id)
+		return
+	}
 	client := a.getClient()
 	if client == nil {
 		return
@@ -166,6 +173,28 @@ func (a *App) loadChild(id string) {
 	if err != nil {
 		a.notice("could not load subagent session: " + err.Error())
 	}
+	a.render()
+}
+
+// loadChildSvc snapshots the child session over REST.
+func (a *App) loadChildSvc(id string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	debugf("child: load %s (service)", id)
+	msgs, err := a.svc.Messages(ctx, id)
+	if err != nil {
+		a.notice("could not load subagent session: " + err.Error())
+		a.render()
+		return
+	}
+	tmp := &Model{Dir: a.cwd}
+	buildSnapshot(tmp, msgs)
+	tmp.FinishStreaming()
+	a.mu.Lock()
+	if a.viewingChild == id {
+		a.childModel = *tmp
+	}
+	a.mu.Unlock()
 	a.render()
 }
 

@@ -1,0 +1,523 @@
+package ui
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	server "github.com/linuxmobile/tern-opencode/internal/server"
+)
+
+// inferToolName guesses a tool's name from its input shape when the
+// called event carries none (snapshot parts carry the real name).
+func inferToolName(input map[string]any) string {
+	has := func(keys ...string) bool {
+		for _, k := range keys {
+			if _, ok := input[k]; ok {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case has("command"):
+		return "bash"
+	case has("todos"):
+		return "todowrite"
+	case has("questions"):
+		return "question"
+	case has("oldText", "newText"):
+		return "edit"
+	case has("content"):
+		return "write"
+	case has("pattern"):
+		return "grep"
+	case has("url"):
+		return "webfetch"
+	case has("prompt"):
+		return "task"
+	case has("path", "filePath"):
+		return "read"
+	default:
+		return "tool"
+	}
+}
+
+type textEventData struct {
+	SessionID string           `json:"sessionID"`
+	MessageID string           `json:"assistantMessageID"`
+	Ordinal   int              `json:"ordinal"`
+	Delta     string           `json:"delta"`
+	Assistant string           `json:"agent"`
+	Model     *server.ModelRef `json:"model"`
+}
+
+func (a *App) applyServiceEvent(ev server.Event) {
+	sid := ev.SessionID()
+	isChild := false
+	a.mu.Lock()
+	target := &a.model
+	matched := sid != "" && sid == a.getSession()
+	if a.viewingChild != "" && sid == a.viewingChild {
+		target = &a.childModel
+		isChild = true
+		matched = true
+	}
+	if !matched {
+		switch ev.Type {
+		case "permission.replied", "form.replied", "form.cancelled":
+			// Done-events may carry no session id; they match by
+			// request/form id against the pending lists instead.
+		default:
+			a.mu.Unlock()
+			return
+		}
+	}
+	var (
+		finishLocal   bool
+		usageNotice   string
+		changedReport bool
+	)
+	switch ev.Type {
+	case "session.text.started", "session.text.delta", "session.text.ended",
+		"session.reasoning.started", "session.reasoning.delta", "session.reasoning.ended":
+		var d textEventData
+		if err := json.Unmarshal(ev.Data, &d); err != nil {
+			break
+		}
+		kind := EntryReply
+		if strings.Contains(ev.Type, "reasoning") {
+			kind = EntryThought
+		}
+		key := fmt.Sprintf("%s#%d", d.MessageID, d.Ordinal)
+		if strings.HasSuffix(ev.Type, ".ended") {
+			target.FinishStreaming()
+		} else {
+			target.AppendChunk(kind, key, d.Delta)
+		}
+	case "session.tool.input.delta":
+		var d struct {
+			ID    string `json:"id"`
+			Delta string `json:"delta"`
+		}
+		if err := json.Unmarshal(ev.Data, &d); err == nil && d.ID != "" {
+			if a.toolInputs == nil {
+				a.toolInputs = map[string]string{}
+			}
+			a.toolInputs[d.ID] += d.Delta
+		}
+	case "session.tool.called":
+		var d struct {
+			ID    string          `json:"id"`
+			Input json.RawMessage `json:"input"`
+		}
+		if err := json.Unmarshal(ev.Data, &d); err == nil && d.ID != "" {
+			raw := d.Input
+			if len(raw) == 0 && a.toolInputs != nil {
+				raw = json.RawMessage(a.toolInputs[d.ID])
+			}
+			name := "tool"
+			var inputObj map[string]any
+			if len(raw) > 0 {
+				_ = json.Unmarshal(raw, &inputObj)
+				name = inferToolName(inputObj)
+			}
+			target.ApplyToolEvent(d.ID, name, raw, "in_progress")
+			delete(a.toolInputs, d.ID)
+		}
+	case "session.tool.success", "session.tool.failed":
+		var d struct {
+			ID      string `json:"id"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+			Error    string          `json:"error"`
+			Metadata json.RawMessage `json:"metadata"`
+		}
+		if err := json.Unmarshal(ev.Data, &d); err == nil && d.ID != "" {
+			status := "completed"
+			if ev.Type == "session.tool.failed" {
+				status = "failed"
+			}
+			var out strings.Builder
+			for _, c := range d.Content {
+				if c.Type == "text" {
+					out.WriteString(c.Text)
+				}
+			}
+			if d.Error != "" {
+				if out.Len() > 0 {
+					out.WriteString("\n")
+				}
+				out.WriteString(d.Error)
+			}
+			var meta struct {
+				Exit int `json:"exit"`
+			}
+			if len(d.Metadata) > 0 {
+				_ = json.Unmarshal(d.Metadata, &meta)
+			}
+			target.FinishToolEvent(d.ID, status, out.String(), meta.Exit, meta.Exit != 0)
+		}
+	case "session.execution.started":
+		target.Working = true
+	case "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted", "session.idle":
+		target.FinishStreaming()
+		target.Working = false
+		if !isChild && a.prompting {
+			finishLocal = true
+			usageNotice = a.svcUsageNoticeLocked()
+		}
+	case "session.usage.updated":
+		if u, ok := parseUsage(ev.Data); ok {
+			a.lastUsage = u
+			a.haveUsage = true
+			if !isChild {
+				target.ContextUsed = int(u.Input + u.Cache.Read)
+				target.Cost = usageCost(ev.Data)
+			}
+		}
+	case "session.agent.selected":
+		var d struct {
+			Agent string `json:"agent"`
+		}
+		if err := json.Unmarshal(ev.Data, &d); err == nil && d.Agent != "" {
+			target.Mode = d.Agent
+		}
+	case "session.model.selected":
+		var d struct {
+			Model *server.ModelRef `json:"model"`
+		}
+		if err := json.Unmarshal(ev.Data, &d); err == nil && d.Model != nil {
+			target.Model = d.Model.String()
+			if d.Model.Variant != "" {
+				target.Effort = d.Model.Variant
+			}
+		}
+	case "session.step.started":
+		var d textEventData
+		if err := json.Unmarshal(ev.Data, &d); err == nil && d.Model != nil {
+			target.Model = d.Model.String()
+		}
+	case "permission.asked":
+		a.applyPermissionAskedLocked(target, ev.Data)
+		changedReport = true
+	case "permission.replied":
+		a.applyPermissionRepliedLocked(target, ev.Data)
+		changedReport = true
+	case "form.created":
+		a.applyFormCreatedLocked(ev.Data)
+		changedReport = true
+	case "form.replied", "form.cancelled":
+		a.applyFormDoneLocked(ev.Data)
+		changedReport = true
+	case "session.compaction.started", "session.compaction.delta", "session.compaction.ended":
+		if !isChild {
+			a.applyCompactionLocked(target, ev)
+		}
+	case "session.retry.scheduled":
+		if !isChild {
+			var d struct {
+				Message string `json:"message"`
+				DelayMs int64  `json:"delayMs"`
+			}
+			_ = json.Unmarshal(ev.Data, &d)
+			text := d.Message
+			if text != "" && !strings.HasPrefix(text, "Retrying") {
+				text = "Retrying: " + text
+			}
+			if text != "" && text != a.lastRetry {
+				a.lastRetry = text
+				target.AddNotice(text)
+			}
+		}
+	case "session.title.updated", "session.renamed":
+		var d struct {
+			Title   string `json:"title"`
+			Session struct {
+				Title string `json:"title"`
+			} `json:"session"`
+		}
+		if err := json.Unmarshal(ev.Data, &d); err == nil {
+			title := d.Title
+			if title == "" {
+				title = d.Session.Title
+			}
+			if title != "" {
+				target.Title = title
+			}
+		}
+	}
+	a.mu.Unlock()
+	if finishLocal {
+		a.finishPrompt(usageNotice)
+		return
+	}
+	if changedReport {
+		a.reportComputed()
+	}
+	a.render()
+}
+
+func (a *App) svcUsageNoticeLocked() string {
+	if !a.haveUsage {
+		return ""
+	}
+	u := a.lastUsage
+	return fmt.Sprintf("turn done · %s in, %s out, %s cached",
+		shortTokens(int(u.Input)), shortTokens(int(u.Output)), shortTokens(int(u.Cache.Read)))
+}
+
+func parseUsage(data json.RawMessage) (server.TokenUsage, bool) {
+	var probe struct {
+		Usage  *server.TokenUsage `json:"usage"`
+		Tokens *server.TokenUsage `json:"tokens"`
+		Direct *server.TokenUsage `json:"-"`
+	}
+	if err := json.Unmarshal(data, &probe); err == nil {
+		if probe.Usage != nil {
+			return *probe.Usage, true
+		}
+		if probe.Tokens != nil {
+			return *probe.Tokens, true
+		}
+	}
+	var direct server.TokenUsage
+	if err := json.Unmarshal(data, &direct); err == nil && (direct.Input != 0 || direct.Output != 0) {
+		return direct, true
+	}
+	return server.TokenUsage{}, false
+}
+
+func usageCost(data json.RawMessage) float64 {
+	var probe struct {
+		Cost float64 `json:"cost"`
+	}
+	_ = json.Unmarshal(data, &probe)
+	return probe.Cost
+}
+
+func (a *App) applyCompactionLocked(m *Model, ev server.Event) {
+	kind := strings.ToLower(ev.Type)
+	if strings.HasSuffix(kind, ".started") {
+		if text := compactionNotice(m, kind, ""); text != a.lastCompact {
+			a.lastCompact = text
+			m.AddNotice(text)
+		}
+		return
+	}
+	if strings.HasSuffix(kind, ".delta") {
+		var d struct {
+			Delta string `json:"delta"`
+		}
+		if err := json.Unmarshal(ev.Data, &d); err == nil {
+			a.compactionBuf += d.Delta
+		}
+		return
+	}
+	if strings.HasSuffix(kind, ".ended") {
+		summary := a.compactionBuf
+		a.compactionBuf = ""
+		if text := compactionNotice(m, kind, summary); text != a.lastCompact {
+			a.lastCompact = text
+			m.AddNotice(text)
+		}
+	}
+}
+
+type permissionRequest struct {
+	ID        string          `json:"id"`
+	SessionID string          `json:"sessionID"`
+	Action    string          `json:"action"`
+	Resources []string        `json:"resources"`
+	Metadata  json.RawMessage `json:"metadata"`
+	Message   string          `json:"message"`
+	Source    *struct {
+		MessageID string `json:"messageID"`
+		ID        string `json:"id"`
+	} `json:"source"`
+}
+
+func parsePermissionRequest(data json.RawMessage) (permissionRequest, bool) {
+	var direct permissionRequest
+	if err := json.Unmarshal(data, &direct); err == nil && direct.ID != "" {
+		return direct, true
+	}
+	var wrapped struct {
+		Permission *permissionRequest `json:"permission"`
+		Request    *permissionRequest `json:"request"`
+	}
+	if err := json.Unmarshal(data, &wrapped); err == nil {
+		if wrapped.Permission != nil {
+			return *wrapped.Permission, true
+		}
+		if wrapped.Request != nil {
+			return *wrapped.Request, true
+		}
+	}
+	return permissionRequest{}, false
+}
+
+func (a *App) applyPermissionAskedLocked(m *Model, data json.RawMessage) {
+	req, ok := parsePermissionRequest(data)
+	if !ok {
+		return
+	}
+	toolID := ""
+	if req.Source != nil {
+		toolID = req.Source.ID
+	}
+	if toolID == "" {
+		toolID = "perm-" + req.ID
+	}
+	name := req.Action
+	var metaObj map[string]any
+	if len(req.Metadata) > 0 {
+		_ = json.Unmarshal(req.Metadata, &metaObj)
+		for _, k := range []string{"toolName", "tool", "name"} {
+			if s, ok := metaObj[k].(string); ok && s != "" {
+				name = s
+				break
+			}
+		}
+	}
+	tool := m.ApplyToolEvent(toolID, name, nil, "pending")
+	tool.Awaiting = true
+	if tool.Title == "" {
+		tool.Title = req.Action
+	}
+	a.approvals = append(a.approvals, &pendingApproval{
+		toolCallID: toolID,
+		serverID:   req.ID,
+		sessionID:  req.SessionID,
+		options: []ApprovalOption{
+			{ID: "once", Kind: "allow_once", Name: "Allow once"},
+			{ID: "always", Kind: "allow_always", Name: "Allow always"},
+			{ID: "reject", Kind: "reject_once", Name: "Reject"},
+		},
+	})
+}
+
+func (a *App) applyPermissionRepliedLocked(m *Model, data json.RawMessage) {
+	var d struct {
+		ID        string `json:"id"`
+		RequestID string `json:"requestID"`
+		Decision  string `json:"decision"`
+		Reply     string `json:"reply"`
+	}
+	if err := json.Unmarshal(data, &d); err != nil {
+		return
+	}
+	reqID := d.ID
+	if reqID == "" {
+		reqID = d.RequestID
+	}
+	decision := d.Decision
+	if decision == "" {
+		decision = d.Reply
+	}
+	for i, p := range a.approvals {
+		if p.serverID == reqID {
+			a.approvals = append(a.approvals[:i], a.approvals[i+1:]...)
+			if tool := findToolIn(m, p.toolCallID); tool != nil {
+				tool.Awaiting = false
+				switch decision {
+				case "once":
+					tool.Approved = "once"
+				case "always":
+					tool.Approved = "always"
+				case "reject":
+					tool.Approved = "denied"
+				}
+			}
+			return
+		}
+	}
+}
+
+type formField struct {
+	Key         string `json:"key"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Type        string `json:"type"`
+	Custom      bool   `json:"custom"`
+	Options     []struct {
+		Value       string `json:"value"`
+		Label       string `json:"label"`
+		Description string `json:"description"`
+	} `json:"options"`
+}
+
+func (a *App) applyFormCreatedLocked(data json.RawMessage) {
+	var d struct {
+		Form struct {
+			ID        string          `json:"id"`
+			SessionID string          `json:"sessionID"`
+			Title     string          `json:"title"`
+			Fields    []formField     `json:"fields"`
+			Metadata  json.RawMessage `json:"metadata"`
+		} `json:"form"`
+	}
+	if err := json.Unmarshal(data, &d); err != nil || d.Form.ID == "" {
+		return
+	}
+	for _, pq := range a.questions {
+		if pq.formID == d.Form.ID {
+			return
+		}
+	}
+	pq := &pendingQuestion{
+		formID:    d.Form.ID,
+		sessionID: d.Form.SessionID,
+		message:   d.Form.Title,
+		answers:   map[string]any{},
+		other:     map[string]string{},
+		answer:    make(chan questionAnswer, 1),
+	}
+	for _, f := range d.Form.Fields {
+		item := QuestionPrompt{
+			ID:          f.Key,
+			Prompt:      f.Title,
+			Description: f.Description,
+			Multi:       f.Type == "multiselect",
+			HasOther:    f.Custom || len(f.Options) == 0,
+		}
+		if item.Prompt == "" {
+			item.Prompt = f.Key
+		}
+		for _, o := range f.Options {
+			label := o.Label
+			if label == "" {
+				label = o.Value
+			}
+			item.Choices = append(item.Choices, Choice{Value: o.Value, Label: label, Detail: o.Description})
+		}
+		pq.items = append(pq.items, item)
+	}
+	if len(pq.items) > 0 {
+		a.questions = append(a.questions, pq)
+	}
+}
+
+func (a *App) applyFormDoneLocked(data json.RawMessage) {
+	var d struct {
+		Form struct {
+			ID string `json:"id"`
+		} `json:"form"`
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(data, &d); err != nil {
+		return
+	}
+	formID := d.ID
+	if formID == "" {
+		formID = d.Form.ID
+	}
+	for i, pq := range a.questions {
+		if pq.formID == formID {
+			a.questions = append(a.questions[:i], a.questions[i+1:]...)
+			return
+		}
+	}
+}

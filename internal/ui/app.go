@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -104,6 +105,13 @@ type App struct {
 	sessionConfig bool
 	watchBaseline string
 	lastWatchLoad time.Time
+	svc           *opserver.Client
+	svcMode       bool
+	ownServe      *exec.Cmd
+	toolInputs    map[string]string
+	lastUsage     opserver.TokenUsage
+	haveUsage     bool
+	compactionBuf string
 	pendingModel  string
 	pendingMode   string
 	pendingEffort string
@@ -113,12 +121,14 @@ type App struct {
 }
 
 type pendingQuestion struct {
-	message string
-	items   []QuestionPrompt
-	answers map[string]any
-	other   map[string]string
-	step    int
-	answer  chan questionAnswer
+	message   string
+	items     []QuestionPrompt
+	answers   map[string]any
+	other     map[string]string
+	step      int
+	answer    chan questionAnswer
+	formID    string
+	sessionID string
 }
 
 type questionAnswer struct {
@@ -141,6 +151,8 @@ type pendingApproval struct {
 	toolCallID string
 	options    []ApprovalOption
 	answer     chan approvalAnswer
+	serverID   string
+	sessionID  string
 }
 
 type approvalAnswer struct {
@@ -201,6 +213,9 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 	app.mu.Lock()
 	app.appDead = true
 	app.mu.Unlock()
+	if app.ownServe != nil && app.ownServe.Process != nil {
+		_ = app.ownServe.Process.Kill()
+	}
 	app.reportState("clear", "", "")
 	return err
 }
@@ -292,7 +307,49 @@ func (a *App) renderLoop(ctx context.Context) {
 	}
 }
 
+// tryServiceMode joins the user's running opencode service when
+// reachable, else spawns a private long-lived serve. Either way the
+// REST+SSE client drives the surface; ACP is only the fallback when
+// no server can be had at all.
+func (a *App) tryServiceMode(ctx context.Context) bool {
+	if svc, err := opserver.Discover(); err == nil {
+		c := svc.NewClient()
+		if c.Healthy(ctx) {
+			a.enterServiceMode(ctx, c, nil)
+			return true
+		}
+		debugf("client: discovered service at %s not healthy", svc.URL)
+	}
+	if a.opts.OpencodeBin != "" {
+		if c, cmd, err := opserver.Spawn(ctx, a.opts.OpencodeBin, a.cwd); err == nil && c.Healthy(ctx) {
+			a.enterServiceMode(ctx, c, cmd)
+			return true
+		} else if err != nil {
+			debugf("client: own serve failed: %v", err)
+		}
+	}
+	return false
+}
+
+func (a *App) enterServiceMode(ctx context.Context, c *opserver.Client, own *exec.Cmd) {
+	a.svc = c
+	a.svcMode = true
+	a.ownServe = own
+	a.toolInputs = map[string]string{}
+	debugf("client: service mode %s", c.Base)
+	a.started <- nil
+	a.mu.Lock()
+	a.sendable = true
+	a.mu.Unlock()
+	a.attachService(ctx)
+	go a.subscribeEvents(ctx, c)
+	a.render()
+}
+
 func (a *App) startClient(ctx context.Context) {
+	if a.tryServiceMode(ctx) {
+		return
+	}
 	debugf("client: start %s acp", a.opts.OpencodeBin)
 	client, err := acp.Start(ctx, a.opts.OpencodeBin, a.opts.Version)
 	if err != nil {
@@ -327,12 +384,131 @@ func (a *App) startClient(ctx context.Context) {
 	a.attach(ctx, client)
 }
 
+// applySessionFieldsLocked folds a service session record into
+// the composer config fields. Caller holds mu.
+func (a *App) applySessionFieldsLocked(sess *opserver.Session) {
+	if sess == nil {
+		return
+	}
+	if sess.Model != nil {
+		a.model.Model = sess.Model.String()
+		if sess.Model.Variant != "" {
+			a.model.Effort = sess.Model.Variant
+		}
+	}
+	if sess.Agent != "" {
+		a.model.Mode = sess.Agent
+	}
+	a.sessionConfig = true
+}
+
+// modelRefFor builds a service model ref from a bar value plus the
+// desired effort variant (defaulting to the catalog's variant).
+func (a *App) modelRefFor(value, variant string) opserver.ModelRef {
+	ref := opserver.ModelRef{ID: value, Variant: variant}
+	if i := strings.Index(value, "/"); i > 0 {
+		ref.ProviderID = value[:i]
+		ref.ID = value[i+1:]
+	}
+	if ref.Variant == "" {
+		if opt, ok := effortOption(a.catalogModels, value); ok {
+			ref.Variant = opt.CurrentValue
+		}
+	}
+	return ref
+}
+
+// ensureSessionSvc creates the pane's session on the service.
+// Caller holds sessionMu.
+func (a *App) ensureSessionSvc(ctx context.Context) (string, error) {
+	sess, err := a.svc.CreateSession(ctx, a.cwd)
+	if err != nil {
+		debugf("prompt: session create error: %v", err)
+		return "", err
+	}
+	sid := sess.ID
+	debugf("prompt: session create ok %s", sid)
+	a.setSession(sid)
+	a.mu.Lock()
+	a.applySessionFieldsLocked(sess)
+	pendingModel, pendingEffort, pendingMode := a.pendingModel, a.pendingEffort, a.pendingMode
+	a.pendingModel, a.pendingEffort, a.pendingMode = "", "", ""
+	a.mu.Unlock()
+	a.render()
+	if pendingModel == "" && pendingEffort == "" && pendingMode == "" {
+		return sid, nil
+	}
+	rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if pendingModel != "" {
+		if err := a.svc.SetModel(rctx, sid, a.modelRefFor(pendingModel, pendingEffort)); err != nil {
+			debugf("pending model: %v", err)
+		} else {
+			a.mu.Lock()
+			a.model.Model = pendingModel
+			if pendingEffort != "" {
+				a.model.Effort = pendingEffort
+			}
+			a.mu.Unlock()
+		}
+	} else if pendingEffort != "" {
+		a.mu.Lock()
+		current := a.model.Model
+		a.mu.Unlock()
+		if err := a.svc.SetModel(rctx, sid, a.modelRefFor(current, pendingEffort)); err != nil {
+			debugf("pending effort: %v", err)
+		} else {
+			a.mu.Lock()
+			a.model.Effort = pendingEffort
+			a.mu.Unlock()
+		}
+	}
+	if pendingMode != "" {
+		if err := a.svc.SetAgent(rctx, sid, pendingMode); err != nil {
+			debugf("pending mode: %v", err)
+		} else {
+			a.mu.Lock()
+			a.model.Mode = pendingMode
+			a.mu.Unlock()
+		}
+	}
+	a.render()
+	return sid, nil
+}
+
+// attachService opens the session the command line named, the
+// latest here, or this pane's recorded session (service mode).
+func (a *App) attachService(ctx context.Context) {
+	l := a.opts.Launch
+	if l.OpenResume {
+		a.openPicker()
+		return
+	}
+	id := l.Session
+	if id == "" && l.Continue {
+		if items, err := a.fetchResumeItems(ctx); err == nil && len(items) > 0 {
+			id = items[0].ID
+		}
+	}
+	if id == "" {
+		id = a.paneStateSession()
+	}
+	if id == "" {
+		return
+	}
+	debugf("attach: load %s (service)", id)
+	a.loadSessionByID(id)
+}
+
 // ensureSession returns the current session, creating one when absent.
 func (a *App) ensureSession(ctx context.Context, client *acp.Client) (string, error) {
 	a.sessionMu.Lock()
 	defer a.sessionMu.Unlock()
 	if sid := a.getSession(); sid != "" {
 		return sid, nil
+	}
+	if a.svcMode {
+		return a.ensureSessionSvc(ctx)
 	}
 	debugf("prompt: session/new")
 	sid, opts, err := client.NewSession(ctx, a.cwd, nil)
@@ -462,6 +638,9 @@ func (a *App) getSession() string {
 }
 
 func (a *App) onUpdate(u acp.Update) {
+	if a.svcMode {
+		return
+	}
 	if raw, err := json.Marshal(u.Body); err == nil {
 		debugf("update: %s %s", u.Body.Kind, truncate(string(raw), 240))
 	}
@@ -683,6 +862,26 @@ func (a *App) resolveApproval(toolCallID, act, scope string) {
 		}
 	}
 	a.mu.Unlock()
+	if ap.serverID != "" {
+		decision := "once"
+		switch act {
+		case "always":
+			decision = "always"
+		case "deny":
+			decision = "reject"
+		}
+		sid, reqID := ap.sessionID, ap.serverID
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := a.svc.ReplyPermission(ctx, sid, reqID, decision); err != nil {
+				a.notice("permission reply failed: " + err.Error())
+			}
+		}()
+		a.reportComputed()
+		a.render()
+		return
+	}
 	select {
 	case ap.answer <- approvalAnswer{optionID: optionID}:
 	default:
@@ -810,6 +1009,35 @@ func (a *App) questionSubmit() {
 		}
 	}
 	a.mu.Unlock()
+	if pq.formID != "" {
+		answer := map[string]any{}
+		for _, it := range pq.items {
+			if txt := pq.other[it.ID]; txt != "" {
+				answer[it.ID] = txt
+			} else if v, ok := pq.answers[it.ID]; ok {
+				answer[it.ID] = v
+			}
+		}
+		sid, formID := pq.sessionID, pq.formID
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := a.svc.ReplyForm(ctx, sid, formID, answer); err != nil {
+				a.notice("question reply failed: " + err.Error())
+			}
+		}()
+		a.mu.Lock()
+		for i, q := range a.questions {
+			if q == pq {
+				a.questions = append(a.questions[:i], a.questions[i+1:]...)
+				break
+			}
+		}
+		a.mu.Unlock()
+		a.reportComputed()
+		a.render()
+		return
+	}
 	select {
 	case pq.answer <- questionAnswer{content: content}:
 	default:
@@ -822,6 +1050,25 @@ func (a *App) questionSubmit() {
 func (a *App) questionDecline() {
 	pq := a.frontQuestion()
 	if pq == nil {
+		return
+	}
+	if pq.formID != "" {
+		sid, formID := pq.sessionID, pq.formID
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = a.svc.CancelForm(ctx, sid, formID)
+		}()
+		a.mu.Lock()
+		for i, q := range a.questions {
+			if q == pq {
+				a.questions = append(a.questions[:i], a.questions[i+1:]...)
+				break
+			}
+		}
+		a.mu.Unlock()
+		a.reportComputed()
+		a.render()
 		return
 	}
 	select {
@@ -1556,6 +1803,14 @@ func (a *App) cancelPrompt() {
 	}
 	a.mu.Unlock()
 	a.render()
+	if a.svcMode {
+		if sid := a.getSession(); sid != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			_ = a.svc.Interrupt(ctx, sid)
+			cancel()
+		}
+		return
+	}
 	client := a.getClient()
 	if sid := a.getSession(); client != nil && sid != "" {
 		_ = client.Cancel(sid)
@@ -1588,9 +1843,8 @@ func (a *App) cycleMode() {
 		a.render()
 		return
 	}
-	client := a.getClient()
 	sid := a.getSession()
-	if client == nil || sid == "" {
+	if sid == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -1598,8 +1852,18 @@ func (a *App) cycleMode() {
 	a.mu.Lock()
 	next := nextMode(a.model.Mode, a.model.ModeOpts)
 	a.mu.Unlock()
-	if err := client.SetMode(ctx, sid, next); err != nil {
-		return
+	if a.svcMode {
+		if err := a.svc.SetAgent(ctx, sid, next); err != nil {
+			return
+		}
+	} else {
+		client := a.getClient()
+		if client == nil {
+			return
+		}
+		if err := client.SetMode(ctx, sid, next); err != nil {
+			return
+		}
 	}
 	a.mu.Lock()
 	a.model.Mode = next
@@ -1666,7 +1930,97 @@ func (a *App) waitClient() (*acp.Client, error) {
 	}
 }
 
+// convertPromptBlocks splits ACP-style prompt blocks into the
+// service prompt shape: text, inline/URI files, native skills.
+func convertPromptBlocks(blocks []acp.Block, skills []skillEntry) (string, []opserver.PromptFile, []string) {
+	var (
+		text      string
+		files     []opserver.PromptFile
+		skillIDs  []string
+		seenSkill = map[string]bool{}
+	)
+	for _, blk := range blocks {
+		switch blk.Type {
+		case "text":
+			text = blk.Text
+		case "image":
+			files = append(files, opserver.PromptFile{Data: blk.Data, Mime: blk.MimeType})
+		case "resource":
+			if blk.Resource == nil {
+				continue
+			}
+			uri := blk.Resource.URI
+			matched := false
+			if blk.Resource.MimeType == "text/markdown" {
+				if path, err := fileURIToPath(uri); err == nil {
+					for _, sk := range skills {
+						if sk.Path == path && !seenSkill[sk.ID] {
+							seenSkill[sk.ID] = true
+							skillIDs = append(skillIDs, sk.ID)
+							matched = true
+							break
+						}
+					}
+				}
+			}
+			if !matched {
+				files = append(files, opserver.PromptFile{URI: uri})
+			}
+		}
+	}
+	return text, files, skillIDs
+}
+
+func (a *App) runPromptSvc(blocks []acp.Block) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sid, err := a.ensureSession(ctx, nil)
+	if err != nil {
+		a.finishPrompt("session error: " + err.Error())
+		return
+	}
+	text, files, skills := convertPromptBlocks(blocks, a.model.Skills)
+	debugf("prompt: service send %d files %d skills", len(files), len(skills))
+	if err := a.svc.Prompt(ctx, sid, text, files, skills); err != nil {
+		a.finishPrompt("prompt error: " + err.Error())
+		return
+	}
+	go a.watchPromptDone(ctx, sid)
+}
+
+// watchPromptDone finishes a local turn if its completion event was
+// missed (SSE drop): poll session status until not busy.
+func (a *App) watchPromptDone(ctx context.Context, sid string) {
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if !a.isPrompting() {
+			return
+		}
+		statuses, err := a.svc.SessionStatuses(ctx)
+		if err != nil {
+			continue
+		}
+		if !statuses[sid] {
+			a.mu.Lock()
+			notice := a.svcUsageNoticeLocked()
+			a.mu.Unlock()
+			a.finishPrompt(notice)
+			return
+		}
+	}
+}
+
 func (a *App) runPrompt(blocks []acp.Block) {
+	if a.svcMode {
+		a.runPromptSvc(blocks)
+		return
+	}
 	client, err := a.waitClient()
 	if err != nil {
 		if err.Error() == "ACP start timed out" {
@@ -1696,6 +2050,10 @@ func (a *App) runPrompt(blocks []acp.Block) {
 
 func (a *App) finishPrompt(notice string) {
 	a.mu.Lock()
+	if !a.prompting {
+		a.mu.Unlock()
+		return
+	}
 	a.prompting = false
 	a.model.Working = false
 	a.model.FinishStreaming()
@@ -1762,9 +2120,9 @@ func (a *App) refreshBaseline() {
 	}()
 }
 
-// subscribeService mirrors the shared service server's SSE feed:
-// events for the attached session trigger an immediate merge-reload
-// (the DB watch remains the fallback when no service is reachable).
+// subscribeService mirrors the shared service server's SSE feed in
+// ACP fallback mode: session events trigger an immediate
+// merge-reload (the DB watch remains the fallback).
 func (a *App) subscribeService(ctx context.Context) {
 	svc, err := opserver.Discover()
 	if err != nil {
@@ -1777,8 +2135,19 @@ func (a *App) subscribeService(ctx context.Context) {
 		return
 	}
 	debugf("sse: subscribed %s pid=%d version=%s", svc.URL, svc.PID, svc.Version)
+	a.subscribeEvents(ctx, client)
+}
+
+// subscribeEvents streams one server's feed into the model. In
+// service mode events fold directly into entries; in ACP fallback
+// mode they only trigger merge-reloads.
+func (a *App) subscribeEvents(ctx context.Context, client *opserver.Client) {
 	client.Subscribe(ctx, func(ev opserver.Event) {
 		debugf("sse: %s sid=%s", ev.Type, ev.SessionID())
+		if a.svcMode {
+			a.applyServiceEvent(ev)
+			return
+		}
 		if ev.Type == "server.connected" {
 			a.triggerWatchReload()
 			return

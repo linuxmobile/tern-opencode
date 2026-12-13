@@ -133,6 +133,16 @@ func (a *App) reconnect() {
 			a.reconnecting = false
 			a.mu.Unlock()
 		}()
+		if a.svcMode {
+			debugf("reconnect: service snapshot resync")
+			if sid := a.getSession(); sid != "" {
+				a.loadSessionByID(sid)
+			}
+			a.notice("Reconnected.")
+			a.reportComputed()
+			a.render()
+			return
+		}
 		debugf("reconnect: start")
 		client, err := acp.Start(context.Background(), a.opts.OpencodeBin, a.opts.Version)
 		if err != nil {

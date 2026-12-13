@@ -198,16 +198,35 @@ func scanSSE(r io.Reader, onEvent func(Event)) error {
 }
 
 // SessionID extracts the owning session id from an event payload,
-// across the field spellings the v2 feed uses.
+// across the field spellings and nesting the v2 feed uses.
 func (e Event) SessionID() string {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(e.Data, &obj); err != nil {
 		return ""
 	}
+	if sid := sessionIDIn(obj); sid != "" {
+		return sid
+	}
+	for _, key := range []string{"form", "permission", "request", "session"} {
+		raw, ok := obj[key]
+		if !ok {
+			continue
+		}
+		var nested map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &nested); err == nil {
+			if sid := sessionIDIn(nested); sid != "" {
+				return sid
+			}
+		}
+	}
+	return ""
+}
+
+func sessionIDIn(obj map[string]json.RawMessage) string {
 	for _, key := range []string{"sessionID", "sessionId", "session_id", "aggregateID"} {
 		if raw, ok := obj[key]; ok {
 			var s string
-			if err := json.Unmarshal(raw, &s); err == nil {
+			if err := json.Unmarshal(raw, &s); err == nil && s != "" {
 				return s
 			}
 		}

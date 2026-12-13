@@ -33,6 +33,7 @@ func (r ModelRef) String() string {
 // Session is one v2 session record (lenient subset).
 type Session struct {
 	ID       string     `json:"id"`
+	ParentID string     `json:"parentID"`
 	Title    string     `json:"title"`
 	Agent    string     `json:"agent"`
 	Model    *ModelRef  `json:"model"`
@@ -235,6 +236,25 @@ func (c *Client) Prompt(ctx context.Context, id, text string, files []PromptFile
 		body["skills"] = sk
 	}
 	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/prompt", body, nil)
+}
+
+// SessionStatuses returns per-session busy flags from
+// /api/session/status (absent or idle means not busy).
+func (c *Client) SessionStatuses(ctx context.Context) (map[string]bool, error) {
+	var resp struct {
+		Data map[string]struct {
+			Type   string `json:"type"`
+			Status string `json:"status"`
+		} `json:"data"`
+	}
+	if err := c.getJSON(ctx, "/api/session/status", &resp); err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(resp.Data))
+	for id, st := range resp.Data {
+		out[id] = st.Type == "busy" || st.Status == "busy"
+	}
+	return out, nil
 }
 
 // Interrupt aborts the session's running turn.

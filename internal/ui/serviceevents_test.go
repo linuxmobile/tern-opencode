@@ -1,0 +1,86 @@
+package ui
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	server "github.com/linuxmobile/tern-opencode/internal/server"
+)
+
+func svcEvent(typ, data string) server.Event {
+	return server.Event{Type: typ, Data: json.RawMessage(data)}
+}
+
+func TestServiceTextAndToolEvents(t *testing.T) {
+	app := testApp()
+	app.setSession("ses_1")
+	app.svcMode = true
+	app.toolInputs = map[string]string{}
+
+	app.applyServiceEvent(svcEvent("session.text.delta", `{"sessionID":"ses_1","assistantMessageID":"msg_1","ordinal":0,"delta":"Hel"}`))
+	app.applyServiceEvent(svcEvent("session.text.delta", `{"sessionID":"ses_1","assistantMessageID":"msg_1","ordinal":0,"delta":"lo"}`))
+	app.applyServiceEvent(svcEvent("session.tool.called", `{"sessionID":"ses_1","assistantMessageID":"msg_1","id":"call_1","input":{"command":"seq 1 3"}}`))
+	app.applyServiceEvent(svcEvent("session.tool.success", `{"sessionID":"ses_1","id":"call_1","content":[{"type":"text","text":"1\n2\n3\n"}],"metadata":{"exit":0}}`))
+	app.applyServiceEvent(svcEvent("session.text.delta", `{"sessionID":"ses_1","assistantMessageID":"msg_1","ordinal":1,"delta":"Done"}`))
+
+	kinds := []string{}
+	for _, e := range app.model.Entries {
+		kinds = append(kinds, e.Kind)
+	}
+	want := []string{EntryReply, EntryTool, EntryReply}
+	if strings.Join(kinds, ",") != strings.Join(want, ",") {
+		t.Fatalf("kinds = %v, entries=%+v", kinds, app.model.Entries)
+	}
+	if app.model.Entries[0].Text != "Hello" || app.model.Entries[0].Streaming {
+		t.Fatalf("first reply = %+v", app.model.Entries[0])
+	}
+	tool := app.model.Entries[1].Tool
+	if tool.Name != "bash" || tool.Status != "completed" || tool.Output != "1\n2\n3\n" || tool.Target != "seq 1 3" {
+		t.Fatalf("tool = %+v", tool)
+	}
+}
+
+func TestServicePermissionAndFormEvents(t *testing.T) {
+	app := testApp()
+	app.setSession("ses_1")
+	app.svcMode = true
+	app.toolInputs = map[string]string{}
+
+	app.applyServiceEvent(svcEvent("session.tool.called", `{"sessionID":"ses_1","id":"call_9","input":{"command":"rm -rf /tmp/x"}}`))
+	app.applyServiceEvent(svcEvent("permission.asked", `{"id":"per_1","sessionID":"ses_1","action":"bash","resources":["rm -rf /tmp/x"],"source":{"type":"tool","messageID":"msg_1","id":"call_9"}}`))
+	if len(app.approvals) != 1 || app.approvals[0].serverID != "per_1" {
+		t.Fatalf("approvals = %+v", app.approvals)
+	}
+	tool := findToolIn(&app.model, "call_9")
+	if tool == nil || !tool.Awaiting {
+		t.Fatalf("tool awaiting = %+v", tool)
+	}
+	app.applyServiceEvent(svcEvent("permission.replied", `{"sessionID":"ses_1","id":"per_1","decision":"once"}`))
+	if len(app.approvals) != 0 || tool.Awaiting || tool.Approved != "once" {
+		t.Fatalf("after reply: approvals=%d tool=%+v", len(app.approvals), tool)
+	}
+
+	app.applyServiceEvent(svcEvent("form.created", `{"form":{"id":"frm_1","sessionID":"ses_1","title":"Questions","fields":[{"key":"q0","title":"Tea or coffee","description":"Tea or coffee?","type":"string","custom":true,"options":[{"value":"tea","label":"tea"},{"value":"coffee","label":"coffee"}]}]}}`))
+	if len(app.questions) != 1 {
+		t.Fatalf("questions = %d", len(app.questions))
+	}
+	q := app.questions[0]
+	if q.formID != "frm_1" || len(q.items) != 1 || q.items[0].ID != "q0" || len(q.items[0].Choices) != 2 || !q.items[0].HasOther {
+		t.Fatalf("question = %+v", q)
+	}
+	app.applyServiceEvent(svcEvent("form.cancelled", `{"form":{"id":"frm_1"}}`))
+	if len(app.questions) != 0 {
+		t.Fatalf("questions after cancel = %d", len(app.questions))
+	}
+}
+
+func TestServiceEventIgnoresOtherSessions(t *testing.T) {
+	app := testApp()
+	app.setSession("ses_1")
+	app.svcMode = true
+	app.applyServiceEvent(svcEvent("session.text.delta", `{"sessionID":"ses_other","assistantMessageID":"m","ordinal":0,"delta":"nope"}`))
+	if len(app.model.Entries) != 0 {
+		t.Fatalf("entries = %+v", app.model.Entries)
+	}
+}

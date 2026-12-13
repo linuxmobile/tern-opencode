@@ -278,15 +278,7 @@ func (m *Model) ApplyTool(b acp.UpdateBody) {
 		tool.Kind = b.ToolKind
 	}
 	if b.Status != "" {
-		switch b.Status {
-		case "completed", "failed", "cancelled":
-			if tool.sawOpen && tool.TookMs == 0 && tool.StartedMs > 0 {
-				tool.TookMs = max(0, time.Now().UnixMilli()-tool.StartedMs)
-			}
-		default:
-			tool.sawOpen = true
-		}
-		tool.Status = b.Status
+		tool.setStatus(b.Status)
 	}
 	if items := tool.deriveTarget(m, b); len(items) > 0 {
 		m.SetPlan(items)
@@ -344,6 +336,71 @@ func parseTodoList(raw map[string]any) []planItem {
 		return nil
 	}
 	return items
+}
+
+// setStatus transitions a tool's status, stamping TookMs when a
+// tool first seen open settles.
+func (tool *Tool) setStatus(status string) {
+	switch status {
+	case "completed", "failed", "cancelled":
+		if tool.sawOpen && tool.TookMs == 0 && tool.StartedMs > 0 {
+			tool.TookMs = max(0, time.Now().UnixMilli()-tool.StartedMs)
+		}
+	default:
+		tool.sawOpen = true
+	}
+	tool.Status = status
+}
+
+func (m *Model) findTool(id string) *Tool {
+	for i := len(m.Entries) - 1; i >= 0; i-- {
+		e := &m.Entries[i]
+		if e.Kind == EntryTool && e.Tool != nil && e.Tool.ID == id {
+			return e.Tool
+		}
+	}
+	return nil
+}
+
+// ApplyToolEvent folds one service tool event (called/progress)
+// into its tool: target derivation from the raw input, plan
+// extraction for todowrite. Caller holds mu via the app handler.
+func (m *Model) ApplyToolEvent(id, name string, input []byte, status string) *Tool {
+	m.finishStreamingTail()
+	tool := m.findTool(id)
+	if tool == nil {
+		tool = &Tool{ID: id, StartedMs: time.Now().UnixMilli()}
+		m.Entries = append(m.Entries, Entry{Kind: EntryTool, ID: id, Tool: tool})
+	}
+	if name != "" {
+		tool.Name = name
+	}
+	if status != "" {
+		tool.setStatus(status)
+	}
+	body := acp.UpdateBody{Name: tool.Name, ToolCallID: id, RawInput: input, Status: tool.Status}
+	if items := tool.deriveTarget(m, body); len(items) > 0 {
+		m.SetPlan(items)
+	}
+	return tool
+}
+
+// FinishToolEvent settles a tool from a service success/failure
+// event: status, full output replacement, exit code.
+func (m *Model) FinishToolEvent(id, status, output string, exit int, hasExit bool) *Tool {
+	tool := m.findTool(id)
+	if tool == nil {
+		tool = m.ApplyToolEvent(id, "", nil, "pending")
+	}
+	if output != "" {
+		tool.Output = output
+	}
+	if hasExit && exit != 0 {
+		tool.Exit = exit
+		tool.HasExit = true
+	}
+	tool.setStatus(status)
+	return tool
 }
 
 // deriveTarget folds raw input and locations into the head target,
