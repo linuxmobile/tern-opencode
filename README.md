@@ -49,8 +49,11 @@ shows **Building topencode…** until it is ready.
 - The Files pane header carries an **OpenCode Chat** button that opens a
   chat in the folder the pane shows.
 - The tab bar's `+` block chooser lists Luau block kinds only, so the
-  native surface can't appear there; the binds and Files button above are
-  the one-step equivalents.
+  native surface can't appear there as its own entry — instead the
+  chooser's **agent** entry (and the new-agent-block command) opens
+  OpenCode: bare `omp` spawns are rewritten to the companion.
+  `TOPENCODE_NO_AGENT=1` restores omp there. The binds and Files
+  button above remain the direct launchers.
 - `topencode --help` shows the surface's own flags.
 
 ## Not this plugin

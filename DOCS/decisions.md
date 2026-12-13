@@ -277,3 +277,23 @@ superseded ones get a strike-through note pointing at the replacement.
   rewriting the spawn filter to substitute topencode for omp in
   agent blocks (agy-tern's trick — replaces the user's built-in
   agent everywhere, against D6 coexistence).
+  *(The spawn takeover was then adopted at explicit user request —
+  see D17.)*
+
+## D17. Agent-entry takeover: bare omp spawns open OpenCode
+
+- **Decision:** The spawn filter rewrites a bare login-shell
+  `-c omp` spawn to `topencode --agent-block` when the companion is
+  built, so the `+` chooser's agent entry (and `new_agent_block`
+  however invoked) opens the native surface. Explicit omp commands
+  (`omp --resume …`) are untouched. `TOPENCODE_NO_AGENT=1` (pane env
+  or daemon env) restores omp.
+- **Why:** The chooser lists block kinds only (D16), so this is the
+  one supported way for `+` to open OpenCode directly; it is the
+  proven agy-tern pattern, gated on build readiness so a missing
+  binary can never strand an agent pane. The user asked for this
+  trade explicitly and twice.
+- **Cost accepted:** omp is no longer reachable from the agent
+  entry or its keybind while the plugin is ready; omp itself is
+  untouched and still launchable by name. Revisit if Tern grows a
+  plugin entry point for the chooser.
