@@ -178,6 +178,9 @@ func TestComposerPartMarkers(t *testing.T) {
 		if btn, ok := child.(ui.Button); ok {
 			parts[btn.Key] = btn.Props["composerPart"]
 		}
+		if mm, ok := child.(ui.Menu); ok {
+			parts[mm.Key] = mm.Props["composerPart"]
+		}
 	}
 	if parts["omp.composer.model"] != "model" {
 		t.Fatalf("bar parts = %v, want model marker on the model button", parts)

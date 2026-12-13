@@ -145,6 +145,22 @@ func TestModelMoveWalksDisplayOrder(t *testing.T) {
 	}
 }
 
+func TestEffortMenuActionQueuesPending(t *testing.T) {
+	app := pickerFixtureApp()
+	app.model.EffortOpts = []configChoice{{Value: "low", Label: "Low"}, {Value: "high", Label: "High"}, {Value: "default", Label: "Default"}}
+	app.model.Effort = "default"
+	app.effortOpen = true
+	if err := app.handle(&tern.Action{ID: "dock.composer-col.bar.omp.composer.effort", Act: "high"}); err != nil {
+		t.Fatal(err)
+	}
+	if app.effortOpen {
+		t.Fatal("effort menu must close on pick")
+	}
+	if app.pendingEffort != "high" || app.model.Effort != "high" {
+		t.Fatalf("pending effort = %q model effort %q", app.pendingEffort, app.model.Effort)
+	}
+}
+
 func TestRecordRecentAndFavoritesPersist(t *testing.T) {
 	app := pickerFixtureApp()
 	app.opts.DataDir = t.TempDir()

@@ -144,7 +144,7 @@ func TestEntryMessageNodes(t *testing.T) {
 
 func TestBarNodeHasNoCwdText(t *testing.T) {
 	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "p/m"}
-	h := handlers{plusToggle: func() {}, plusPick: func(string) {}, setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
+	h := handlers{plusPick: func(string) {}, setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
 	row, ok := barNode(m, h, true).(ui.Row)
 	if !ok {
 		t.Fatal("bar node is not a row")
@@ -195,6 +195,8 @@ func TestBarOrderSendAtRightNoUsageText(t *testing.T) {
 		switch c := child.(type) {
 		case ui.Select:
 			keys = append(keys, c.Key)
+		case ui.Menu:
+			keys = append(keys, c.Key)
 		case ui.Button:
 			keys = append(keys, c.Key)
 			if c.Key == "omp.composer.model" {
@@ -218,7 +220,6 @@ func TestBarOrderSendAtRightNoUsageText(t *testing.T) {
 func TestComposerEditorFocusHandler(t *testing.T) {
 	var focusedID string
 	h := handlers{
-		plusToggle:  func() {},
 		plusPick:    func(string) {},
 		focusEditor: func(id string) { focusedID = id },
 	}
@@ -244,7 +245,7 @@ func TestComposerEditorFocusHandler(t *testing.T) {
 }
 
 func TestRenderCompletionIsOverlay(t *testing.T) {
-	h := handlers{suggest: func(string) {}, cycleMode: func() {}, plusToggle: func() {}, plusPick: func(string) {}}
+	h := handlers{suggest: func(string) {}, cycleMode: func() {}, plusPick: func(string) {}}
 	m := &Model{Dir: "/tmp/ws"}
 	m.SetDraft("/h")
 	view := render(m, nil, nil, nil, true, h, nil)
@@ -264,8 +265,18 @@ func TestRenderCompletionIsOverlay(t *testing.T) {
 		t.Fatalf("plain draft layer = %T", view.Layer)
 	}
 	h.plusOpen = true
-	if view := render(m, nil, nil, nil, true, h, nil); view.Layer == nil {
-		t.Fatal("plus menu layer missing")
+	if view := render(m, nil, nil, nil, true, h, nil); view.Layer != nil {
+		t.Fatalf("plus menu must live in the bar, not the layer: %T", view.Layer)
+	}
+	bar := barNode(m, h, true).(ui.Row)
+	foundPlus := false
+	for _, c := range bar.Children {
+		if mm, ok := c.(ui.Menu); ok && mm.Key == "bar-plus" && mm.Open {
+			foundPlus = true
+		}
+	}
+	if !foundPlus {
+		t.Fatal("plus Menu node not open in bar")
 	}
 }
 

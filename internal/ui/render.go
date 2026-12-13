@@ -100,7 +100,6 @@ type handlers struct {
 	trayStop     func(ref string)
 	trayOK       bool
 	suggest      func(text string)
-	plusToggle   func()
 	plusPick     func(act string)
 	plusOpen     bool
 	setModel     func(v string)
@@ -109,6 +108,11 @@ type handlers struct {
 	openModels   func()
 	modelSelect  func(id string)
 	modelPick    func(id string)
+	effortOpen   bool
+	effortActive string
+	modeOpen     bool
+	modeActive   string
+	plusActive   string
 	sendNow      func()
 	stopTurn     func()
 	cycleMode    func()
@@ -627,85 +631,93 @@ func sendBarButton(m *Model, sendable bool, h handlers) ui.Button {
 	return b
 }
 
-// configSelect renders a quiet select for a config value, falling back to
-// a badge while its options are unknown.
-func configSelect(role, value string, opts []configChoice, onChange func(string), search bool) []tern.Element {
-	if len(opts) == 0 {
-		return barBadge(role, value, role[strings.LastIndex(role, ".")+1:])
+func boolPtr(b bool) *bool { return &b }
+
+func plusMenuItems() []ui.MenuEntry {
+	return []ui.MenuEntry{
+		ui.MenuItem{ID: "attach", Label: "Images and files", Icon: ui.IconImage},
+		ui.MenuItem{ID: "commands", Label: "Commands", Icon: ui.IconSlash, Keys: []string{"/"}},
+		ui.MenuItem{ID: "context", Label: "Context", Keys: []string{"@"}},
+		ui.MenuItem{ID: "shell", Label: "Shell command", Icon: ui.IconTerminal, Keys: []string{"!"}},
 	}
-	label := value
-	if i := strings.LastIndex(label, "/"); i > 0 && !strings.Contains(label, " ") {
-		label = label[i+1:]
-	}
-	options := make([]ui.SelectOption, 0, len(opts))
-	for _, o := range opts {
-		options = append(options, ui.SelectOption{Value: o.Value, Label: o.Label, Detail: o.Detail})
-		if o.Value == value {
-			label = o.Label
-		}
-	}
-	var props map[string]any
-	isMode := false
-	switch part := role[strings.LastIndex(role, ".")+1:]; part {
-	case "model", "effort":
-		props = map[string]any{"composerPart": part}
-	case "mode":
-		isMode = true
-	}
-	sel := ui.Select{
-		Common: ui.Common{
-			Key:   role,
-			Props: props,
-			OnChange: func(ev *tern.Change) {
-				onChange(scopeValue(ev.Value))
-			},
-		},
-		Variant:     ui.SelectQuiet,
-		Search:      search,
-		Value:       value,
-		Placeholder: label,
-		Options:     options,
-	}
-	if isMode {
-		sel.Common.Basis = ui.BasisContent
-	}
-	return []tern.Element{sel}
 }
 
-// plusButton renders the + opener of the composer bar.
-func plusButton(h handlers) tern.Element {
-	return ui.Button{
+// plusMenu is the bar's native + dropdown.
+func plusMenu(h handlers) tern.Element {
+	return ui.Menu{
 		Common: ui.Common{
 			Key:   "bar-plus",
 			Title: "Add to prompt",
-			OnClick: func(*tern.Action) {
-				if h.plusToggle != nil {
-					h.plusToggle()
-				}
-			},
 		},
 		Icon:    ui.IconPlus,
-		Variant: ui.ButtonQuiet,
+		Trigger: ui.ButtonQuiet,
+		Variant: ui.MenuDense,
+		Open:    h.plusOpen,
+		Active:  h.plusActive,
+		Items:   plusMenuItems(),
 	}
 }
 
-// plusSuggestions renders the + menu rows.
-func plusSuggestions(h handlers) tern.Element {
-	return ui.Suggestions{
+func effortMenu(m *Model, h handlers) tern.Element {
+	if len(m.EffortOpts) == 0 {
+		return nil
+	}
+	label := ""
+	for _, o := range m.EffortOpts {
+		if o.Value == m.Effort {
+			label = o.Label
+			break
+		}
+	}
+	if label == "" {
+		label = variantTitle(m.Effort)
+	}
+	items := make([]ui.MenuEntry, 0, len(m.EffortOpts))
+	for _, o := range m.EffortOpts {
+		items = append(items, ui.MenuItem{ID: o.Value, Label: o.Label, Detail: o.Detail, Radio: "effort", Checked: boolPtr(o.Value == m.Effort)})
+	}
+	return ui.Menu{
 		Common: ui.Common{
-			Key:  "plus-menu",
-			Role: "topencode.plus.menu",
-			OnActivate: func(ev *tern.Activate) {
-				h.plusPick(ev.Item)
-			},
+			Key:   "omp.composer.effort",
+			Role:  "topencode.composer.effort",
+			Title: "Effort",
+			Props: map[string]any{"composerPart": "effort"},
 		},
-		Variant: ui.SuggestRows,
-		Items: []ui.Suggestion{
-			{ID: "attach", Text: "Images and files", Icon: ui.IconImage},
-			{ID: "commands", Text: "Commands", Detail: "/", Icon: ui.IconSlash},
-			{ID: "context", Text: "Context", Detail: "@"},
-			{ID: "shell", Text: "Shell command", Detail: "!", Icon: ui.IconTerminal},
+		Text:    label,
+		Caret:   true,
+		Trigger: ui.ButtonQuiet,
+		Variant: ui.MenuDense,
+		Open:    h.effortOpen,
+		Active:  h.effortActive,
+		Items:   items,
+	}
+}
+
+func modeMenu(m *Model, h handlers) tern.Element {
+	label := m.Mode
+	for _, o := range m.ModeOpts {
+		if o.Value == m.Mode {
+			label = o.Label
+			break
+		}
+	}
+	items := make([]ui.MenuEntry, 0, len(m.ModeOpts))
+	for _, o := range m.ModeOpts {
+		items = append(items, ui.MenuItem{ID: o.Value, Label: o.Label, Radio: "mode", Checked: boolPtr(o.Value == m.Mode)})
+	}
+	return ui.Menu{
+		Common: ui.Common{
+			Key:   "omp.composer.mode",
+			Role:  "topencode.composer.mode",
+			Title: "Mode",
 		},
+		Text:    label,
+		Caret:   true,
+		Trigger: ui.ButtonQuiet,
+		Variant: ui.MenuDense,
+		Open:    h.modeOpen,
+		Active:  h.modeActive,
+		Items:   items,
 	}
 }
 
@@ -835,12 +847,12 @@ func modelButton(m *Model, h handlers) []tern.Element {
 // effort button, mode, then the send button pinned right. Usage
 // lives only in the meter above the editor.
 func barNode(m *Model, h handlers, sendable bool) tern.Element {
-	children := []tern.Element{plusButton(h)}
+	children := []tern.Element{plusMenu(h)}
 	children = append(children, modelButton(m, h)...)
-	if len(m.EffortOpts) > 0 {
-		children = append(children, configSelect("omp.composer.effort", m.Effort, m.EffortOpts, h.setEffort, false)...)
+	if el := effortMenu(m, h); el != nil {
+		children = append(children, el)
 	}
-	children = append(children, configSelect("omp.composer.mode", m.Mode, m.ModeOpts, h.setMode, false)...)
+	children = append(children, modeMenu(m, h))
 	children = append(children, ui.Text{Common: ui.Common{Key: "bar-spacer", Grow: 1}})
 	children = append(children, ui.Spinner{Common: ui.Common{Role: "omp.composer.working", Hidden: !m.Working}})
 	children = append(children, sendBarButton(m, sendable, h))
@@ -1291,8 +1303,6 @@ func render(m *Model, q *questionView, rv *resumeView, mv *modelPickerView, send
 			layer = popupOverlay("complete", sug)
 		} else if sug := commandSuggestions(m, h); sug != nil {
 			layer = popupOverlay("complete", sug)
-		} else if h.plusOpen {
-			layer = popupOverlay("plus", plusSuggestions(h))
 		}
 	}
 	if h.trayOK {

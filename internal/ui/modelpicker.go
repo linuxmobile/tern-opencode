@@ -375,6 +375,7 @@ func (a *App) openModelPicker() {
 	}
 	a.mu.Lock()
 	a.picker = nil
+	a.effortOpen, a.modeOpen, a.plusOpen = false, false, false
 	mv := &modelPickerView{
 		items:         items,
 		current:       a.model.Model,

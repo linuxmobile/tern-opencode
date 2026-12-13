@@ -84,14 +84,14 @@ func TestSendBarButton(t *testing.T) {
 }
 
 func TestBarNodeSelects(t *testing.T) {
-	h := handlers{plusToggle: func() {}, plusPick: func(string) {}, setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
+	h := handlers{plusPick: func(string) {}, setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
 	m := &Model{Model: "p/m", Mode: "build", ModelOpts: []configChoice{{Value: "p/m", Label: "Pretty"}}, ModeOpts: []configChoice{{Value: "build", Label: "Build"}}}
 	row, ok := barNode(m, h, true).(ui.Row)
 	if !ok {
 		t.Fatalf("bar node type %T", barNode(m, h, true))
 	}
 	var selects int
-	modelBtn := false
+	modelBtn, modeBtn := false, false
 	for _, c := range row.Children {
 		if _, ok := c.(ui.Select); ok {
 			selects++
@@ -99,12 +99,18 @@ func TestBarNodeSelects(t *testing.T) {
 		if b, ok := c.(ui.Button); ok && b.Key == "omp.composer.model" {
 			modelBtn = true
 		}
+		if b, ok := c.(ui.Button); ok && b.Key == "omp.composer.mode" {
+			modeBtn = true
+		}
+		if mm, ok := c.(ui.Menu); ok && mm.Key == "omp.composer.mode" {
+			modeBtn = true
+		}
 	}
-	if selects != 1 || !modelBtn {
-		t.Fatalf("selects = %d modelBtn=%v (mode select + model button expected; effort lives in the panel)", selects, modelBtn)
+	if selects != 0 || !modelBtn || !modeBtn {
+		t.Fatalf("selects = %d modelBtn=%v modeBtn=%v (native buttons expected, no Select elements)", selects, modelBtn, modeBtn)
 	}
-	// Without options the model/mode fall back to badges; plus is a button.
-	if btn, ok := row.Children[0].(ui.Button); !ok || btn.Icon != ui.IconPlus {
+	// Without options the model falls back to a clickable badge; plus is a button.
+	if mm, ok := row.Children[0].(ui.Menu); !ok || mm.Key != "bar-plus" || mm.Icon != ui.IconPlus {
 		t.Fatalf("plus child = %T %+v", row.Children[0], row.Children[0])
 	}
 	row = barNode(&Model{}, h, true).(ui.Row)
@@ -121,8 +127,8 @@ func TestBarNodeSelects(t *testing.T) {
 	if selects != 0 {
 		t.Fatalf("fallback selects = %d want 0", selects)
 	}
-	if badges < 2 {
-		t.Fatalf("fallback badges = %d want model+mode placeholders", badges)
+	if badges != 1 {
+		t.Fatalf("fallback badges = %d want model placeholder badge (mode is a button)", badges)
 	}
 }
 

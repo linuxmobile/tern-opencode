@@ -102,6 +102,11 @@ type App struct {
 	questions       []*pendingQuestion
 	picker          *resumeView
 	modelPicker     *modelPickerView
+	effortOpen      bool
+	effortActive    string
+	modeOpen        bool
+	modeActive      string
+	plusActive      string
 	providerNames   map[string]string
 	histRecent      []string
 	histFavorites   []string
@@ -297,13 +302,17 @@ func (a *App) renderLoop(ctx context.Context) {
 				trayStop:     a.trayStop,
 				trayOK:       a.sess != nil && a.sess.Caps().HasFeature("tray"),
 				suggest:      a.suggestPrompt,
-				plusToggle:   a.togglePlus,
 				plusPick:     a.plusAction,
 				plusOpen:     a.plusOpen,
 				setModel:     func(v string) { a.setConfigArg("model", v) },
 				setMode:      func(v string) { a.setModeArg(v) },
 				setEffort:    func(v string) { a.setConfigArg("effort", v) },
 				openModels:   a.openModelPicker,
+				effortOpen:   a.effortOpen,
+				effortActive: a.effortActive,
+				modeOpen:     a.modeOpen,
+				modeActive:   a.modeActive,
+				plusActive:   a.plusActive,
 				modelSelect:  a.modelSelect,
 				modelPick:    a.modelActivate,
 				sendNow:      func() { _ = a.submit() },
@@ -1344,13 +1353,6 @@ func applyConfigTo(m *Model, opts []acp.ConfigOption) {
 }
 
 // plusAction runs one item of the composer's + menu.
-func (a *App) togglePlus() {
-	a.mu.Lock()
-	a.plusOpen = !a.plusOpen
-	a.mu.Unlock()
-	a.render()
-}
-
 func (a *App) plusAction(act string) {
 	debugf("plus: %s", act)
 	a.mu.Lock()
@@ -1718,6 +1720,23 @@ func splitPath(p string) []string {
 	return out
 }
 
+func (a *App) closePopups() {
+	changed := false
+	if a.modelPicker != nil {
+		a.closeModelPicker()
+		changed = true
+	}
+	a.mu.Lock()
+	if a.plusOpen || a.effortOpen || a.modeOpen {
+		changed = true
+	}
+	a.plusOpen, a.effortOpen, a.modeOpen = false, false, false
+	a.mu.Unlock()
+	if changed {
+		a.render()
+	}
+}
+
 // focusEditor answers a field click's focus event with the focus op,
 // unless a picker or the child drill-in owns the keys.
 func (a *App) focusEditor(id string) {
@@ -1771,6 +1790,17 @@ func (a *App) handle(input tern.Input) error {
 		a.mu.Unlock()
 		a.render()
 	case *tern.Focus:
+		debugf("focus: %q", ev.ID)
+		if ev.ID == composerID || strings.HasSuffix(ev.ID, "."+composerID) {
+			a.mu.Lock()
+			if a.plusOpen {
+				a.plusOpen = false
+				a.mu.Unlock()
+				a.render()
+			} else {
+				a.mu.Unlock()
+			}
+		}
 		a.focusEditor(ev.ID)
 		return nil
 	case *tern.Checkout:
@@ -1785,6 +1815,70 @@ func (a *App) handle(input tern.Input) error {
 			if id, ok := ev.Value.(string); ok {
 				a.modelSelect(id)
 			}
+		}
+		if ev.Act == "close" {
+			a.closePopups()
+		}
+		switch {
+		case strings.HasSuffix(ev.ID, "omp.composer.effort"):
+			a.mu.Lock()
+			a.effortOpen = false
+			a.mu.Unlock()
+			a.setConfigArg("effort", ev.Act)
+		case strings.HasSuffix(ev.ID, "omp.composer.mode"):
+			a.mu.Lock()
+			a.modeOpen = false
+			a.mu.Unlock()
+			a.setModeArg(ev.Act)
+		case strings.HasSuffix(ev.ID, "bar-plus"):
+			a.mu.Lock()
+			a.plusOpen = false
+			a.mu.Unlock()
+			a.plusAction(ev.Act)
+		}
+		return nil
+	case *tern.Toggle:
+		debugf("toggle: id=%q open=%v item=%q", ev.ID, ev.Open, ev.Item)
+		a.mu.Lock()
+		changed := false
+		switch {
+		case strings.HasSuffix(ev.ID, "omp.composer.effort"):
+			if a.effortOpen != ev.Open {
+				a.effortOpen = ev.Open
+				changed = true
+			}
+			if ev.Open {
+				a.modeOpen, a.plusOpen = false, false
+				if a.effortActive == "" {
+					a.effortActive = a.model.Effort
+				}
+			}
+		case strings.HasSuffix(ev.ID, "omp.composer.mode"):
+			if a.modeOpen != ev.Open {
+				a.modeOpen = ev.Open
+				changed = true
+			}
+			if ev.Open {
+				a.effortOpen, a.plusOpen = false, false
+				if a.modeActive == "" {
+					a.modeActive = a.model.Mode
+				}
+			}
+		case strings.HasSuffix(ev.ID, "bar-plus"):
+			if a.plusOpen != ev.Open {
+				a.plusOpen = ev.Open
+				changed = true
+			}
+			if ev.Open {
+				a.effortOpen, a.modeOpen = false, false
+				if a.plusActive == "" {
+					a.plusActive = "attach"
+				}
+			}
+		}
+		a.mu.Unlock()
+		if changed {
+			a.render()
 		}
 		return nil
 	case *tern.Features:
@@ -1836,6 +1930,30 @@ func (a *App) onKey(k tern.Key) error {
 			a.frontApproval("always", "always")
 		case "n", "escape":
 			a.frontApproval("deny", "")
+		}
+		return nil
+	}
+
+	if a.anyMenuOpen() {
+		if kind := a.activeMenuKindLocked(); kind == "plus" && !ctrl && len(name) == 1 && name[0] >= '1' && name[0] <= '9' {
+			ids := a.menuItemIDsLocked("plus")
+			if idx := int(name[0] - '1'); idx < len(ids) {
+				a.mu.Lock()
+				a.plusOpen = false
+				a.mu.Unlock()
+				a.plusAction(ids[idx])
+				return nil
+			}
+		}
+		switch name {
+		case "escape":
+			a.closeMenus()
+		case "up":
+			a.menuMove(-1)
+		case "down":
+			a.menuMove(1)
+		case "enter":
+			a.menuActivate()
 		}
 		return nil
 	}
