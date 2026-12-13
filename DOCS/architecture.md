@@ -244,9 +244,19 @@ touched). Deviations and confirmations vs the documented contract:
   pseudo-version `v0.2.1-0.20261202112303-ee7f1fd6c7f5` (the pin
   `tern-agy` uses). Phase 3 pins that pseudo-version or newer and
   re-checks at every bump.
-- Not tested in the spike: OSC 7577 daemon-crash relaunch for generic
-  programs (needs an isolated daemon socket; phase 4), and roles vs
-  `chatPart` folding under a real surface (needs the phase-3 binary).
+- OSC 7577 (Program Resume Protocol rev 0.6, public spec): the
+  terminal puts `OSC7577_TOKEN` in the pane's first process environment;
+  reports are `pid=…:time=…:argv=<base64,…>:cwd=<base64>:mac=<sha256 hex
+  of body + ":" + token>` (plain SHA-256, not HMAC; `clear=1` removes
+  the record). Verified live against an isolated daemon: a reporter
+  program's report relaunched it after a daemon restart, and the
+  companion's own report (argv = companion `--session <id>`, cwd =
+  workspace) exec'd correctly in the restored pane. The `reopen` host
+  filter, by contrast, only fires for omp / `tern acp` chats, never for
+  shell-launched panes — 7577 is the generic path. Golden vectors from
+  the spec are unit tests here.
+- Roles vs `chatPart` folding under a real surface: verified in
+  phase 3 live runs (fold-work applies with `topencode.*` roles).
 
 ## Testing
 

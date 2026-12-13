@@ -126,6 +126,7 @@ func helpText() string {
 func (a *App) runLocal(name, args string) error {
 	switch name {
 	case "exit", "quit":
+		a.reportClearResume()
 		return tern.ErrStop
 	case "help":
 		a.commandCard("/help", helpText())

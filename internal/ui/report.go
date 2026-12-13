@@ -1,12 +1,84 @@
 package ui
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"net/url"
 	"os"
 	"strings"
+	"time"
 )
+
+// resumeMac computes the OSC 7577 mac over a report body and token.
+func resumeMac(body, token string) string {
+	sum := sha256.Sum256([]byte(body + ":" + token))
+	return hex.EncodeToString(sum[:])
+}
+
+// programResumeSeq builds an OSC 7577 resume report for argv in cwd.
+func programResumeSeq(pid int, now int64, argv []string, cwd, token string) string {
+	parts := make([]string, len(argv))
+	for i, a := range argv {
+		parts[i] = base64.StdEncoding.EncodeToString([]byte(a))
+	}
+	body := fmt.Sprintf("pid=%d:time=%d:argv=%s", pid, now, strings.Join(parts, ","))
+	if cwd != "" {
+		body += ":cwd=" + base64.StdEncoding.EncodeToString([]byte(cwd))
+	}
+	return "\x1b]7577;" + body + ":mac=" + resumeMac(body, token) + "\x1b\\"
+}
+
+// programClearSeq builds an OSC 7577 clear report.
+func programClearSeq(pid int, now int64, token string) string {
+	body := fmt.Sprintf("pid=%d:time=%d:clear=1", pid, now)
+	return "\x1b]7577;" + body + ":mac=" + resumeMac(body, token) + "\x1b\\"
+}
+
+// captureResumeToken reads and scrubs the OSC 7577 token from the environment.
+func (a *App) captureResumeToken() {
+	a.resumeToken = os.Getenv("OSC7577_TOKEN")
+	if a.resumeToken != "" {
+		_ = os.Unsetenv("OSC7577_TOKEN")
+	}
+}
+
+// reportResumeFor publishes the resume report for a session id, or clears
+// it when id is empty. Reports repeat only when the session changes.
+func (a *App) reportResumeFor(id string) {
+	if a.resumeToken == "" {
+		return
+	}
+	a.reportMu.Lock()
+	if id == a.reportedSession {
+		a.reportMu.Unlock()
+		return
+	}
+	var seq string
+	if id == "" {
+		seq = programClearSeq(os.Getpid(), time.Now().Unix(), a.resumeToken)
+	} else {
+		if a.exePath == "" {
+			a.reportMu.Unlock()
+			return
+		}
+		seq = programResumeSeq(os.Getpid(), time.Now().Unix(), []string{a.exePath, "--session", id}, a.cwd, a.resumeToken)
+	}
+	if len(seq) > 2048 {
+		debugf("report: resume sequence too long (%d bytes), skipped", len(seq))
+		a.reportMu.Unlock()
+		return
+	}
+	a.reportedSession = id
+	a.reportMu.Unlock()
+	a.writeOSC(seq)
+}
+
+// reportClearResume removes the resume record on a deliberate quit.
+func (a *App) reportClearResume() {
+	a.reportResumeFor("")
+}
 
 // sessionVarSeq builds the OSC 1337 user-var sequence naming the session.
 func sessionVarSeq(id string) string {

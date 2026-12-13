@@ -68,16 +68,19 @@ type App struct {
 	pending      []stagedAttachment
 	filesLoading bool
 
-	mu         sync.Mutex
-	clientMu   sync.Mutex
-	writerMu   sync.Mutex
-	reportMu   sync.Mutex
-	lastReport string
-	renderCh   chan struct{}
-	model      Model
-	approvals  []*pendingApproval
-	questions  []*pendingQuestion
-	picker     *resumeView
+	mu              sync.Mutex
+	clientMu        sync.Mutex
+	writerMu        sync.Mutex
+	reportMu        sync.Mutex
+	lastReport      string
+	resumeToken     string
+	reportedSession string
+	exePath         string
+	renderCh        chan struct{}
+	model           Model
+	approvals       []*pendingApproval
+	questions       []*pendingQuestion
+	picker          *resumeView
 
 	childSurface  *tern.Surface
 	childModel    Model
@@ -147,6 +150,10 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 		app.cwd, _ = os.Getwd()
 	}
 	app.sess = sess
+	app.captureResumeToken()
+	if exe, err := os.Executable(); err == nil {
+		app.exePath = exe
+	}
 	go app.startClient(ctx)
 	go app.loadFiles()
 
@@ -327,6 +334,7 @@ func (a *App) setSession(id string) {
 	a.session = id
 	a.clientMu.Unlock()
 	a.savePaneState()
+	a.reportResumeFor(id)
 	if a.surface != nil {
 		a.reportSessionVar()
 	}
@@ -1032,6 +1040,7 @@ func (a *App) handle(input tern.Input) error {
 		a.render()
 		return nil
 	case *tern.Gone:
+		a.reportClearResume()
 		a.cancelApprovals()
 		a.cancelQuestions()
 		return tern.ErrStop
@@ -1121,6 +1130,7 @@ func (a *App) onKey(k tern.Key) error {
 				a.cancelPrompt()
 				return nil
 			}
+			a.reportClearResume()
 			return tern.ErrStop
 		case "j":
 			a.mu.Lock()
