@@ -234,11 +234,11 @@ func (c *Client) Messages(ctx context.Context, id string) ([]Message, error) {
 		}
 		out = append(out, resp.Data...)
 		if resp.Cursor.Next == "" {
-			break
+			return out, nil
 		}
 		cursor = resp.Cursor.Next
 	}
-	return out, nil
+	return nil, fmt.Errorf("messages: session %s exceeds 32 pages", id)
 }
 
 // PromptFile is one file attachment for a prompt.

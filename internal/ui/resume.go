@@ -206,14 +206,11 @@ func resumeItems(sessions []acp.SessionInfo) []resumeItem {
 		}
 		title := s.Title
 		if title == "" {
-			title = s.ID
-			if len(title) > 20 {
-				title = title[:20]
-			}
+			title = truncateRunes(s.ID, 20)
 		}
 		detail := s.UpdatedAt
-		if len(detail) >= 16 {
-			detail = detail[:10] + " " + detail[11:16]
+		if r := []rune(detail); len(r) >= 16 {
+			detail = string(r[:10]) + " " + string(r[11:16])
 		}
 		out = append(out, resumeItem{ID: s.ID, Title: title, Detail: detail, UpdatedAt: s.UpdatedAt})
 	}
@@ -250,10 +247,7 @@ func resumeItemsFromServer(sessions []server.Session, cwd string) []resumeItem {
 		}
 		title := s.Title
 		if title == "" {
-			title = s.ID
-			if len(title) > 20 {
-				title = title[:20]
-			}
+			title = truncateRunes(s.ID, 20)
 		}
 		detail := ""
 		if s.Time.Updated > 0 {

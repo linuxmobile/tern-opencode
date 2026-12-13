@@ -6,6 +6,26 @@ import (
 	"github.com/stencil-hq/tern-sdk/go/tern"
 )
 
+func TestTruncateAndTailRuneSafe(t *testing.T) {
+	if got := truncateRunes("a😀b😀c", 3); got != "a😀b" {
+		t.Fatalf("truncateRunes = %q", got)
+	}
+	if got := truncateRunes("short", 20); got != "short" {
+		t.Fatalf("truncateRunes short = %q", got)
+	}
+	// A 5-byte tail of "ab😀cd" (a,b=2B, emoji=4B,c,d) lands
+	// mid-emoji and backs off to the next rune; 6 bytes keeps it.
+	if got := tailBytes("ab😀cd", 5); got != "cd" {
+		t.Fatalf("tailBytes(5) = %q, want %q", got, "cd")
+	}
+	if got := tailBytes("ab😀cd", 6); got != "😀cd" {
+		t.Fatalf("tailBytes(6) = %q, want %q", got, "😀cd")
+	}
+	if got := tailBytes("abc", 10); got != "abc" {
+		t.Fatalf("tailBytes short = %q", got)
+	}
+}
+
 func TestUTF16Conversions(t *testing.T) {
 	s := "a😀b" // runes: a, 😀, b — UTF-16 units: 1 + 2 + 1
 	if got := utf16Len(s); got != 4 {

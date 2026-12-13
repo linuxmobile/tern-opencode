@@ -2251,10 +2251,7 @@ func (a *App) cancelPrompt() {
 // nextMode cycles through the known mode choices.
 func nextMode(current string, opts []configChoice) string {
 	if len(opts) == 0 {
-		if current == "plan" {
-			return "build"
-		}
-		return "plan"
+		return current
 	}
 	for i, o := range opts {
 		if o.Value == current {

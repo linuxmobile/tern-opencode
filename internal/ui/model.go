@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/linuxmobile/tern-opencode/internal/acp"
 )
@@ -673,6 +674,28 @@ func spliceUTF16(s string, from, to int, ins string) string {
 	out = append(out, []rune(ins)...)
 	out = append(out, r[rr:]...)
 	return string(out)
+}
+
+// truncateRunes caps s at max runes.
+func truncateRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max])
+}
+
+// tailBytes keeps the last max bytes of s, backing off to a rune
+// boundary so the cut never splits a character.
+func tailBytes(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	b := s[len(s)-max:]
+	for len(b) > 0 && !utf8.RuneStart(b[0]) {
+		b = b[1:]
+	}
+	return b
 }
 
 func clamp(v, lo, hi int) int {

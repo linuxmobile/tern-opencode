@@ -12,6 +12,5 @@ const surfaceCSS = `
 .sf-place { align-self: center; min-width: 0; }
 .sf-row[data-role='omp.composer.bar'] [data-role='omp.composer.working'] { order: 9; }
 .sf-row[data-role='omp.composer.bar'] [data-role='topencode.composer.send'] { order: 10; }
-[data-role='topencode.model.rail'] { min-width: 150px; padding-right: 8px; }
-[data-role='topencode.model.rail'] { position: sticky; top: 0; align-self: flex-start; }
+
 `

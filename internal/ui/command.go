@@ -557,7 +557,7 @@ func (a *App) runShell(cmdline string) {
 		out, err := cmd.CombinedOutput()
 		text := string(out)
 		if len(text) > maxShellOutput {
-			text = "[… earlier output omitted]\n" + text[len(text)-maxShellOutput:]
+			text = "[… earlier output omitted]\n" + tailBytes(text, maxShellOutput)
 		}
 		if text == "" {
 			text = "(no output)"

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -228,8 +227,8 @@ func TestCycleModeWithoutSession(t *testing.T) {
 	if app.model.Mode != "build" || app.pendingMode != "build" {
 		t.Fatalf("mode = %q pending %q", app.model.Mode, app.pendingMode)
 	}
-	if !strings.Contains(nextMode("", nil), "plan") {
-		t.Fatalf("nextMode fallback = %q", nextMode("", nil))
+	if got := nextMode("build", nil); got != "build" {
+		t.Fatalf("nextMode without opts = %q, want current unchanged", got)
 	}
 }
 

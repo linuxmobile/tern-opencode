@@ -61,9 +61,7 @@ func trayCards(m *Model) []trayCard {
 		if line == "" {
 			line = t.Title
 		}
-		if len(line) > 80 {
-			line = line[:80]
-		}
+		line = truncateRunes(line, 80)
 		out = append(out, trayCard{Ref: ref, ToolID: t.ID, Name: name, Status: status, Line: line})
 	}
 	for i := 1; i < len(out); i++ {

@@ -99,9 +99,7 @@ func stateSeq(state, kind, msg string) string {
 	}
 	b += ":app=topencode"
 	if msg != "" {
-		if len(msg) > 1536 {
-			msg = msg[:1536]
-		}
+		msg = truncateRunes(msg, 1536)
 		b += ":msg=" + base64.StdEncoding.EncodeToString([]byte(msg))
 	}
 	return "\x1b]7501;" + b + "\x1b\\"
