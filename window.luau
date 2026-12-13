@@ -123,6 +123,7 @@ if not IS_IOS then
 		title = "OpenCode: New Chat",
 		icon = "sparkles",
 		group = "OpenCode",
+		keys = { "ctrl+alt+o" },
 		run = function(cx: WindowCx)
 			launch(cx, "tab", "")
 		end,
@@ -139,7 +140,7 @@ if not IS_IOS then
 	tern.command({
 		id = "resume-last",
 		title = "OpenCode: Resume Last Chat",
-		icon = "sparkles",
+		icon = "history",
 		group = "OpenCode",
 		run = function(cx: WindowCx)
 			launch(cx, "tab", " --continue")
@@ -148,8 +149,9 @@ if not IS_IOS then
 	tern.command({
 		id = "resume-chat",
 		title = "OpenCode: Resume Chat…",
-		icon = "sparkles",
+		icon = "history",
 		group = "OpenCode",
+		keys = { "ctrl+alt+r" },
 		run = function(cx: WindowCx)
 			if nativeAvailable() then
 				launch(cx, "tab", " --open-resume")
@@ -161,11 +163,33 @@ if not IS_IOS then
 	tern.command({
 		id = "rebuild",
 		title = "OpenCode: Rebuild Companion",
-		icon = "sparkles",
+		icon = "repeat",
 		group = "OpenCode",
 		run = function(cx: WindowCx)
 			pcall(tern.kv.set, "rebuild_request", math.floor(tern.now()))
 			cx:toast("info", "Rebuilding topencode…", "Background build queued; open panes keep running.")
+		end,
+	})
+
+	tern.command({
+		id = "review-changes",
+		title = "OpenCode: Review Changes",
+		icon = "branch",
+		group = "OpenCode",
+		run = function(cx: WindowCx)
+			cx:command("review_changes")
+		end,
+	})
+
+	tern.files.button({
+		id = "opencode-chat",
+		title = "OpenCode Chat",
+		icon = "sparkles",
+		run = function(files: FilesInfo, cx: WindowCx)
+			local result = launchChat(cx, "tab", "", files.root)
+			if not result.native then
+				cx:toast("info", "OpenCode: stock interface", "The native surface is not built; typing `opencode` stays stock.")
+			end
 		end,
 	})
 
