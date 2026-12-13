@@ -806,3 +806,21 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Why:** Settled-state correctness beats both duplication
   and corruption; the lag is bounded, measurable, and filed
   upstream with numbers.
+
+## D41. Fast-path typing must resync editor text after full renders
+
+- **Decision:** Plain-typing fast ops (D38) move the
+  frontend editor buffer past the SDK's sent tree. When a
+  later full render's text equals the sent tree's (submit
+  clearing `"" → ""`), the reconciler emits no text op and
+  the optimistic text stays stuck — undeletable, because
+  backspace against an empty model sends nothing. So
+  `tryTypingOps` flags `fastDirty` whenever it sends a text
+  op, and `renderLoop` after each full `Render` sends one
+  authoritative `OpText replace` with the rendered display
+  text whenever the tracked sent text diverges from it
+  (queued after the diff, so ordering holds under credit
+  backpressure).
+- **Why:** Any split between reconciler-sent state and
+  raw-op state must be reconciled at every full render, or
+  the editor silently diverges from the model.
