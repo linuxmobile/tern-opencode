@@ -6,7 +6,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stencil-hq/tern-sdk/go/tern"
 )
+
+func ternKeyDigit(d string) tern.Key { return tern.Key{Name: d, Text: d} }
 
 func TestAtToken(t *testing.T) {
 	cases := []struct {
@@ -102,6 +106,91 @@ func TestCollectStagedImage(t *testing.T) {
 	}
 	if len(app.pending) != 0 {
 		t.Fatal("pending not drained")
+	}
+}
+
+func TestStagePickedFiles(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), []byte{0x89, 'P', 'N', 'G'}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "note.md"), []byte("# notes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "blob.bin"), []byte{0, 1, 2, 0}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "big.txt"), make([]byte, maxTextAttach+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app := testApp()
+	app.cwd = dir
+	app.stagePickedFiles([]string{
+		filepath.Join(dir, "pic.png"),
+		filepath.Join(dir, "note.md"),
+		filepath.Join(dir, "blob.bin"),
+		filepath.Join(dir, "big.txt"),
+		filepath.Join(dir, "missing.txt"),
+		filepath.Join(dir, "pic.png"),
+	})
+	if len(app.pending) != 2 {
+		t.Fatalf("pending = %+v", app.pending)
+	}
+	blocks, atts := app.collectAttachments("look")
+	if len(blocks) != 2 || blocks[0].Type != "image" || blocks[1].Type != "resource" || blocks[1].Resource.Text != "# notes" {
+		t.Fatalf("blocks = %+v atts = %+v", blocks, atts)
+	}
+}
+
+func TestPickCompletionDigit(t *testing.T) {
+	app := testApp()
+	app.model.Commands = []string{"help", "usage"}
+	app.model.SetDraft("/h")
+	app.onKey(ternKeyDigit("1"))
+	if app.model.Draft != "/help " {
+		t.Fatalf("draft after digit command pick = %q", app.model.Draft)
+	}
+	app.model.Files = []string{"docs/roadmap.md", "main.go"}
+	app.model.SetDraft("see @ma")
+	app.onKey(ternKeyDigit("1"))
+	if app.model.Draft != "see @main.go " {
+		t.Fatalf("draft after digit file pick = %q", app.model.Draft)
+	}
+	app.plusOpen = true
+	app.model.SetDraft("")
+	app.onKey(ternKeyDigit("2"))
+	if app.model.Draft != "/" || app.plusOpen {
+		t.Fatalf("digit plus pick draft = %q plusOpen %v", app.model.Draft, app.plusOpen)
+	}
+	app.model.SetDraft("plain 1 text")
+	app.onKey(ternKeyDigit("1"))
+	if app.model.Draft != "plain 1 text1" {
+		t.Fatalf("digit without completion = %q, want typed normally", app.model.Draft)
+	}
+}
+
+func TestFindDialogToolAbsoluteFallback(t *testing.T) {
+	dir := t.TempDir()
+	tool := filepath.Join(dir, "faketool")
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plain := filepath.Join(dir, "plainfile")
+	if err := os.WriteFile(plain, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldDirs := dialogToolDirs
+	dialogToolDirs = []string{dir}
+	defer func() { dialogToolDirs = oldDirs }()
+	t.Setenv("PATH", "")
+	if got, ok := findDialogTool("faketool"); !ok || got != tool {
+		t.Fatalf("findDialogTool(faketool) = %q,%v", got, ok)
+	}
+	if _, ok := findDialogTool("plainfile"); ok {
+		t.Fatal("non-executable file resolved as tool")
+	}
+	if _, ok := findDialogTool("missing-tool-xyz"); ok {
+		t.Fatal("missing tool resolved")
 	}
 }
 

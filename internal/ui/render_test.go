@@ -131,7 +131,7 @@ func TestEntryMessageNodes(t *testing.T) {
 
 func TestBarNodeHasNoCwdText(t *testing.T) {
 	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "p/m"}
-	h := handlers{plus: func(string) {}, setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
+	h := handlers{plusToggle: func() {}, plusPick: func(string) {}, setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
 	row, ok := barNode(m, h).(ui.Row)
 	if !ok {
 		t.Fatal("bar node is not a row")
@@ -146,7 +146,8 @@ func TestBarNodeHasNoCwdText(t *testing.T) {
 func TestComposerEditorFocusHandler(t *testing.T) {
 	var focusedID string
 	h := handlers{
-		plus:        func(string) {},
+		plusToggle:  func() {},
+		plusPick:    func(string) {},
 		focusEditor: func(id string) { focusedID = id },
 	}
 	col, ok := composerNode(&Model{Dir: "/tmp/ws"}, true, nil, h).(ui.Col)
@@ -167,6 +168,32 @@ func TestComposerEditorFocusHandler(t *testing.T) {
 	editor.Common.OnFocus(&tern.Focus{ID: composerFocusID})
 	if focusedID != composerFocusID {
 		t.Fatalf("focus id = %q", focusedID)
+	}
+}
+
+func TestRenderCompletionIsOverlay(t *testing.T) {
+	h := handlers{suggest: func(string) {}, cycleMode: func() {}, plusToggle: func() {}, plusPick: func(string) {}}
+	m := &Model{Dir: "/tmp/ws"}
+	m.SetDraft("/h")
+	view := render(m, nil, nil, true, h, nil)
+	layerNodes, ok := view.Layer.(tern.Nodes)
+	if !ok || len(layerNodes) != 1 {
+		t.Fatalf("layer = %T", view.Layer)
+	}
+	overlay, ok := layerNodes[0].(ui.Overlay)
+	if !ok {
+		t.Fatalf("layer[0] = %T", layerNodes[0])
+	}
+	if overlay.Role != "topencode.complete" {
+		t.Fatalf("overlay role = %q", overlay.Role)
+	}
+	m.SetDraft("hello")
+	if view := render(m, nil, nil, true, h, nil); view.Layer != nil {
+		t.Fatalf("plain draft layer = %T", view.Layer)
+	}
+	h.plusOpen = true
+	if view := render(m, nil, nil, true, h, nil); view.Layer == nil {
+		t.Fatal("plus menu layer missing")
 	}
 }
 

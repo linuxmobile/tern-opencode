@@ -46,7 +46,9 @@ type handlers struct {
 	trayStop    func(ref string)
 	trayOK      bool
 	suggest     func(text string)
-	plus        func(act string)
+	plusToggle  func()
+	plusPick    func(act string)
+	plusOpen    bool
 	setModel    func(v string)
 	setMode     func(v string)
 	setEffort   func(v string)
@@ -513,23 +515,49 @@ func configSelect(role, value string, opts []configChoice, onChange func(string)
 	}}
 }
 
-// plusSelect renders the + menu of the composer bar.
-func plusSelect(h handlers) tern.Element {
-	return ui.Select{
+// plusButton renders the + opener of the composer bar.
+func plusButton(h handlers) tern.Element {
+	return ui.Button{
 		Common: ui.Common{
-			Key: "bar-plus",
-			OnChange: func(ev *tern.Change) {
-				h.plus(scopeValue(ev.Value))
+			Key:   "bar-plus",
+			Title: "Add to prompt",
+			OnClick: func(*tern.Action) {
+				if h.plusToggle != nil {
+					h.plusToggle()
+				}
 			},
 		},
-		Variant:     ui.SelectQuiet,
-		Placeholder: "+",
-		Options: []ui.SelectOption{
-			{Value: "attach", Label: "Images and files", Detail: "Ctrl+U", Icon: "image"},
-			{Value: "commands", Label: "Commands", Detail: "/", Icon: "slash"},
-			{Value: "context", Label: "Context", Detail: "@"},
-			{Value: "shell", Label: "Shell command", Detail: "!", Icon: "terminal"},
+		Icon:    ui.IconPlus,
+		Variant: ui.ButtonQuiet,
+	}
+}
+
+// plusSuggestions renders the + menu rows.
+func plusSuggestions(h handlers) tern.Element {
+	return ui.Suggestions{
+		Common: ui.Common{
+			Key:  "plus-menu",
+			Role: "topencode.plus.menu",
+			OnActivate: func(ev *tern.Activate) {
+				h.plusPick(ev.Item)
+			},
 		},
+		Variant: ui.SuggestRows,
+		Items: []ui.Suggestion{
+			{ID: "attach", Text: "Images and files", Icon: ui.IconImage},
+			{ID: "commands", Text: "Commands", Detail: "/", Icon: ui.IconSlash},
+			{ID: "context", Text: "Context", Detail: "@"},
+			{ID: "shell", Text: "Shell command", Detail: "!", Icon: ui.IconTerminal},
+		},
+	}
+}
+
+// popupOverlay anchors a completion/menu card above the caret.
+func popupOverlay(key string, sug tern.Element) tern.Element {
+	return ui.Overlay{
+		Common:   ui.Common{Key: key, Role: "topencode.complete"},
+		Anchor:   ui.AtCaret(composerFocusID),
+		Children: ui.Nodes(sug),
 	}
 }
 
@@ -559,7 +587,7 @@ func contextMeter(m *Model) tern.Element {
 // barNode renders the composer control bar: + menu, mode, model,
 // effort, and the working spinner.
 func barNode(m *Model, h handlers) tern.Element {
-	children := []tern.Element{plusSelect(h)}
+	children := []tern.Element{plusButton(h)}
 	children = append(children, configSelect("omp.composer.mode", m.Mode, m.ModeOpts, h.setMode, false)...)
 	children = append(children, configSelect("omp.composer.model", m.Model, m.ModelOpts, h.setModel, true)...)
 	if len(m.EffortOpts) > 0 || m.Model == "" {
@@ -753,6 +781,7 @@ func trayNode(cards []trayCard, m *Model, h handlers) tern.Element {
 func render(m *Model, q *questionView, rv *resumeView, sendable bool, h handlers, pending []stagedAttachment) tern.View {
 	main := ui.Nodes(transcript(m, h)...)
 	dock := []tern.Element{}
+	var layer tern.Element
 	switch {
 	case q != nil:
 		dock = append(dock, questionsNode(q, h))
@@ -760,9 +789,11 @@ func render(m *Model, q *questionView, rv *resumeView, sendable bool, h handlers
 		dock = append(dock, resumeSuggestions(rv, h))
 	default:
 		if sug := fileSuggestions(m, h); sug != nil {
-			dock = append(dock, sug)
+			layer = popupOverlay("complete", sug)
 		} else if sug := commandSuggestions(m, h); sug != nil {
-			dock = append(dock, sug)
+			layer = popupOverlay("complete", sug)
+		} else if h.plusOpen {
+			layer = popupOverlay("plus", plusSuggestions(h))
 		}
 	}
 	if h.trayOK {
@@ -771,7 +802,11 @@ func render(m *Model, q *questionView, rv *resumeView, sendable bool, h handlers
 		}
 	}
 	dock = append(dock, composerNode(m, sendable, pending, h))
-	return tern.View{Main: main, Dock: ui.Nodes(dock...)}
+	view := tern.View{Main: main, Dock: ui.Nodes(dock...)}
+	if layer != nil {
+		view.Layer = ui.Nodes(layer)
+	}
+	return view
 }
 
 func usageNotice(res *acp.PromptResult) string {

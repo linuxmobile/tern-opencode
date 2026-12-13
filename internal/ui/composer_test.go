@@ -71,7 +71,7 @@ func TestSendFieldButton(t *testing.T) {
 }
 
 func TestBarNodeSelects(t *testing.T) {
-	h := handlers{plus: func(string) {}, setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
+	h := handlers{plusToggle: func() {}, plusPick: func(string) {}, setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
 	m := &Model{Model: "p/m", Mode: "build", ModelOpts: []configChoice{{Value: "p/m", Label: "Pretty"}}, ModeOpts: []configChoice{{Value: "build", Label: "Build"}}}
 	row, ok := barNode(m, h).(ui.Row)
 	if !ok {
@@ -83,10 +83,13 @@ func TestBarNodeSelects(t *testing.T) {
 			selects++
 		}
 	}
-	if selects != 3 {
-		t.Fatalf("selects = %d (plus, mode, model expected; effort falls back to badge)", selects)
+	if selects != 2 {
+		t.Fatalf("selects = %d (mode, model expected; effort falls back to badge)", selects)
 	}
-	// Without options the model/mode fall back to badges, plus stays a select.
+	// Without options the model/mode fall back to badges; plus is a button.
+	if btn, ok := row.Children[0].(ui.Button); !ok || btn.Icon != ui.IconPlus {
+		t.Fatalf("plus child = %T %+v", row.Children[0], row.Children[0])
+	}
 	row = barNode(&Model{}, h).(ui.Row)
 	selects = 0
 	badges := 0
@@ -98,8 +101,8 @@ func TestBarNodeSelects(t *testing.T) {
 			badges++
 		}
 	}
-	if selects != 1 {
-		t.Fatalf("fallback selects = %d want 1 (plus only)", selects)
+	if selects != 0 {
+		t.Fatalf("fallback selects = %d want 0", selects)
 	}
 	if badges < 2 {
 		t.Fatalf("fallback badges = %d want model+mode placeholders", badges)

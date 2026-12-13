@@ -105,6 +105,7 @@ type App struct {
 	pendingEffort string
 	focusPending  bool
 	wasModalOpen  bool
+	plusOpen      bool
 }
 
 type pendingQuestion struct {
@@ -238,7 +239,9 @@ func (a *App) renderLoop(ctx context.Context) {
 				trayStop:    a.trayStop,
 				trayOK:      a.sess != nil && a.sess.Caps().HasFeature("tray"),
 				suggest:     a.suggestPrompt,
-				plus:        a.plusAction,
+				plusToggle:  a.togglePlus,
+				plusPick:    a.plusAction,
+				plusOpen:    a.plusOpen,
 				setModel:    func(v string) { a.setConfigArg("model", v) },
 				setMode:     func(v string) { a.setModeArg(v) },
 				setEffort:   func(v string) { a.setConfigArg("effort", v) },
@@ -944,10 +947,21 @@ func applyConfigTo(m *Model, opts []acp.ConfigOption) {
 }
 
 // plusAction runs one item of the composer's + menu.
+func (a *App) togglePlus() {
+	a.mu.Lock()
+	a.plusOpen = !a.plusOpen
+	a.mu.Unlock()
+	a.render()
+}
+
 func (a *App) plusAction(act string) {
+	debugf("plus: %s", act)
+	a.mu.Lock()
+	a.plusOpen = false
+	a.mu.Unlock()
 	switch act {
 	case "attach":
-		go a.stageClipboardImage()
+		go a.pickFiles()
 	case "commands":
 		a.insertText("/")
 	case "context":
@@ -1372,6 +1386,12 @@ func (a *App) onKey(k tern.Key) error {
 		return nil
 	}
 
+	if !ctrl && len(name) == 1 && name[0] >= '1' && name[0] <= '9' {
+		if a.pickCompletionDigit(int(name[0] - '1')) {
+			return nil
+		}
+	}
+
 	if ctrl {
 		switch name {
 		case "c":
@@ -1395,6 +1415,14 @@ func (a *App) onKey(k tern.Key) error {
 	}
 	switch name {
 	case "escape":
+		a.mu.Lock()
+		wasPlusOpen := a.plusOpen
+		a.plusOpen = false
+		a.mu.Unlock()
+		if wasPlusOpen {
+			a.render()
+			return nil
+		}
 		if a.isPrompting() {
 			a.cancelPrompt()
 		}
@@ -1443,11 +1471,44 @@ func (a *App) onKey(k tern.Key) error {
 	}
 	if text != "" {
 		a.mu.Lock()
+		a.plusOpen = false
 		a.model.Insert(text)
 		a.mu.Unlock()
 		a.render()
 	}
 	return nil
+}
+
+// pickCompletionDigit picks the nth completion row, as its keycap shows.
+func (a *App) pickCompletionDigit(idx int) bool {
+	a.mu.Lock()
+	draft, cursor := a.model.Draft, a.model.Cursor
+	files, commands := a.model.Files, a.model.Commands
+	a.mu.Unlock()
+	if _, query, ok := atToken(draft, cursor); ok {
+		items := fileCompletions(query, files)
+		if idx < len(items) {
+			a.pickFile(items[idx])
+			return true
+		}
+		return false
+	}
+	hints := commandCompletions(draft, commands)
+	if idx < len(hints) {
+		a.pickCommand(hints[idx].Name)
+		return true
+	}
+	a.mu.Lock()
+	plusOpen := a.plusOpen
+	a.mu.Unlock()
+	if plusOpen {
+		acts := []string{"attach", "commands", "context", "shell"}
+		if idx < len(acts) {
+			a.plusAction(acts[idx])
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) isPrompting() bool {
@@ -1511,6 +1572,7 @@ func (a *App) cycleMode() {
 
 func (a *App) submit() error {
 	a.mu.Lock()
+	a.plusOpen = false
 	text := a.model.Draft
 	if text == "" {
 		a.mu.Unlock()

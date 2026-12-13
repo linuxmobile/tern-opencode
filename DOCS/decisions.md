@@ -177,3 +177,24 @@ superseded ones get a strike-through note pointing at the replacement.
   churn other clients can see; still "starting a session to look");
   a long-lived shared query server (lifecycle/port surface for three
   GETs); waiting for the first prompt (chips stay placeholders).
+
+## D13. Attachments and completion: native dialog, caret overlay
+
+- **Decision:** The composer's `+` is a plain icon button (always
+  "+"), opening a caret-anchored overlay menu (same overlay as
+  `/`/`@` completion). "Images and files" runs the OS file dialog
+  (zenity, then kdialog, resolved by PATH *and* absolute locations;
+  macOS via osascript) and stages picks under the @-attachment size
+  and type rules; clipboard images stay on Ctrl+V/Ctrl+U. Completion
+  and the plus menu render as a `ui.Overlay` anchored at the caret
+  in the layer (not dock rows), and digit keys pick rows by their
+  shown keycaps, completions and plus items alike.
+- **Why:** A `ui.Select` used as the `+` menu kept the picked label
+  as its value, widening and misaligning the bar, and its attach
+  action only tried the clipboard while claiming a file picker.
+  Dock-row completion stretched full pane width; the anchored
+  overlay is Tern's documented completion shape (tern-agy uses it).
+- **Rejected:** keeping the select with a cleared value (still an
+  action menu wearing a value control); xdg-desktop-portal from the
+  companion (async D-Bus handshake for one dialog; zenity/kdialog
+  cover the supported desktops, with an honest notice otherwise).

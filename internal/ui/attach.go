@@ -1,12 +1,14 @@
 package ui
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -21,12 +23,13 @@ const maxTextAttach = 128 << 10
 // maxImageAttach caps an embedded image.
 const maxImageAttach = 5 << 20
 
-// stagedAttachment is a pasted image waiting for the next prompt.
+// stagedAttachment is a pasted or picked file waiting for the next prompt.
 type stagedAttachment struct {
 	Name string
 	Mime string
 	Data []byte
 	Blob string
+	Path string
 }
 
 var imageMimes = map[string]string{
@@ -172,6 +175,7 @@ func (a *App) pickFile(path string) {
 		a.mu.Unlock()
 		return
 	}
+	a.plusOpen = false
 	runes := []rune(a.model.Draft)
 	cursor := a.model.Cursor
 	if cursor > len(runes) {
@@ -225,8 +229,12 @@ func (a *App) collectAttachments(text string) (blocks []acp.Block, atts []entryA
 	a.pending = nil
 	a.mu.Unlock()
 	for _, st := range staged {
-		add(entryAttachment{Name: st.Name, Mime: st.Mime, Size: int64(len(st.Data)), Blob: st.Blob},
-			acp.ImageBlock(base64.StdEncoding.EncodeToString(st.Data), st.Mime))
+		att := entryAttachment{Name: st.Name, Mime: st.Mime, Path: st.Path, Size: int64(len(st.Data)), Blob: st.Blob}
+		if strings.HasPrefix(st.Mime, "image/") {
+			add(att, acp.ImageBlock(base64.StdEncoding.EncodeToString(st.Data), st.Mime))
+		} else {
+			add(att, acp.ResourceBlock(fileURI(st.Path), string(st.Data), st.Mime))
+		}
 		seen["staged:"+st.Name] = true
 	}
 
@@ -313,7 +321,7 @@ func readClipboardPNG() ([]byte, bool) {
 func (a *App) stageClipboardImage() {
 	data, ok := readClipboardPNG()
 	if !ok {
-		a.notice("Ctrl+V: no clipboard image found")
+		a.notice("No image on the clipboard — copy an image and press Ctrl+V, or pick a file with +")
 		return
 	}
 	st := stagedAttachment{Name: "clipboard.png", Mime: "image/png", Data: data}
@@ -326,6 +334,164 @@ func (a *App) stageClipboardImage() {
 	a.pending = append(a.pending, st)
 	a.mu.Unlock()
 	a.render()
+}
+
+var dialogToolDirs = []string{"/usr/bin", "/usr/local/bin", "/bin", "/opt/homebrew/bin"}
+
+// findDialogTool resolves a tool by PATH, then by absolute locations,
+// so a pane PATH without /usr/bin cannot hide it.
+func findDialogTool(name string) (string, bool) {
+	if bin, err := exec.LookPath(name); err == nil {
+		return bin, true
+	}
+	home, _ := os.UserHomeDir()
+	dirs := append([]string{}, dialogToolDirs...)
+	if home != "" {
+		dirs = append(dirs, home+"/.local/bin")
+	}
+	for _, dir := range dirs {
+		p := filepath.Join(dir, name)
+		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+// pickFilesDialog shows the OS file dialog, starting in cwd. A
+// non-empty notice is an error the caller should show; a user cancel
+// returns no paths and no notice.
+func pickFilesDialog(cwd string) (paths []string, notice string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	var cmd *exec.Cmd
+	var tool string
+	if runtime.GOOS == "darwin" {
+		bin, ok := findDialogTool("osascript")
+		if !ok {
+			return nil, "No file dialog available — copy a file or image, or refer to it with @path"
+		}
+		tool = bin
+		script := "on run argv\n" +
+			"set out to \"\"\n" +
+			"set picked to choose file with prompt \"Attach files\" default location (POSIX file (item 1 of argv)) multiple selection allowed\n" +
+			"repeat with f in picked\n" +
+			"set out to out & (POSIX path of f) & linefeed\n" +
+			"end repeat\n" +
+			"return out\n" +
+			"end run"
+		cmd = exec.CommandContext(ctx, bin, "-e", script, "--", cwd)
+	} else if bin, ok := findDialogTool("zenity"); ok {
+		tool = bin
+		cmd = exec.CommandContext(ctx, bin, "--file-selection", "--multiple", "--separator=\n", "--title=Attach files", "--filename="+filepath.Join(cwd, "/"))
+	} else if bin, ok := findDialogTool("kdialog"); ok {
+		tool = bin
+		cmd = exec.CommandContext(ctx, bin, "--getopenfilename", cwd, "--multiple", "--separate-output")
+	} else {
+		debugf("pickdialog: no zenity/kdialog found (PATH=%q)", os.Getenv("PATH"))
+		return nil, "No file dialog available (install zenity or kdialog) — copy a file or image, or refer to it with @path"
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	debugf("pickdialog: using %s", tool)
+	out, err := cmd.Output()
+	if err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			debugf("pickdialog: %s failed: %v: %s", tool, err, msg)
+			if line := strings.SplitN(msg, "\n", 2)[0]; line != "" {
+				return nil, "File dialog failed: " + line
+			}
+			return nil, "File dialog failed"
+		}
+		return nil, ""
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line != "" {
+			paths = append(paths, line)
+		}
+	}
+	debugf("pickdialog: %s picked %d", tool, len(paths))
+	return paths, ""
+}
+
+// pickFiles opens the file dialog and stages the picked files.
+func (a *App) pickFiles() {
+	paths, notice := pickFilesDialog(a.cwd)
+	if notice != "" {
+		a.notice(notice)
+		return
+	}
+	if len(paths) == 0 {
+		return
+	}
+	a.stagePickedFiles(paths)
+}
+
+// stagePickedFiles stages dialog-picked files under the same size and
+// type rules as @attachments.
+func (a *App) stagePickedFiles(paths []string) {
+	var notices []string
+	var staged []stagedAttachment
+	a.mu.Lock()
+	known := map[string]bool{}
+	for _, st := range a.pending {
+		if st.Path != "" {
+			known[st.Path] = true
+		}
+	}
+	a.mu.Unlock()
+	for _, p := range paths {
+		path := filepath.Clean(p)
+		name := filepath.Base(path)
+		if known[path] {
+			continue
+		}
+		info, err := os.Stat(path)
+		if err != nil || info.IsDir() {
+			notices = append(notices, "skipped, not a file: "+name)
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			notices = append(notices, "unreadable, skipped: "+name)
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(path))
+		if mime, isImg := imageMimes[ext]; isImg {
+			if len(data) > maxImageAttach {
+				notices = append(notices, "image too large, skipped: "+name)
+				continue
+			}
+			st := stagedAttachment{Name: name, Mime: mime, Data: data, Path: path}
+			if a.sess != nil {
+				if id, err := a.sess.Blob(data, mime); err == nil {
+					st.Blob = id
+				}
+			}
+			staged = append(staged, st)
+			known[path] = true
+			continue
+		}
+		if len(data) > maxTextAttach || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+			notices = append(notices, "too large or not text, skipped: "+name)
+			continue
+		}
+		mime := textMimes[ext]
+		if mime == "" {
+			mime = "text/plain"
+		}
+		staged = append(staged, stagedAttachment{Name: name, Mime: mime, Data: data, Path: path})
+		known[path] = true
+	}
+	if len(staged) > 0 {
+		a.mu.Lock()
+		a.pending = append(a.pending, staged...)
+		a.mu.Unlock()
+		a.render()
+	}
+	for _, n := range notices {
+		a.notice(n)
+	}
 }
 
 // unstage removes one staged paste by name.

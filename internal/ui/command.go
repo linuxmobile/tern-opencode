@@ -527,6 +527,7 @@ func (a *App) runShell(cmdline string) {
 // pickCommand puts a completed command word into the composer.
 func (a *App) pickCommand(name string) {
 	a.mu.Lock()
+	a.plusOpen = false
 	a.model.SetDraft("/" + strings.TrimPrefix(name, "/") + " ")
 	a.mu.Unlock()
 	a.render()
