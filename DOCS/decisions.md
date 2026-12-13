@@ -757,6 +757,28 @@ superseded ones get a strike-through note pointing at the replacement.
   recompilation, not our view code; ops are the protocol's
   own incremental path and land within the frontend's
   optimistic-draw window when the session is idle.
+
+## D39. Fast path sends no editor ops while completion shows
+
+- **Decision:** Supersedes the op shapes in D38. Raw text ops
+  against the frontend editor's held query range corrupt its
+  buffer (settled displays like `/resresume`, `/xresume`
+  harness-verified across `OpSet{text}`, `OpText` replace,
+  and display-splice variants); the hold only engages
+  reliably through reconciler-driven full renders. So while
+  completion is shown, keystrokes send only picker `set` ops
+  (anchor `{caret}` only, no query range) plus cursor — the
+  editor mirrors keystrokes optimistically (token visible in
+  both editor and pill, no lag, no jump) and resyncs on the
+  next full render (pick, close, empty-items transition).
+  Plain typing keeps SDK-shaped append/replace editor ops
+  against the last sent text. The frontend-side fixes
+  (compile caching, optimistic held-range draw) remain
+  tracked in tern-sdk#591.
+- **Why:** Correctness of the settled editor state beats
+  omp's hidden-token cosmetic during completion; every
+  variant that manipulated editor text under an active hold
+  corrupted in ways a still frame could catch.
 - **Why:** The meter clamped to a permanent red 100% as
   cumulative input+cache grew past the window, and
   tern-opencode questions were unanswerable by mouse —
