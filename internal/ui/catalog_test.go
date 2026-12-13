@@ -232,9 +232,3 @@ func TestCycleModeWithoutSession(t *testing.T) {
 	}
 }
 
-func TestReadServeURL(t *testing.T) {
-	url := serveURLPattern.FindString("server listening on http://127.0.0.1:4099")
-	if url != "http://127.0.0.1:4099" {
-		t.Fatalf("url = %q", url)
-	}
-}

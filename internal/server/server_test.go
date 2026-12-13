@@ -69,11 +69,17 @@ func TestDiscover(t *testing.T) {
 	if svc.URL != "http://127.0.0.1:4096" || svc.Password != "secret" {
 		t.Fatalf("svc = %+v", svc)
 	}
+	// A record whose pid is long dead still discovers: liveness is
+	// the Healthy probe's job, not a kill(pid, 0) guess.
 	dead := fmt.Sprintf(`{"url":"http://127.0.0.1:4096","pid":2147483647,"password":"x"}`)
 	if err := os.WriteFile(filepath.Join(recDir, "service.json"), []byte(dead), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Discover(); err == nil {
-		t.Fatal("dead pid discovered")
+	svc, err = Discover()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if svc.Password != "x" {
+		t.Fatalf("svc = %+v", svc)
 	}
 }

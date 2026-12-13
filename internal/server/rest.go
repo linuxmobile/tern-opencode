@@ -387,11 +387,7 @@ func Spawn(ctx context.Context, bin, dir string) (*Client, *exec.Cmd, error) {
 		_ = cmd.Process.Kill()
 		return nil, nil, err
 	}
-	user := os.Getenv("OPENCODE_SERVER_USERNAME")
-	if user == "" {
-		user = "opencode"
-	}
-	client := &Client{Base: base, Username: user, Password: password, HTTP: &http.Client{Timeout: 30 * time.Second}}
+	client := &Client{Base: base, Username: Username(), Password: password, HTTP: &http.Client{Timeout: 30 * time.Second}}
 	return client, cmd, nil
 }
 

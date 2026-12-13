@@ -2544,6 +2544,12 @@ func dbSignature() string {
 // look like external changes). A short delay lets load-time writes
 // land first.
 func (a *App) refreshBaseline() {
+	a.mu.Lock()
+	svc := a.svcMode
+	a.mu.Unlock()
+	if svc {
+		return
+	}
 	go func() {
 		time.Sleep(800 * time.Millisecond)
 		if sig := dbSignature(); sig != "" {
@@ -2579,6 +2585,12 @@ func (a *App) subscribeEvents(ctx context.Context, client *opserver.Client) {
 	client.Subscribe(ctx, func(ev opserver.Event) {
 		debugf("sse: %s sid=%s", ev.Type, ev.SessionID())
 		if a.svcMode {
+			if ev.Type == "server.connected" {
+				// (Re)connect may have missed events: resync the
+				// snapshot (idle-only, throttled, append-merge).
+				a.triggerWatchReload()
+				return
+			}
 			a.applyServiceEvent(ev)
 			return
 		}
@@ -2627,6 +2639,14 @@ func (a *App) watchSession(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		}
+		// Service mode folds SSE directly; the DB watch exists
+		// only for the ACP fallback (private server hides writes).
+		a.mu.Lock()
+		svc := a.svcMode
+		a.mu.Unlock()
+		if svc {
+			continue
 		}
 		sid := a.getSession()
 		if sid == "" {

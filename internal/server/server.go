@@ -37,8 +37,17 @@ type Event struct {
 	Data json.RawMessage `json:"data"`
 }
 
+// Username is the service API basic-auth user (env override).
+func Username() string {
+	if user := os.Getenv("OPENCODE_SERVER_USERNAME"); user != "" {
+		return user
+	}
+	return "opencode"
+}
+
 // Discover finds the user's running service via its state record.
-// The record's pid must be alive; a stale record returns no service.
+// Liveness is the caller's Healthy probe, not the record's pid
+// (a recycled pid would pass a kill(pid, 0) check).
 func Discover() (*Service, error) {
 	path := serviceJSONPath()
 	if path == "" {
@@ -60,9 +69,6 @@ func Discover() (*Service, error) {
 	if rec.URL == "" {
 		return nil, fmt.Errorf("service record has no url")
 	}
-	if rec.PID > 0 && !pidAlive(rec.PID) {
-		return nil, fmt.Errorf("service pid %d not alive", rec.PID)
-	}
 	return &Service{URL: strings.TrimRight(rec.URL, "/"), Password: rec.Password, PID: rec.PID, Version: rec.Version}, nil
 }
 
@@ -79,13 +85,9 @@ func serviceJSONPath() string {
 
 // NewClient builds a client for a discovered service.
 func (s *Service) NewClient() *Client {
-	user := os.Getenv("OPENCODE_SERVER_USERNAME")
-	if user == "" {
-		user = "opencode"
-	}
 	return &Client{
 		Base:     s.URL,
-		Username: user,
+		Username: Username(),
 		Password: s.Password,
 		HTTP:     &http.Client{Timeout: 30 * time.Second},
 	}

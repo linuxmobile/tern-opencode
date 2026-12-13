@@ -1,17 +1,11 @@
 package ui
 
 import (
-	"bufio"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
-	"os/exec"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -73,82 +67,24 @@ type catalogData struct {
 	Skills    []catalogSkill
 }
 
-var serveURLPattern = regexp.MustCompile(`http://127\.0\.0\.1:\d+`)
-
 // fetchCatalog starts a private `opencode serve` on an ephemeral port,
 // reads the model/agent/provider catalog the ACP layer itself uses, and
 // stops the server before returning. It never creates a session.
 func fetchCatalog(ctx context.Context, bin, cwd string) (*catalogData, error) {
-	if bin == "" {
-		return nil, fmt.Errorf("catalog: no opencode binary")
-	}
-	secret := make([]byte, 16)
-	if _, err := rand.Read(secret); err != nil {
-		return nil, err
-	}
-	password := hex.EncodeToString(secret)
-
-	sctx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(sctx, bin, "serve", "--port", "0", "--hostname", "127.0.0.1", "--log-level", "warn")
-	cmd.Env = append(os.Environ(), "OPENCODE_SERVER_PASSWORD="+password)
-	stdout, err := cmd.StdoutPipe()
+	client, cmd, err := opserver.Spawn(ctx, bin, cwd)
 	if err != nil {
-		cancel()
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		cancel()
 		return nil, err
 	}
 	defer func() {
-		cancel()
+		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	}()
-
-	base, err := readServeURL(sctx, stdout)
-	if err != nil {
-		return nil, err
-	}
-	return pollCatalog(sctx, base, password, cwd)
-}
-
-func readServeURL(ctx context.Context, stdout interface{ Read([]byte) (int, error) }) (string, error) {
-	type result struct {
-		line string
-		err  error
-	}
-	ch := make(chan result, 1)
-	go func() {
-		reader := bufio.NewReader(stdout)
-		for {
-			line, err := reader.ReadString('\n')
-			if loc := serveURLPattern.FindString(line); loc != "" {
-				ch <- result{line: loc}
-				return
-			}
-			if err != nil {
-				ch <- result{err: err}
-				return
-			}
-		}
-	}()
-	select {
-	case <-ctx.Done():
-		return "", ctx.Err()
-	case r := <-ch:
-		if r.err != nil {
-			return "", fmt.Errorf("catalog: server output ended: %w", r.err)
-		}
-		return r.line, nil
-	}
+	return pollCatalog(ctx, client.Base, client.Password, cwd)
 }
 
 func pollCatalog(ctx context.Context, base, password, cwd string) (*catalogData, error) {
 	client := &http.Client{Timeout: 10 * time.Second}
-	user := os.Getenv("OPENCODE_SERVER_USERNAME")
-	if user == "" {
-		user = "opencode"
-	}
+	user := opserver.Username()
 	q := url.Values{"location[directory]": {cwd}}.Encode()
 	get := func(path string, out any) error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path+"?"+q, nil)
