@@ -668,3 +668,26 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Why:** Mojibake mid-character, a phantom mode pair when
   the catalog is absent, and silent transcript loss are all
   correctness issues hiding in "cosmetic" code.
+
+## D34. Transport gating (6b): SSE leads, DB watch is ACP-only
+
+- **Decision:** Incremental consolidation, not deletion. In
+  service mode the SSE feed folds events directly, so the
+  DB-stat watch (3s poll + 800ms baseline) now skips entirely
+  (`svcMode` gate in `watchSession`/`refreshBaseline`); it
+  remains the cross-client signal only for the ACP fallback,
+  whose private server hides external writes. On SSE
+  reconnect (`server.connected`) in service mode the pane
+  resyncs via the idle-only, throttled snapshot reload
+  (append-merge), covering events missed during the gap;
+  the 2s prompt-done poll stays as a bounded safety net.
+  The two divergent serve-spawn/URL-scrape implementations
+  collapse into one `opserver.Spawn` (catalog ephemeral
+  serves included), `pidAlive` is deleted (`Healthy()` is
+  the liveness proof; `kill(pid,0)` passes on recycled
+  pids), and service auth username lives in one helper.
+  ACP deletion (6a) still waits on the live permission-path
+  test.
+- **Why:** Polling a database file forever in a mode that
+  already receives every event is pure waste and wakeups;
+  reconnect-without-resync silently lost turns.
