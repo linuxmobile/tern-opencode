@@ -203,6 +203,64 @@ func TestBarShortModelLabels(t *testing.T) {
 	}
 }
 
+func TestBarOrderAndUsageSegment(t *testing.T) {
+	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "p/m", ModelOpts: []configChoice{{Value: "p/m", Label: "M"}}, Effort: "high", EffortOpts: []configChoice{{Value: "high", Label: "High"}}, ModeOpts: []configChoice{{Value: "build", Label: "Build"}}, ContextUsed: 240_000, ContextSize: 1_000_000, Cost: 1.234}
+	h := handlers{setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
+	row := barNode(m, h).(ui.Row)
+	var keys []string
+	var usage string
+	for _, child := range row.Children {
+		switch c := child.(type) {
+		case ui.Select:
+			keys = append(keys, c.Key)
+		case ui.Text:
+			if c.Key == "bar-usage" && len(c.Spans) > 0 {
+				usage = c.Spans[0].T
+			}
+		}
+	}
+	want := "omp.composer.model,omp.composer.effort,omp.composer.mode"
+	if strings.Join(keys, ",") != want {
+		t.Fatalf("bar order = %v, want %s", keys, want)
+	}
+	if usage != "24% · 240k/1M · $1.23" {
+		t.Fatalf("usage = %q", usage)
+	}
+
+	bare := &Model{Dir: "/tmp/ws", Mode: "build", Model: "p/m"}
+	row2 := barNode(bare, h).(ui.Row)
+	for _, child := range row2.Children {
+		if txt, ok := child.(ui.Text); ok && txt.Key == "bar-usage" {
+			t.Fatalf("usage segment without data: %+v", txt.Spans)
+		}
+	}
+}
+
+func TestWelcomeShowsModelLine(t *testing.T) {
+	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "anthropic/claude-opus-5", Effort: "xhigh"}
+	h := handlers{cycleMode: func() {}, suggest: func(string) {}}
+	card := welcomeNode(m, h).(ui.Card)
+	found := ""
+	for _, child := range card.Children {
+		row, ok := child.(ui.Row)
+		if !ok || row.Key != "meta" {
+			continue
+		}
+		for _, g := range row.Children {
+			grp, ok := g.(ui.Row)
+			if !ok || grp.Key != "meta-model" || len(grp.Children) == 0 {
+				continue
+			}
+			if txt, ok := grp.Children[0].(ui.Text); ok && len(txt.Spans) > 0 {
+				found = txt.Spans[0].T
+			}
+		}
+	}
+	if found != "claude-opus-5" {
+		t.Fatalf("welcome model line = %q", found)
+	}
+}
+
 func TestComposerEditorFocusHandler(t *testing.T) {
 	var focusedID string
 	h := handlers{

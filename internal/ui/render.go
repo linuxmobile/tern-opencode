@@ -433,7 +433,24 @@ func welcomeNode(m *Model, h handlers) tern.Element {
 			ui.Text{Common: ui.Common{Key: "l_cmds"}, Spans: []ui.Span{{T: "/ commands · @ files", S: "muted"}}, Wrap: ui.WrapNone},
 		),
 	}
-	meta := []tern.Element{metaMode, metaKeys}
+	meta := []tern.Element{}
+	if m.Model != "" {
+		spans := []ui.Span{{T: shortModelLabel(m), S: "strong"}}
+		if m.Effort != "" {
+			spans = append(spans, ui.Span{T: " · " + variantTitle(m.Effort), S: "muted"})
+		}
+		meta = append(meta, ui.Row{
+			Common: ui.Common{Key: "meta-model"},
+			Align:  ui.AlignCenter,
+			Gap:    ui.GapSM,
+			Children: ui.Nodes(ui.Text{
+				Common: ui.Common{Key: "model_line"},
+				Spans:  spans,
+				Wrap:   ui.WrapNone,
+			}),
+		})
+	}
+	meta = append(meta, metaMode, metaKeys)
 	suggestions := ui.Suggestions{
 		Common: ui.Common{
 			Key:  "welcome-suggestions",
@@ -799,14 +816,22 @@ func contextMeter(m *Model) tern.Element {
 	}
 }
 
-// barNode renders the composer control bar: + menu, mode, model,
-// effort, and the working spinner.
+// barNode renders the composer control bar: + menu, model,
+// effort, mode, then the usage/cost segment pinned right.
 func barNode(m *Model, h handlers) tern.Element {
 	children := []tern.Element{plusButton(h)}
-	children = append(children, configSelect("omp.composer.mode", m.Mode, m.ModeOpts, h.setMode, false)...)
 	children = append(children, configSelect("omp.composer.model", m.Model, m.ModelOpts, h.setModel, true)...)
 	if len(m.EffortOpts) > 0 || m.Model == "" {
 		children = append(children, configSelect("omp.composer.effort", m.Effort, m.EffortOpts, h.setEffort, false)...)
+	}
+	children = append(children, configSelect("omp.composer.mode", m.Mode, m.ModeOpts, h.setMode, false)...)
+	if txt := barUsageText(m); txt != "" {
+		children = append(children, ui.Text{Common: ui.Common{Key: "bar-spacer", Grow: 1}})
+		children = append(children, ui.Text{
+			Common: ui.Common{Key: "bar-usage", Role: "topencode.composer.usage", Title: "Session context and cost"},
+			Spans:  []ui.Span{{T: txt, S: "muted mono"}},
+			Wrap:   ui.WrapNone,
+		})
 	}
 	children = append(children, ui.Spinner{Common: ui.Common{Role: "omp.composer.working", Hidden: !m.Working}})
 	return ui.Row{
@@ -819,17 +844,47 @@ func contextText(m *Model) string {
 	if m.ContextSize <= 0 {
 		return ""
 	}
-	pct := m.ContextUsed * 100 / m.ContextSize
-	return fmt.Sprintf("%d%% · %s", pct, shortTokens(m.ContextUsed))
+	pct := float64(m.ContextUsed) * 100 / float64(m.ContextSize)
+	if pct > 100 {
+		pct = 100
+	}
+	return fmt.Sprintf("%.0f%% · %s/%s", pct, shortTokens(m.ContextUsed), shortTokens(m.ContextSize))
+}
+
+func barUsageText(m *Model) string {
+	parts := []string{}
+	if txt := contextText(m); txt != "" {
+		parts = append(parts, txt)
+	}
+	if m.Cost > 0 {
+		parts = append(parts, fmt.Sprintf("$%.2f", m.Cost))
+	}
+	return strings.Join(parts, " · ")
 }
 
 func shortTokens(n int) string {
 	switch {
+	case n >= 1_000_000:
+		s := strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1_000_000), ".0")
+		return s + "M"
 	case n >= 1000:
 		return fmt.Sprintf("%dk", n/1000)
 	default:
 		return fmt.Sprintf("%d", n)
 	}
+}
+
+func shortModelLabel(m *Model) string {
+	for _, o := range m.ModelOpts {
+		if o.Value == m.Model {
+			return o.Label
+		}
+	}
+	label := m.Model
+	if i := strings.LastIndex(label, "/"); i > 0 && !strings.Contains(label, " ") {
+		label = label[i+1:]
+	}
+	return label
 }
 
 func questionsNode(q *questionView, h handlers) tern.Element {

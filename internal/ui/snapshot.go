@@ -36,6 +36,9 @@ func buildSnapshot(m *Model, msgs []server.Message) {
 			}
 			m.AddUser(text, atts)
 		case "assistant":
+			if used := msg.Tokens.Input + msg.Tokens.Cache.Read + msg.Tokens.Cache.Write; used > 0 {
+				m.ContextUsed = int(used)
+			}
 			for _, part := range msg.Content {
 				switch part.Type {
 				case "reasoning":

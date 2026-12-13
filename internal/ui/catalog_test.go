@@ -84,6 +84,26 @@ func TestApplyCatalogDefaultsAndSessionWins(t *testing.T) {
 	}
 }
 
+func TestSessionRecordBackfillsUsage(t *testing.T) {
+	app := testApp()
+	app.catalogModels = catalogFixture().Models
+	sess := &opserver.Session{Agent: "build", Cost: 0.42}
+	sess.Model = &opserver.ModelRef{ID: "new", ProviderID: "zeta", Variant: "high"}
+	sess.Tokens.Input = 1000
+	sess.Tokens.Output = 500
+	sess.Tokens.Reasoning = 100
+	sess.Tokens.Cache.Read = 400
+	app.mu.Lock()
+	app.applySessionFieldsLocked(sess)
+	app.mu.Unlock()
+	if app.model.ContextUsed != 0 || app.model.ContextSize != 200_000 || app.model.Cost != 0.42 {
+		t.Fatalf("usage = used %d size %d cost %v, want cumulative tokens ignored", app.model.ContextUsed, app.model.ContextSize, app.model.Cost)
+	}
+	if app.model.Effort != "high" || len(app.model.EffortOpts) != 3 {
+		t.Fatalf("effort = %q opts %+v", app.model.Effort, app.model.EffortOpts)
+	}
+}
+
 func TestFetchCatalogSvc(t *testing.T) {
 	var sawLocation string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

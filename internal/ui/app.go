@@ -437,6 +437,34 @@ func (a *App) startClient(ctx context.Context) {
 	a.attach(ctx, client)
 }
 
+// backfillContextLocked folds a session record's token/cost totals
+// into the usage fields, taking the window size from the catalog
+// model's limit when known. Caller holds mu.
+func (a *App) backfillContextLocked(sess *opserver.Session) {
+	if sess != nil && sess.Cost > 0 {
+		a.model.Cost = sess.Cost
+	}
+	if a.model.ContextSize == 0 && a.model.Model != "" {
+		if cm := findCatalogModel(a.catalogModels, providerOf(a.model.Model), modelIDOf(a.model.Model)); cm != nil && cm.Limit != nil && cm.Limit.Context > 0 {
+			a.model.ContextSize = int(cm.Limit.Context)
+		}
+	}
+}
+
+func providerOf(advertised string) string {
+	if i := strings.Index(advertised, "/"); i > 0 {
+		return advertised[:i]
+	}
+	return ""
+}
+
+func modelIDOf(advertised string) string {
+	if i := strings.Index(advertised, "/"); i > 0 {
+		return advertised[i+1:]
+	}
+	return advertised
+}
+
 // applySessionFieldsLocked folds a service session record into
 // the composer config fields. Caller holds mu.
 func (a *App) applySessionFieldsLocked(sess *opserver.Session) {
@@ -458,6 +486,7 @@ func (a *App) applySessionFieldsLocked(sess *opserver.Session) {
 	if sess.Agent != "" {
 		a.model.Mode = sess.Agent
 	}
+	a.backfillContextLocked(sess)
 	a.sessionConfig = true
 }
 
@@ -1380,6 +1409,7 @@ func (a *App) applyCatalog(cat *catalogData) {
 		}
 	} else {
 		a.effortChoicesFor()
+		a.backfillContextLocked(nil)
 	}
 	a.mu.Unlock()
 	a.render()

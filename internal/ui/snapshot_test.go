@@ -60,6 +60,22 @@ func TestBuildSnapshot(t *testing.T) {
 	}
 }
 
+func TestBuildSnapshotContextUsedFromLastAssistant(t *testing.T) {
+	raw := `[
+	 {"id":"msg_a1","time":{"created":100},"type":"assistant","tokens":{"input":9000,"output":50,"cache":{"read":8000,"write":10}},"content":[{"type":"text","text":"old"}]},
+	 {"id":"msg_a2","time":{"created":200},"type":"assistant","tokens":{"input":321,"output":59,"cache":{"read":144244,"write":0}},"content":[{"type":"text","text":"new"}]}
+	]`
+	var msgs []server.Message
+	if err := json.Unmarshal([]byte(raw), &msgs); err != nil {
+		t.Fatal(err)
+	}
+	m := &Model{Dir: "/ws"}
+	buildSnapshot(m, msgs)
+	if m.ContextUsed != 144565 {
+		t.Fatalf("context used = %d, want last message input+cache", m.ContextUsed)
+	}
+}
+
 func TestBuildSnapshotTodowrite(t *testing.T) {
 	raw := `[
 	 {"id":"msg_t","time":{"created":100},"type":"assistant","content":[
