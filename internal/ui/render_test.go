@@ -264,8 +264,8 @@ func TestRenderCompletionIsAnchoredPicker(t *testing.T) {
 	if !ok || anchor["caret"] != composerFocusID {
 		t.Fatalf("anchor = %v, want caret %q", pk.Props["anchor"], composerFocusID)
 	}
-	if q, ok := anchor["query"].([]int); !ok || len(q) != 2 || q[0] != 1 || q[1] != 2 {
-		t.Fatalf("anchor query = %v, want [1 2] UTF-16 range of h", anchor["query"])
+	if _, held := anchor["query"]; held {
+		t.Fatalf("anchor = %v, must not hold a query range (editor display splices instead)", anchor)
 	}
 	if pk.Query == nil || *pk.Query != "h" || pk.Selected != "help" {
 		t.Fatalf("query/selected = %v/%q, want h/help", pk.Query, pk.Selected)

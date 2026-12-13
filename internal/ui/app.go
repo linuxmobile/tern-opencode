@@ -129,6 +129,8 @@ type App struct {
 	compDismiss   string
 	compMounted   bool
 	compKind      string
+	sentDraft     string
+	sentCursor16  int
 	lastTitle     string
 	logoBlob      string
 	catalogModels []catalogModel
@@ -326,6 +328,7 @@ func (a *App) renderLoop(ctx context.Context) {
 				version:      a.opts.Version,
 				logoBlob:     a.logoBlob,
 			}
+			sentDraft, sentCursor16 := a.model.Draft, utf16Offset(a.model.Draft, a.model.Cursor)
 			view := render(&a.model, qv, pv, mv, a.sendable && qv == nil && pv == nil && mv == nil, h, pending)
 			var childView tern.View
 			childSF := a.childSurface
@@ -347,6 +350,7 @@ func (a *App) renderLoop(ctx context.Context) {
 			a.mu.Unlock()
 			_ = surface.Render(view)
 			a.mu.Lock()
+			a.sentDraft, a.sentCursor16 = sentDraft, sentCursor16
 			a.compMounted = false
 			a.compKind = ""
 			if qv == nil && pv == nil && mv == nil && completionPicker(&a.model, h) != nil {

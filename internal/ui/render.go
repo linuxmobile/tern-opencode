@@ -888,7 +888,7 @@ func modeMenu(m *Model, h handlers) tern.Element {
 type completionState struct {
 	kind  string
 	query string
-	from  int
+	from  int // UTF-16 range of query in the draft
 	to    int
 }
 
@@ -959,13 +959,23 @@ func completionPickerItems(c completionState, its []completionItem) []ui.PickerI
 // completionPicker renders the inline Picker anchored at the
 // editor caret: search bar take over the @// token, sheet at the
 // caret line. Anchor/search/modal ride Props (no SDK fields yet).
-func completionPicker(m *Model, h handlers) tern.Element {
+// completionShown resolves the completion state the UI actually
+// shows (active token, not dismissed, has items).
+func completionShown(m *Model, h handlers) (completionState, []completionItem, bool) {
 	c, ok := activeCompletion(m)
 	if !ok || (h.compDismiss != "" && h.compDismiss == c.dismissKey()) {
-		return nil
+		return completionState{}, nil, false
 	}
 	its := completionItems(m, c)
 	if len(its) == 0 {
+		return completionState{}, nil, false
+	}
+	return c, its, true
+}
+
+func completionPicker(m *Model, h handlers) tern.Element {
+	c, its, shown := completionShown(m, h)
+	if !shown {
 		return nil
 	}
 	items := completionPickerItems(c, its)
@@ -976,7 +986,7 @@ func completionPicker(m *Model, h handlers) tern.Element {
 			Key:  "complete",
 			Role: "topencode.complete.picker",
 			Props: map[string]any{
-				"anchor": map[string]any{"caret": composerFocusID, "query": []int{c.from, c.to}},
+				"anchor": map[string]any{"caret": composerFocusID},
 				"search": "bar",
 				"modal":  false,
 			},
@@ -1519,30 +1529,53 @@ func (a *App) tryTypingOps() bool {
 		a.frontQuestionLocked() != nil || a.plusOpen || a.effortOpen || a.modeOpen {
 		return false
 	}
-	c, ok := activeCompletion(&a.model)
-	if ok != a.compMounted || (ok && c.kind != a.compKind) {
+	h := handlers{compDismiss: a.compDismiss, compSel: a.compSel}
+	c, its, shown := completionShown(&a.model, h)
+	if shown != a.compMounted || (shown && c.kind != a.compKind) {
 		return false
 	}
+	// While completion shows, the editor receives NO text ops:
+	// its frontend buffer mirrors keystrokes optimistically and
+	// resyncs on the next full render. Only the picker (and the
+	// cursor, for arrow keys) is updated here. Plain typing uses
+	// the reconciler's own op shapes against the last sent text.
+	draft := a.model.Draft
+	cursor16 := utf16Offset(draft, a.model.Cursor)
 	ops := []tern.Op{}
-	if ok {
-		if a.compDismiss != "" && a.compDismiss == c.dismissKey() {
-			return false
-		}
-		its := completionItems(&a.model, c)
-		if len(its) == 0 {
-			return false
-		}
-		// Picker first: its anchor range must be current before
-		// the editor redraws, or the held range applies stale.
+	if shown {
 		ops = append(ops, tern.OpSet("layer.complete", map[string]any{
-			"anchor":   map[string]any{"caret": composerFocusID, "query": []int{c.from, c.to}},
+			"anchor":   map[string]any{"caret": composerFocusID},
 			"query":    c.query,
 			"selected": completionSelected(a.compSel, its),
 			"items":    completionPickerItems(c, its),
 		}))
+		if cursor16 != a.sentCursor16 {
+			ops = append(ops, tern.OpSet(composerFocusID, map[string]any{"cursor": cursor16}))
+		}
+	} else {
+		if cursor16 != a.sentCursor16 {
+			ops = append(ops, tern.OpSet(composerFocusID, map[string]any{"cursor": cursor16}))
+		}
+		switch {
+		case a.sentDraft != "" && strings.HasPrefix(draft, a.sentDraft):
+			if suffix := draft[len(a.sentDraft):]; suffix != "" {
+				ops = append(ops, tern.OpText(composerFocusID, "append", suffix))
+			}
+		case draft != a.sentDraft:
+			ops = append(ops, tern.OpText(composerFocusID, "replace", draft))
+		}
 	}
-	ops = append(ops, tern.OpSet(composerFocusID, map[string]any{"text": a.model.Draft, "cursor": utf16Offset(a.model.Draft, a.model.Cursor)}))
-	return a.surface.Send(ops...) == nil
+	if len(ops) == 0 {
+		a.sentDraft = draft
+		a.sentCursor16 = cursor16
+		return true
+	}
+	if err := a.surface.Send(ops...); err != nil {
+		return false
+	}
+	a.sentDraft = draft
+	a.sentCursor16 = cursor16
+	return true
 }
 
 func usageNotice(res *acp.PromptResult) string {
