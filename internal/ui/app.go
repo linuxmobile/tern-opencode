@@ -86,6 +86,8 @@ type App struct {
 	picker          *resumeView
 
 	childSurface  *tern.Surface
+	detailSurface *tern.Surface
+	detailToolID  string
 	childModel    Model
 	replay        *Model
 	viewingChild  string
@@ -265,6 +267,8 @@ func (a *App) renderLoop(ctx context.Context) {
 				resumeSelect: a.resumeSelect,
 				openChild:    a.openChild,
 				closeChild:   a.closeChild,
+				openDetail:   a.openToolDetail,
+				closeDetail:  a.closeToolDetail,
 				reconnect:    a.reconnect,
 				trayOpen:     a.trayOpen,
 				trayStop:     a.trayStop,
@@ -290,12 +294,22 @@ func (a *App) renderLoop(ctx context.Context) {
 			if hasChild {
 				childView = renderChild(&a.childModel, h)
 			}
+			var detailView tern.View
+			detailSF := a.detailSurface
+			hasDetail := detailSF != nil && a.detailToolID != ""
+			if hasDetail {
+				if e, ok := a.findToolEntryLocked(a.detailToolID); ok {
+					detailView = renderToolDetail(e, h)
+				} else {
+					hasDetail = false
+				}
+			}
 			title := a.model.Title
 			changed := title != "" && title != a.lastTitle
 			if changed {
 				a.lastTitle = title
 			}
-			modalOpen := qv != nil || pv != nil || a.viewingChild != ""
+			modalOpen := qv != nil || pv != nil || a.viewingChild != "" || a.detailToolID != ""
 			wantFocus := !modalOpen && (a.focusPending || a.wasModalOpen)
 			if wantFocus {
 				a.focusPending = false
@@ -309,6 +323,9 @@ func (a *App) renderLoop(ctx context.Context) {
 			}
 			if hasChild {
 				_ = childSF.Render(childView)
+			}
+			if hasDetail {
+				_ = detailSF.Render(detailView)
 			}
 			if changed {
 				a.setTitle(title)
@@ -1669,7 +1686,7 @@ func (a *App) focusEditor(id string) {
 		return
 	}
 	a.mu.Lock()
-	blocked := a.picker != nil || a.viewingChild != ""
+	blocked := a.picker != nil || a.viewingChild != "" || a.detailToolID != ""
 	sf := a.surface
 	a.mu.Unlock()
 	if blocked || sf == nil || sf.Closed() {
@@ -1737,7 +1754,14 @@ func (a *App) onKey(k tern.Key) error {
 
 	a.mu.Lock()
 	viewing := a.viewingChild != ""
+	detailOpen := a.detailToolID != ""
 	a.mu.Unlock()
+	if detailOpen {
+		if name == "escape" {
+			a.closeToolDetail()
+		}
+		return nil
+	}
 	if viewing {
 		if name == "escape" {
 			a.closeChild()

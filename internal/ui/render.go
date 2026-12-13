@@ -93,6 +93,8 @@ type handlers struct {
 	resumeSelect func(id string)
 	openChild    func(toolID string)
 	closeChild   func()
+	openDetail   func(toolID string)
+	closeDetail  func()
 	reconnect    func()
 	trayOpen     func(ref string)
 	trayStop     func(ref string)
@@ -273,99 +275,104 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 			Children: ui.Nodes(children...),
 		}
 	case EntryTool:
-		t := e.Tool
-		children := []tern.Element{}
-		if t.Diff != "" {
-			children = append(children, ui.Diff{Path: t.DiffPath, Text: t.Diff})
-		}
-		if t.Output != "" {
-			children = append(children, toolOutputNode(t))
-		}
-		if t.ChildID != "" {
-			toolID := t.ID
-			children = append(children, ui.Button{
-				Common: ui.Common{
-					Key: "tool-" + t.ID + "-child",
-					OnAction: map[string]func(*tern.Action){
-						"click": func(*tern.Action) { h.openChild(toolID) },
-					},
-				},
-				Text: "View subagent chat",
-			})
-		}
-		title := t.Title
-		if title == "" {
-			title = t.Name
-		}
-		targetKind := ui.TargetKind(t.TargetKind)
-		if targetKind == "" {
-			targetKind = ui.TargetPath
-		}
-		target := t.Target
-		if target == "" {
-			target = t.DiffPath
-		}
-		collapsed := (t.Status == "completed" || t.Status == "failed") && t.ChildID == ""
-		tool := ui.Tool{
-			CommonWithoutTitle: ui.CommonWithoutTitle{
-				Key:   "tool-" + t.ID,
-				Role:  "topencode.tool." + t.Name,
-				Href:  t.Href,
-				Props: map[string]any{"at": t.StartedMs},
-				OnAction: map[string]func(*tern.Action){
-					"allow":  func(act *tern.Action) { h.approve(t.ID, "allow", scopeValue(act.Value)) },
-					"always": func(act *tern.Action) { h.approve(t.ID, "always", scopeValue(act.Value)) },
-					"deny":   func(act *tern.Action) { h.approve(t.ID, "deny", "") },
-				},
-				OnActivate: func(ev *tern.Activate) {
-					if ev.Item == "child" {
-						h.openChild(t.ID)
-					}
-				},
-			},
-			Name:        t.Name,
-			Title:       ui.T(title),
-			Target:      ui.T(target),
-			TargetKind:  targetKind,
-			Status:      toolStatus(t.Status),
-			Collapsible: true,
-			Collapsed:   &collapsed,
-			Preview:     ui.PreviewTail(10),
-			Approved:    approvedChip(t),
-			Intent:      t.Intent,
-			Children:    ui.Nodes(children...),
-		}
-		if stat := diffstat(t.Diff); stat != "" {
-			tool.Meta = []ui.Rich{ui.T(stat)}
-		}
-		if t.HasExit && t.Exit != 0 {
-			tool.Exit = t.Exit
-		}
-		switch t.Status {
-		case "completed", "failed", "cancelled":
-			if t.TookMs > 0 {
-				took := float64(t.TookMs)
-				tool.Took = &took
-			}
-		default:
-			if t.StartedMs > 0 {
-				age := float64(max(0, time.Now().UnixMilli()-t.StartedMs))
-				tool.Age = &age
-			}
-		}
-		if t.ChildID != "" {
-			tool.Tools = []ui.PickerAction{{ID: "child", Label: "Subagent"}}
-		}
-		if t.Awaiting {
-			tool.Status = ui.Asking
-			tool.Ask = &ui.ToolAsk{Text: "Allow " + title + "?", Allow: "Allow", Deny: "Deny"}
-			if !hasKind(t.AskOptions, "allow_always") {
-				tool.Ask.Always = ui.NoAlways
-			}
-		}
-		return tool
+		return toolElement(e.Tool, h, true)
 	}
 	return ui.Text{Text: e.Text}
+}
+
+func toolElement(t *Tool, h handlers, collapsed bool) tern.Element {
+	children := []tern.Element{}
+	if t.Diff != "" {
+		children = append(children, ui.Diff{Path: t.DiffPath, Text: t.Diff})
+	}
+	if t.Output != "" {
+		children = append(children, toolOutputNode(t))
+	}
+	if t.ChildID != "" {
+		toolID := t.ID
+		children = append(children, ui.Button{
+			Common: ui.Common{
+				Key: "tool-" + t.ID + "-child",
+				OnAction: map[string]func(*tern.Action){
+					"click": func(*tern.Action) { h.openChild(toolID) },
+				},
+			},
+			Text: "View subagent chat",
+		})
+	}
+	title := t.Title
+	if title == "" {
+		title = t.Name
+	}
+	targetKind := ui.TargetKind(t.TargetKind)
+	if targetKind == "" {
+		targetKind = ui.TargetPath
+	}
+	target := t.Target
+	if target == "" {
+		target = t.DiffPath
+	}
+	tool := ui.Tool{
+		CommonWithoutTitle: ui.CommonWithoutTitle{
+			Key:   "tool-" + t.ID,
+			Role:  "topencode.tool." + t.Name,
+			Href:  t.Href,
+			Props: map[string]any{"at": t.StartedMs},
+			OnAction: map[string]func(*tern.Action){
+				"allow":  func(act *tern.Action) { h.approve(t.ID, "allow", scopeValue(act.Value)) },
+				"always": func(act *tern.Action) { h.approve(t.ID, "always", scopeValue(act.Value)) },
+				"deny":   func(act *tern.Action) { h.approve(t.ID, "deny", "") },
+			},
+			OnActivate: func(ev *tern.Activate) {
+				switch ev.Item {
+				case "child":
+					h.openChild(t.ID)
+				case "detail":
+					h.openDetail(t.ID)
+				}
+			},
+		},
+		Name:        t.Name,
+		Title:       ui.T(title),
+		Target:      ui.T(target),
+		TargetKind:  targetKind,
+		Status:      toolStatus(t.Status),
+		Collapsible: true,
+		Collapsed:   &collapsed,
+		Approved:    approvedChip(t),
+		Intent:      t.Intent,
+		Children:    ui.Nodes(children...),
+	}
+	if stat := diffstat(t.Diff); stat != "" {
+		tool.Meta = []ui.Rich{ui.T(stat)}
+	}
+	if t.HasExit && t.Exit != 0 {
+		tool.Exit = t.Exit
+	}
+	switch t.Status {
+	case "completed", "failed", "cancelled":
+		if t.TookMs > 0 {
+			took := float64(t.TookMs)
+			tool.Took = &took
+		}
+	default:
+		if t.StartedMs > 0 {
+			age := float64(max(0, time.Now().UnixMilli()-t.StartedMs))
+			tool.Age = &age
+		}
+	}
+	tool.Tools = []ui.PickerAction{{ID: "detail", Label: "Details"}}
+	if t.ChildID != "" {
+		tool.Tools = append(tool.Tools, ui.PickerAction{ID: "child", Label: "Subagent"})
+	}
+	if t.Awaiting {
+		tool.Status = ui.Asking
+		tool.Ask = &ui.ToolAsk{Text: "Allow " + title + "?", Allow: "Allow", Deny: "Deny"}
+		if !hasKind(t.AskOptions, "allow_always") {
+			tool.Ask.Always = ui.NoAlways
+		}
+	}
+	return tool
 }
 
 // modeTone colors the welcome mode badge.
@@ -527,6 +534,33 @@ func transcript(m *Model, h handlers) []tern.Element {
 		nodes = append(nodes, entryNode(i, e, h))
 	}
 	return nodes
+}
+
+// renderToolDetail builds the bounded tool-detail view: back bar
+// plus the single tool, expanded, in its own scrollable surface.
+func renderToolDetail(e Entry, h handlers) tern.View {
+	t := e.Tool
+	title := t.Name
+	if t.Title != "" {
+		title = t.Title
+	}
+	head := ui.Row{
+		Common: ui.Common{Key: "detail-head", Role: "topencode.detail.head"},
+		Children: ui.Nodes(
+			ui.Button{
+				Common: ui.Common{
+					Key: "detail-back",
+					OnAction: map[string]func(*tern.Action){
+						"click": func(*tern.Action) { h.closeDetail() },
+					},
+				},
+				Text: "← Back to chat",
+				Keys: []string{"esc"},
+			},
+			ui.Text{Common: ui.Common{Role: "topencode.detail.title"}, Text: title},
+		),
+	}
+	return tern.View{Main: ui.Nodes(head, toolElement(t, h, false))}
 }
 
 // renderChild builds the drill-in view: back bar plus the child transcript.
