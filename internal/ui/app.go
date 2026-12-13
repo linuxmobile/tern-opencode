@@ -150,6 +150,7 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 		app.cwd, _ = os.Getwd()
 	}
 	app.sess = sess
+	app.model.Dir = app.cwd
 	app.captureResumeToken()
 	if exe, err := os.Executable(); err == nil {
 		app.exePath = exe
@@ -168,6 +169,7 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 		return err
 	}
 	app.surface = sf
+	_ = sf.Stylesheet("topencode", surfaceCSS)
 	if caps := sess.Caps(); len(caps.Features) > 0 {
 		debugf("caps: features=%v kinds=%d tray=%v", caps.Features, len(caps.Kinds), caps.HasFeature("tray"))
 	}
@@ -220,6 +222,7 @@ func (a *App) renderLoop(ctx context.Context) {
 				trayOpen:    a.trayOpen,
 				trayStop:    a.trayStop,
 				trayOK:      a.sess != nil && a.sess.Caps().HasFeature("tray"),
+				suggest:     a.suggestPrompt,
 			}
 			view := render(&a.model, qv, pv, a.sendable && qv == nil && pv == nil, h, pending)
 			var childView tern.View
@@ -724,6 +727,14 @@ func (a *App) questionDecline() {
 	a.render()
 }
 
+// suggestPrompt puts a starter prompt into the composer.
+func (a *App) suggestPrompt(text string) {
+	a.mu.Lock()
+	a.model.SetDraft(text)
+	a.mu.Unlock()
+	a.render()
+}
+
 func (a *App) hasPicker() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -1038,6 +1049,9 @@ func (a *App) handle(input tern.Input) error {
 	case *tern.Features:
 		debugf("features: %v", ev.Features)
 		a.render()
+		return nil
+	case *tern.ErrorEvent:
+		debugf("surface error: sheet=%q msg=%q", ev.Sheet, ev.Msg)
 		return nil
 	case *tern.Gone:
 		a.reportClearResume()

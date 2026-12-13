@@ -90,6 +90,7 @@ type Entry struct {
 
 // Model is the whole chat state the surface renders.
 type Model struct {
+	Dir         string
 	Title       string
 	Draft       string
 	Cursor      int

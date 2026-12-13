@@ -43,6 +43,7 @@ type handlers struct {
 	trayOpen    func(ref string)
 	trayStop    func(ref string)
 	trayOK      bool
+	suggest     func(text string)
 }
 
 // attachmentNode renders one sent attachment as a tile or chip.
@@ -102,17 +103,26 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 		if e.Text != "" {
 			children = append(children, ui.Text{Text: e.Text})
 		}
-		return ui.Card{
-			Common:   ui.Common{Key: fmt.Sprintf("u%d", i), Role: "topencode.user"},
-			Variant:  ui.CardBare,
-			Head:     ui.T("You"),
-			Children: ui.Nodes(children...),
+		return ui.Message{
+			CommonWithoutActions: ui.CommonWithoutActions{Key: fmt.Sprintf("u%d", i), Role: "topencode.user"},
+			Variant:              ui.MessageBubble,
+			Side:                 ui.MessageEnd,
+			Author:               "You",
+			Children:             ui.Nodes(children...),
 		}
 	case EntryReply:
-		return ui.Md{
-			Common: ui.Common{Key: fmt.Sprintf("r%d", i), Role: "topencode.assistant"},
-			Text:   e.Text,
-			Stream: e.Streaming,
+		return ui.Message{
+			CommonWithoutActions: ui.CommonWithoutActions{Key: fmt.Sprintf("r%d", i), Role: "topencode.assistant"},
+			Side:                 ui.MessageStart,
+			Author:               "OpenCode",
+			Actions:              []ui.IconAction{{Act: "copy", Icon: "clipboard", Title: "Copy"}},
+			Reveal:               ui.RevealAlways,
+			Pending:              e.Streaming,
+			Children: ui.Nodes(ui.Md{
+				Common: ui.Common{Key: "body"},
+				Text:   e.Text,
+				Stream: e.Streaming,
+			}),
 		}
 	case EntryThought:
 		return ui.Section{
@@ -216,16 +226,63 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 	return ui.Text{Text: e.Text}
 }
 
+// welcomeNode renders the empty-transcript card.
+func welcomeNode(m *Model, h handlers) tern.Element {
+	kv := func(k, v string) ui.Pair {
+		if v == "" {
+			v = "—"
+		}
+		return ui.Pair{K: ui.T(k), V: ui.T(v)}
+	}
+	ctx := contextText(m)
+	if ctx == "" {
+		ctx = "—"
+	}
+	suggestions := ui.Suggestions{
+		Common: ui.Common{
+			Key: "welcome-suggestions",
+			OnActivate: func(ev *tern.Activate) {
+				h.suggest(ev.Item)
+			},
+		},
+		Variant: ui.SuggestChips,
+		Items: []ui.Suggestion{
+			{ID: "Explain this codebase: what it does, its layout, and how to run it.", Text: "Explain this codebase"},
+			{ID: "Review my recent changes and flag anything risky.", Text: "Review my recent changes"},
+			{ID: "Run the tests and fix any failures.", Text: "Run the tests"},
+		},
+	}
+	hints := ui.Row{
+		Common: ui.Common{Key: "welcome-hints"},
+		Children: ui.Nodes(
+			ui.Kbd{Keys: []string{"ctrl", "j"}},
+			ui.Text{Text: " newline  "},
+			ui.Kbd{Keys: []string{"shift", "tab"}},
+			ui.Text{Text: " mode  "},
+			ui.Kbd{Keys: []string{"esc"}},
+			ui.Text{Text: " stop turn  ·  / commands  ·  @ files"},
+		),
+	}
+	return ui.Card{
+		Common: ui.Common{Key: "welcome", Role: "topencode.welcome"},
+		Head:   ui.T("OpenCode in Tern"),
+		Children: ui.Nodes(
+			ui.KV{Items: []ui.Pair{
+				kv("Workspace", m.Dir),
+				kv("Model", m.Model),
+				kv("Mode", m.Mode),
+				kv("Context", ctx),
+			}},
+			suggestions,
+			ui.Text{Common: ui.Common{Tone: ui.ToneMuted}, Text: "Type a prompt to begin."},
+			hints,
+		),
+	}
+}
+
 func transcript(m *Model, h handlers) []tern.Element {
 	if len(m.Entries) == 0 {
-		return []tern.Element{ui.Card{
-			Common: ui.Common{Key: "welcome", Role: "topencode.welcome"},
-			Head:   ui.T("OpenCode in Tern"),
-			Children: ui.Nodes(
-				ui.Text{Text: "Type a prompt, / for commands, @ for files."},
-				ui.Text{Text: "Shift+Tab changes mode, Ctrl+J newline, Esc stops a turn.", Common: ui.Common{Tone: ui.ToneMuted}},
-			),
-		}}
+		return []tern.Element{welcomeNode(m, h)}
 	}
 	nodes := make([]tern.Element, 0, len(m.Entries))
 	for i, e := range m.Entries {
@@ -299,19 +356,32 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 			},
 			MaxLines: MaxDraftLines,
 		},
-		ui.Row{
-			Common: ui.Common{Key: "bar", Role: "topencode.composer.bar"},
-			Children: ui.Nodes(
-				ui.Text{Common: ui.Common{Role: "topencode.composer.model"}, Text: m.Model},
-				ui.Text{Common: ui.Common{Role: "topencode.composer.mode"}, Text: m.Mode},
-				ui.Text{Common: ui.Common{Role: "topencode.composer.effort"}, Text: m.Effort},
-				ui.Spinner{Common: ui.Common{Role: "topencode.composer.working", Hidden: !m.Working}},
-				ui.Text{Common: ui.Common{Role: "topencode.composer.context"}, Text: contextText(m)},
-			),
-		},
+		barNode(m),
 	)
 	return ui.Col{
 		Common:   ui.Common{Key: "composer-col", Role: "topencode.editor"},
+		Children: ui.Nodes(children...),
+	}
+}
+
+// barBadge renders one composer-bar badge when it has text.
+func barBadge(role, text string) []tern.Element {
+	if text == "" {
+		return nil
+	}
+	return []tern.Element{ui.Badge{Common: ui.Common{Role: role}, Text: text}}
+}
+
+// barNode renders the composer status bar.
+func barNode(m *Model) tern.Element {
+	children := []tern.Element{}
+	children = append(children, barBadge("topencode.composer.model", m.Model)...)
+	children = append(children, barBadge("topencode.composer.mode", m.Mode)...)
+	children = append(children, barBadge("topencode.composer.effort", m.Effort)...)
+	children = append(children, ui.Spinner{Common: ui.Common{Role: "topencode.composer.working", Hidden: !m.Working}})
+	children = append(children, barBadge("topencode.composer.context", contextText(m))...)
+	return ui.Row{
+		Common:   ui.Common{Key: "bar", Role: "topencode.composer.bar"},
 		Children: ui.Nodes(children...),
 	}
 }
