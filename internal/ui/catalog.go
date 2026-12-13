@@ -44,12 +44,20 @@ type catalogProvider struct {
 	Name string `json:"name"`
 }
 
+type catalogSkill struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Path        string `json:"path"`
+}
+
 // catalogData is the session-less config snapshot from the server API.
 type catalogData struct {
 	Models    []catalogModel
 	Default   *catalogModel
 	Modes     []catalogAgent
 	Providers []catalogProvider
+	Skills    []catalogSkill
 }
 
 var serveURLPattern = regexp.MustCompile(`http://127\.0\.0\.1:\d+`)
@@ -178,6 +186,11 @@ func pollCatalog(ctx context.Context, base, password, cwd string) (*catalogData,
 	}
 	_ = get("/api/provider", &providerResp)
 
+	var skillResp struct {
+		Data []catalogSkill `json:"data"`
+	}
+	_ = get("/api/skill", &skillResp)
+
 	var preferred *catalogModel
 	defDeadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(defDeadline) {
@@ -200,7 +213,7 @@ func pollCatalog(ctx context.Context, base, password, cwd string) (*catalogData,
 	} else if found := findCatalogModel(models, def.ProviderID, def.ID); found != nil {
 		def = found
 	}
-	return &catalogData{Models: models, Default: def, Modes: agents, Providers: providerResp.Data}, nil
+	return &catalogData{Models: models, Default: def, Modes: agents, Providers: providerResp.Data, Skills: skillResp.Data}, nil
 }
 
 func enabledModels(models []catalogModel) []catalogModel {

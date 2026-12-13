@@ -118,10 +118,99 @@ func (a *App) loadFiles() {
 	files := listWorkspaceFiles(a.cwd)
 	a.mu.Lock()
 	a.model.Files = files
+	known := map[string]bool{}
+	for _, sk := range a.model.Skills {
+		known[sk.ID] = true
+	}
+	for _, sk := range scanSkills(files, a.cwd) {
+		if !known[sk.ID] {
+			a.model.Skills = append(a.model.Skills, sk)
+			known[sk.ID] = true
+		}
+	}
 	a.filesLoading = false
 	a.mu.Unlock()
 	a.render()
 	debugf("files: %d listed", len(files))
+}
+
+// skillDirOf reports the skill directory and name for a SKILL.md path
+// of the form .../skills/<name>/SKILL.md.
+func skillDirOf(p string) (dir, name string, ok bool) {
+	clean := filepath.ToSlash(filepath.Clean(p))
+	parts := strings.Split(clean, "/")
+	if len(parts) < 3 || parts[len(parts)-1] != "SKILL.md" || parts[len(parts)-3] != "skills" {
+		return "", "", false
+	}
+	name = parts[len(parts)-2]
+	if name == "" || name == "." || name == ".." {
+		return "", "", false
+	}
+	return strings.Join(parts[:len(parts)-1], "/"), name, true
+}
+
+func skillByID(skills []skillEntry, id string) (skillEntry, bool) {
+	for _, sk := range skills {
+		if sk.ID == id {
+			return sk, true
+		}
+	}
+	return skillEntry{}, false
+}
+
+func fileExists(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && !info.IsDir()
+}
+
+func parseSkillFrontmatter(content string) (name, desc string) {
+	lines := strings.Split(content, "\n")
+	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
+		return "", ""
+	}
+	for _, line := range lines[1:] {
+		if strings.TrimSpace(line) == "---" {
+			break
+		}
+		key, value, found := strings.Cut(line, ":")
+		if !found {
+			continue
+		}
+		value = strings.TrimSpace(strings.Trim(strings.TrimSpace(value), `"'`))
+		switch strings.TrimSpace(key) {
+		case "name":
+			name = value
+		case "description":
+			desc = value
+		}
+	}
+	return name, desc
+}
+
+// scanSkills derives skill entries from workspace SKILL.md files.
+func scanSkills(files []string, cwd string) []skillEntry {
+	var out []skillEntry
+	for _, f := range files {
+		if len(out) >= 64 {
+			break
+		}
+		dirRel, dirName, ok := skillDirOf(f)
+		if !ok {
+			continue
+		}
+		abs := filepath.Join(cwd, filepath.FromSlash(f))
+		data, err := os.ReadFile(abs)
+		if err != nil || len(data) > 64<<10 {
+			continue
+		}
+		name, desc := parseSkillFrontmatter(string(data))
+		id := name
+		if id == "" {
+			id = dirName
+		}
+		out = append(out, skillEntry{ID: id, Desc: desc, Path: filepath.Join(cwd, filepath.FromSlash(dirRel), "SKILL.md")})
+	}
+	return out
 }
 
 // atToken finds the @word ending at the caret (rune offsets), if any.
@@ -147,9 +236,95 @@ func atToken(draft string, cursor int) (start int, query string, ok bool) {
 // fileCompletions ranks files against an @ query: path prefix, then
 // basename prefix, then substring. At most 8.
 func fileCompletions(query string, files []string) []string {
+	out := fileCompletionsRanked(query, files, nil)
+	if len(out) > 8 {
+		out = out[:8]
+	}
+	return out
+}
+
+// atItem is one @ completion row.
+type atItem struct {
+	Insert string
+	Text   string
+	Detail string
+}
+
+// atCompletionItems ranks skills first (collapsed by skill, never by
+// their files), then files outside skill directories.
+func atCompletionItems(query string, files []string, skills []skillEntry) []atItem {
+	q := strings.ToLower(query)
+	excludedDirs := map[string]bool{}
+	rank := func(name string) int {
+		lname := strings.ToLower(name)
+		switch {
+		case strings.HasPrefix(lname, q):
+			return 0
+		case strings.Contains(lname, q):
+			return 1
+		default:
+			return -1
+		}
+	}
+	type ranked struct {
+		item atItem
+		rank int
+		ord  int
+	}
+	var skillItems []ranked
+	for i, sk := range skills {
+		if sk.Path != "" {
+			if dir, _, ok := skillDirOf(sk.Path); ok {
+				excludedDirs[filepath.ToSlash(dir)] = true
+			}
+		}
+		r := rank(sk.ID)
+		if r >= 0 {
+			skillItems = append(skillItems, ranked{atItem{Insert: sk.ID, Text: "@" + sk.ID, Detail: sk.Desc}, r, i})
+		}
+	}
+	for _, f := range files {
+		if dir, _, ok := skillDirOf(f); ok {
+			excludedDirs[filepath.ToSlash(dir)] = true
+		}
+	}
+	sort.SliceStable(skillItems, func(i, j int) bool { return skillItems[i].rank < skillItems[j].rank })
+
+	var fileItems []atItem
+	for _, f := range fileCompletionsRanked(query, files, excludedDirs) {
+		fileItems = append(fileItems, atItem{Insert: f, Text: "@" + f})
+	}
+	out := make([]atItem, 0, 8)
+	for _, it := range skillItems {
+		if len(out) >= 8 {
+			break
+		}
+		out = append(out, it.item)
+	}
+	for _, it := range fileItems {
+		if len(out) >= 8 {
+			break
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+func fileCompletionsRanked(query string, files []string, excludedDirs map[string]bool) []string {
 	q := strings.ToLower(query)
 	var pathPrefix, basePrefix, substr []string
 	for _, f := range files {
+		slash := filepath.ToSlash(f)
+		excluded := false
+		for dir := range excludedDirs {
+			if strings.HasPrefix(slash, dir+"/") {
+				excluded = true
+				break
+			}
+		}
+		if excluded {
+			continue
+		}
 		lf := strings.ToLower(f)
 		switch {
 		case strings.HasPrefix(lf, q):
@@ -160,11 +335,7 @@ func fileCompletions(query string, files []string) []string {
 			substr = append(substr, f)
 		}
 	}
-	out := append(append(pathPrefix, basePrefix...), substr...)
-	if len(out) > 8 {
-		out = out[:8]
-	}
-	return out
+	return append(append(pathPrefix, basePrefix...), substr...)
 }
 
 // pickFile replaces the @word at the caret with the completed path.
@@ -227,6 +398,7 @@ func (a *App) collectAttachments(text string) (blocks []acp.Block, atts []entryA
 	a.mu.Lock()
 	staged := a.pending
 	a.pending = nil
+	skills := append([]skillEntry{}, a.model.Skills...)
 	a.mu.Unlock()
 	for _, st := range staged {
 		att := entryAttachment{Name: st.Name, Mime: st.Mime, Path: st.Path, Size: int64(len(st.Data)), Blob: st.Blob}
@@ -236,6 +408,52 @@ func (a *App) collectAttachments(text string) (blocks []acp.Block, atts []entryA
 			add(att, acp.ResourceBlock(fileURI(st.Path), string(st.Data), st.Mime))
 		}
 		seen["staged:"+st.Name] = true
+	}
+
+	attachSkill := func(skillMD, displayName, tok string) {
+		data, err := os.ReadFile(skillMD)
+		if err != nil {
+			notices = append(notices, "skill unreadable, skipped: @"+tok)
+			return
+		}
+		if len(data) > maxTextAttach || !utf8.Valid(data) {
+			notices = append(notices, "skill too large, skipped: @"+tok)
+			return
+		}
+		att := entryAttachment{Name: displayName, Path: skillMD, Mime: "text/markdown", Size: int64(len(data))}
+		add(att, acp.ResourceBlock(fileURI(skillMD), string(data), "text/markdown"))
+	}
+	attachFile := func(path, tok string) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			notices = append(notices, "attachment unreadable: @"+tok)
+			return
+		}
+		name := filepath.Base(path)
+		if mime, isImg := imageMimes[strings.ToLower(filepath.Ext(path))]; isImg {
+			if len(data) > maxImageAttach {
+				notices = append(notices, "image too large, skipped: @"+tok)
+				return
+			}
+			att := entryAttachment{Name: name, Path: path, Mime: mime, Size: int64(len(data))}
+			if a.sess != nil {
+				if id, err := a.sess.Blob(data, mime); err == nil {
+					att.Blob = id
+				}
+			}
+			add(att, acp.ImageBlock(base64.StdEncoding.EncodeToString(data), mime))
+			return
+		}
+		if len(data) > maxTextAttach || !utf8.Valid(data) {
+			notices = append(notices, "attachment too large or not text, skipped: @"+tok)
+			return
+		}
+		mime := textMimes[strings.ToLower(filepath.Ext(path))]
+		if mime == "" {
+			mime = "text/plain"
+		}
+		att := entryAttachment{Name: name, Path: path, Mime: mime, Size: int64(len(data))}
+		add(att, acp.ResourceBlock(fileURI(path), string(data), mime))
 	}
 
 	for _, tok := range parseAtTokens(text) {
@@ -248,45 +466,29 @@ func (a *App) collectAttachments(text string) (blocks []acp.Block, atts []entryA
 			continue
 		}
 		seen[path] = true
+		info, statErr := os.Stat(path)
+		if statErr == nil && !info.IsDir() && withinDir(a.cwd, path) {
+			attachFile(path, tok)
+			continue
+		}
+		if sk, ok := skillByID(skills, tok); ok && sk.Path != "" {
+			if !seen[sk.Path] {
+				seen[sk.Path] = true
+				attachSkill(sk.Path, sk.ID, tok)
+			}
+			continue
+		}
+		if statErr == nil && info.IsDir() {
+			if md := filepath.Join(path, "SKILL.md"); fileExists(md) {
+				attachSkill(md, filepath.Base(path), tok)
+				continue
+			}
+		}
 		if !withinDir(a.cwd, path) {
 			notices = append(notices, "attachment outside workspace, skipped: @"+tok)
 			continue
 		}
-		info, err := os.Stat(path)
-		if err != nil || info.IsDir() {
-			notices = append(notices, "attachment not found: @"+tok)
-			continue
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			notices = append(notices, "attachment unreadable: @"+tok)
-			continue
-		}
-		name := filepath.Base(path)
-		if mime, isImg := imageMimes[strings.ToLower(filepath.Ext(path))]; isImg {
-			if len(data) > maxImageAttach {
-				notices = append(notices, "image too large, skipped: @"+tok)
-				continue
-			}
-			att := entryAttachment{Name: name, Path: path, Mime: mime, Size: int64(len(data))}
-			if a.sess != nil {
-				if id, err := a.sess.Blob(data, mime); err == nil {
-					att.Blob = id
-				}
-			}
-			add(att, acp.ImageBlock(base64.StdEncoding.EncodeToString(data), mime))
-			continue
-		}
-		if len(data) > maxTextAttach || !utf8.Valid(data) {
-			notices = append(notices, "attachment too large or not text, skipped: @"+tok)
-			continue
-		}
-		mime := textMimes[strings.ToLower(filepath.Ext(path))]
-		if mime == "" {
-			mime = "text/plain"
-		}
-		att := entryAttachment{Name: name, Path: path, Mime: mime, Size: int64(len(data))}
-		add(att, acp.ResourceBlock(fileURI(path), string(data), mime))
+		notices = append(notices, "attachment not found: @"+tok)
 	}
 	for _, n := range notices {
 		a.notice(n)

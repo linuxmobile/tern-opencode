@@ -1017,6 +1017,12 @@ func (a *App) loadCatalog() {
 	opts := cat.configOptions()
 	a.mu.Lock()
 	a.catalogModels = cat.Models
+	a.model.Skills = nil
+	for _, s := range cat.Skills {
+		if s.ID != "" && s.Path != "" {
+			a.model.Skills = append(a.model.Skills, skillEntry{ID: s.ID, Desc: s.Description, Path: s.Path})
+		}
+	}
 	if !a.sessionConfig {
 		applyConfigTo(&a.model, opts)
 		if a.pendingModel != "" {
@@ -1483,12 +1489,12 @@ func (a *App) onKey(k tern.Key) error {
 func (a *App) pickCompletionDigit(idx int) bool {
 	a.mu.Lock()
 	draft, cursor := a.model.Draft, a.model.Cursor
-	files, commands := a.model.Files, a.model.Commands
+	files, commands, skills := a.model.Files, a.model.Commands, a.model.Skills
 	a.mu.Unlock()
 	if _, query, ok := atToken(draft, cursor); ok {
-		items := fileCompletions(query, files)
+		items := atCompletionItems(query, files, skills)
 		if idx < len(items) {
-			a.pickFile(items[idx])
+			a.pickFile(items[idx].Insert)
 			return true
 		}
 		return false

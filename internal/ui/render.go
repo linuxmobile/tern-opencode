@@ -687,8 +687,8 @@ func fileSuggestions(m *Model, h handlers) tern.Element {
 		return nil
 	}
 	var items []ui.Suggestion
-	for _, f := range fileCompletions(query, m.Files) {
-		items = append(items, ui.Suggestion{ID: f, Text: "@" + f})
+	for _, it := range atCompletionItems(query, m.Files, m.Skills) {
+		items = append(items, ui.Suggestion{ID: it.Insert, Text: it.Text, Detail: it.Detail})
 	}
 	if len(items) == 0 {
 		return nil

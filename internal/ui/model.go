@@ -95,6 +95,13 @@ type configChoice struct {
 	Detail string
 }
 
+// skillEntry is one discoverable skill for @ completion.
+type skillEntry struct {
+	ID   string
+	Desc string
+	Path string
+}
+
 // Model is the whole chat state the surface renders.
 type Model struct {
 	Dir         string
@@ -114,6 +121,7 @@ type Model struct {
 	Working     bool
 	Commands    []string
 	Files       []string
+	Skills      []skillEntry
 }
 
 // MaxDraftLines caps the composer height.

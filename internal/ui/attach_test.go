@@ -169,6 +169,54 @@ func TestPickCompletionDigit(t *testing.T) {
 	}
 }
 
+func TestSkillCompletionAndAttach(t *testing.T) {
+	dir := t.TempDir()
+	skillDir := filepath.Join(dir, ".agents", "skills", "material-3-expressive")
+	if err := os.MkdirAll(filepath.Join(skillDir, "references"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := "---\nname: material-3-expressive\ndescription: Material 3 Expressive design rules\n---\n# Skill body\n"
+	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skillDir, "references", "color.md"), []byte("color"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files := []string{".agents/skills/material-3-expressive/SKILL.md", ".agents/skills/material-3-expressive/references/color.md", "main.go"}
+	skills := scanSkills(files, dir)
+	if len(skills) != 1 || skills[0].ID != "material-3-expressive" || skills[0].Desc != "Material 3 Expressive design rules" {
+		t.Fatalf("skills = %+v", skills)
+	}
+	items := atCompletionItems("expressive", files, skills)
+	if len(items) != 1 || items[0].Insert != "material-3-expressive" || items[0].Text != "@material-3-expressive" {
+		t.Fatalf("items = %+v", items)
+	}
+	items = atCompletionItems("color", files, skills)
+	for _, it := range items {
+		if strings.Contains(it.Insert, "skills/") {
+			t.Fatalf("skill-internal file leaked into completion: %+v", items)
+		}
+	}
+
+	app := testApp()
+	app.cwd = dir
+	app.model.Skills = skills
+	blocks, atts := app.collectAttachments("use @material-3-expressive here")
+	if len(blocks) != 1 || blocks[0].Type != "resource" || !strings.Contains(blocks[0].Resource.Text, "# Skill body") {
+		t.Fatalf("skill-by-name blocks = %+v", blocks)
+	}
+	if len(atts) != 1 || atts[0].Name != "material-3-expressive" || atts[0].Mime != "text/markdown" {
+		t.Fatalf("skill atts = %+v", atts)
+	}
+	blocks, atts = app.collectAttachments("use @.agents/skills/material-3-expressive here")
+	if len(blocks) != 1 || len(atts) != 1 || atts[0].Name != "material-3-expressive" {
+		t.Fatalf("skill-by-dir blocks = %+v atts = %+v", blocks, atts)
+	}
+}
+
 func TestFindDialogToolAbsoluteFallback(t *testing.T) {
 	dir := t.TempDir()
 	tool := filepath.Join(dir, "faketool")
