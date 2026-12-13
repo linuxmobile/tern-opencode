@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -34,6 +35,8 @@ type modelPickerView struct {
 	currentEffort string
 	recent        []string
 	favorites     []string
+	scope         string
+	selReady      bool
 }
 
 func (mv *modelPickerView) isFavorite(value string) bool {
@@ -201,32 +204,85 @@ func (mv *modelPickerView) defaultEffort(it *modelOption) string {
 	return it.Efforts[0]
 }
 
-// filteredModels applies the panel search query.
+// filteredModels applies the panel search query: every word must
+// match somewhere in the row (label, provider, or value).
 func filteredModels(mv *modelPickerView) []modelOption {
 	if mv == nil {
 		return nil
 	}
-	q := strings.ToLower(strings.TrimSpace(mv.query))
-	if q == "" {
-		return mv.items
-	}
+	words := strings.Fields(strings.ToLower(mv.query))
 	var out []modelOption
 	for _, it := range mv.items {
+		if mv.scope != "" && it.ProviderID != mv.scope {
+			continue
+		}
 		hay := strings.ToLower(it.Label + " " + it.Provider + " " + it.Value)
-		if strings.Contains(hay, q) {
+		match := true
+		for _, w := range words {
+			if !strings.Contains(hay, w) {
+				match = false
+				break
+			}
+		}
+		if match {
 			out = append(out, it)
 		}
 	}
 	return out
 }
 
+func modelRowKey(mv *modelPickerView, value string) string {
+	if mv == nil {
+		return ""
+	}
+	for i, it := range mv.items {
+		if it.Value == value {
+			return fmt.Sprintf("row-%d", i)
+		}
+	}
+	return ""
+}
+
+// displayOrder lists model values in panel display order:
+// Favorites, Recent, then provider groups, each model once.
+func displayOrder(mv *modelPickerView, filtered []modelOption) []string {
+	if mv == nil {
+		return nil
+	}
+	visible := make(map[string]bool, len(filtered))
+	for _, it := range filtered {
+		visible[it.Value] = true
+	}
+	seen := map[string]bool{}
+	var out []string
+	push := func(v string) {
+		if visible[v] && !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	for _, v := range mv.favorites {
+		push(v)
+	}
+	for _, v := range mv.recent {
+		push(v)
+	}
+	for _, it := range filtered {
+		push(it.Value)
+	}
+	return out
+}
+
 func effectiveModelSelected(mv *modelPickerView, items []modelOption) string {
 	if mv != nil {
-		for _, it := range items {
-			if it.Value == mv.selected {
-				return it.Value
+		for _, v := range displayOrder(mv, items) {
+			if v == mv.selected {
+				return v
 			}
 		}
+	}
+	if ord := displayOrder(mv, items); len(ord) > 0 {
+		return ord[0]
 	}
 	if len(items) > 0 {
 		return items[0].Value
@@ -299,8 +355,21 @@ func (a *App) buildModelOptions() []modelOption {
 // openModelPicker shows the model panel seeded from the current
 // model and effort.
 func (a *App) openModelPicker() {
+	a.mu.Lock()
+	alreadyOpen := a.modelPicker != nil
+	a.mu.Unlock()
+	debugf("modelpanel: open click alreadyOpen=%v", alreadyOpen)
+	if alreadyOpen {
+		a.closeModelPicker()
+		return
+	}
 	items := a.buildModelOptions()
+	debugf("modelpanel: items=%d", len(items))
 	if len(items) == 0 {
+		a.mu.Lock()
+		a.catalogDone = false
+		a.mu.Unlock()
+		go a.loadCatalog()
 		a.notice("model catalog still loading")
 		return
 	}
@@ -325,6 +394,7 @@ func (a *App) openModelPicker() {
 }
 
 func (a *App) closeModelPicker() {
+	debugf("modelpanel: close")
 	a.mu.Lock()
 	a.modelPicker = nil
 	a.mu.Unlock()
@@ -345,20 +415,20 @@ func (a *App) modelMove(delta int) {
 	if mv == nil {
 		return
 	}
-	items := filteredModels(mv)
-	if len(items) == 0 {
+	ord := displayOrder(mv, filteredModels(mv))
+	if len(ord) == 0 {
 		return
 	}
-	sel := effectiveModelSelected(mv, items)
+	sel := effectiveModelSelected(mv, filteredModels(mv))
 	idx := 0
-	for i, it := range items {
-		if it.Value == sel {
+	for i, v := range ord {
+		if v == sel {
 			idx = i
 			break
 		}
 	}
-	idx = ((idx+delta)%len(items) + len(items)) % len(items)
-	mv.selected = items[idx].Value
+	idx = ((idx+delta)%len(ord) + len(ord)) % len(ord)
+	mv.selected = ord[idx]
 	mv.effort = mv.defaultEffort(mv.item(mv.selected))
 	a.render()
 }
@@ -382,55 +452,36 @@ func (a *App) modelType(text string, backspace bool) {
 	a.render()
 }
 
-// modelCycleEffort rotates the effort choice of the selected model.
-func (a *App) modelCycleEffort(delta int) {
+func (a *App) modelSelect(id string) {
+	debugf("modelpanel: select %q", id)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	mv := a.modelPicker
 	if mv == nil {
 		return
 	}
-	it := mv.item(effectiveModelSelected(mv, filteredModels(mv)))
-	if it == nil || len(it.Efforts) == 0 {
+	if id == "all" {
+		mv.scope = ""
+		mv.selected = effectiveModelSelected(mv, filteredModels(mv))
+		mv.effort = mv.defaultEffort(mv.item(mv.selected))
+		a.render()
 		return
 	}
-	idx := 0
-	for i, e := range it.Efforts {
-		if e == mv.effort {
-			idx = i
-			break
+	if mv.item(id) == nil {
+		for _, it := range mv.items {
+			if it.ProviderID == id {
+				mv.scope = id
+				mv.selected = effectiveModelSelected(mv, filteredModels(mv))
+				mv.effort = mv.defaultEffort(mv.item(mv.selected))
+				a.render()
+				return
+			}
 		}
-	}
-	idx = ((idx+delta)%len(it.Efforts) + len(it.Efforts)) % len(it.Efforts)
-	mv.effort = it.Efforts[idx]
-	a.render()
-}
-
-func (a *App) modelSelect(id string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	mv := a.modelPicker
-	if mv == nil || mv.item(id) == nil {
 		return
 	}
 	mv.selected = id
 	mv.effort = mv.defaultEffort(mv.item(id))
 	a.render()
-}
-
-// modelEffortPick applies the selected model with a clicked effort.
-func (a *App) modelEffortPick(effort string) {
-	a.mu.Lock()
-	mv := a.modelPicker
-	if mv == nil {
-		a.mu.Unlock()
-		return
-	}
-	sel := effectiveModelSelected(mv, filteredModels(mv))
-	a.mu.Unlock()
-	if sel != "" {
-		a.applyModelEffort(sel, effort)
-	}
 }
 
 // modelActivate applies the selected (or activated) model.
@@ -446,12 +497,11 @@ func (a *App) modelActivate(id string) {
 	}
 	if id == "" {
 		id = effectiveModelSelected(mv, filteredModels(mv))
-	} else if id != effectiveModelSelected(mv, filteredModels(mv)) {
-		if it := mv.item(id); it != nil {
-			mv.effort = mv.defaultEffort(it)
-		}
 	}
-	effort := mv.effort
+	effort := ""
+	if it := mv.item(id); it != nil {
+		effort = mv.defaultEffort(it)
+	}
 	a.mu.Unlock()
 	if id != "" {
 		a.applyModelEffort(id, effort)

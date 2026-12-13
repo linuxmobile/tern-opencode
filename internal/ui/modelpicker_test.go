@@ -46,25 +46,13 @@ func TestBuildModelOptionsSeparatesProviders(t *testing.T) {
 	}
 }
 
-func panelSuggestions(t *testing.T, mv *modelPickerView, h handlers) []ui.Suggestion {
+func panelPicker(t *testing.T, mv *modelPickerView, h handlers) ui.Picker {
 	t.Helper()
-	el := modelPanel(mv, h)
-	ov, ok := el.(ui.Overlay)
+	pk, ok := modelPickerPanel(mv, h).(ui.Picker)
 	if !ok {
-		t.Fatalf("panel = %T, want small anchored Overlay", el)
+		t.Fatalf("panel = %T, want ui.Picker sheet", modelPickerPanel(mv, h))
 	}
-	if ov.Anchor.IsZero() {
-		t.Fatal("panel must anchor to the model button")
-	}
-	nodes := ov.Children
-	if len(nodes) == 0 {
-		t.Fatal("panel has no children")
-	}
-	sug, ok := nodes[0].(ui.Suggestions)
-	if !ok {
-		t.Fatalf("panel body = %T, want Suggestions", nodes[0])
-	}
-	return sug.Items
+	return pk
 }
 
 func TestModelPanelSectionsAndEffortChips(t *testing.T) {
@@ -75,42 +63,85 @@ func TestModelPanelSectionsAndEffortChips(t *testing.T) {
 	if app.modelPicker == nil {
 		t.Fatal("panel did not open")
 	}
-	h := handlers{modelSelect: app.modelSelect, modelPick: app.modelActivate, modelEffort: app.modelEffortPick}
-	items := panelSuggestions(t, app.modelPicker, h)
-	var sections []string
-	for _, it := range items {
-		if len(it.ID) > 8 && it.ID[:8] == "section:" {
-			sections = append(sections, it.Text)
+	app.modelPicker.selReady = true
+	h := handlers{modelSelect: app.modelSelect, modelPick: app.modelActivate}
+	pk := panelPicker(t, app.modelPicker, h)
+	var groups []string
+	for _, o := range pk.Order {
+		if o.Group != "" {
+			groups = append(groups, o.Group)
 		}
 	}
-	want := []string{"Favorites", "Recent", "OpenCode", "OpenCode Go", "OpenRouter"}
-	if strings.Join(sections, ",") != strings.Join(want, ",") {
-		t.Fatalf("sections = %v, want Favorites, Recent, then providers separated", sections)
+	if len(groups) < 3 || groups[0] != "Favorites" || groups[1] != "Recent" {
+		t.Fatalf("groups = %v, want Favorites, Recent first, providers after (deduped)", groups)
 	}
-	// Navigate to the OpenRouter model and cycle effort with arrows semantics.
+	if len(pk.Scopes) != 4 {
+		t.Fatalf("scopes = %d, want All + 3 providers", len(pk.Scopes))
+	}
+	if len(pk.Current) != 1 || pk.Current[0] != "opencode-go/muse-ember-1.1-free" {
+		t.Fatalf("current = %v", pk.Current)
+	}
+	if pk.Selected != "opencode-go/muse-ember-1.1-free" {
+		t.Fatalf("selected = %q, want current model initially", pk.Selected)
+	}
 	app.modelSelect("openrouter/openai/gpt-x")
-	app.modelCycleEffort(1)
-	if app.modelPicker.effort == "" {
-		t.Fatal("effort cycle produced empty effort")
+	pk = panelPicker(t, app.modelPicker, h)
+	if pk.Selected != "openrouter/openai/gpt-x" {
+		t.Fatalf("selected after move = %q", pk.Selected)
 	}
-	preview := modelEffortPreview(app.modelPicker, h)
-	if len(preview) != 2 {
-		t.Fatalf("preview = %v", preview)
-	}
-	chips := preview[1].(ui.Row)
-	if len(chips.Children) == 0 {
-		t.Fatal("no effort chips for a variant model")
-	}
-	if btn, ok := chips.Children[0].(ui.Button); !ok || btn.Props["composerPart"] != "effort" {
-		t.Fatalf("effort chip marker = %+v", chips.Children[0])
-	}
-	// Filtering keeps provider matches together.
-	app.mu.Lock()
-	app.modelPicker.query = "openrouter"
+	// Scope rail filters to one provider.
+	app.modelSelect("opencode-go")
 	filtered := filteredModels(app.modelPicker)
+	for _, it := range filtered {
+		if it.ProviderID != "opencode-go" {
+			t.Fatalf("scope leaked %q", it.Value)
+		}
+	}
+	app.modelSelect("all")
+	app.mu.Lock()
+	app.modelPicker.query = "free go"
+	filtered = filteredModels(app.modelPicker)
 	app.mu.Unlock()
-	if len(filtered) != 1 || filtered[0].ProviderID != "openrouter" {
-		t.Fatalf("filtered = %+v", filtered)
+	if len(filtered) == 0 {
+		t.Fatal("multi-word filter 'free go' matched nothing")
+	}
+	for _, it := range filtered {
+		hay := strings.ToLower(it.Label + " " + it.Provider + " " + it.Value)
+		if !strings.Contains(hay, "free") || !strings.Contains(hay, "go") {
+			t.Fatalf("word filter kept %q without both words", it.Value)
+		}
+	}
+}
+
+func TestModelPanelLayerPrecedence(t *testing.T) {
+	app := pickerFixtureApp()
+	app.openModelPicker()
+	h := handlers{openModels: app.openModelPicker}
+	view := render(&app.model, nil, nil, app.modelPicker, true, h, nil)
+	nodes, ok := view.Layer.(tern.Nodes)
+	if !ok || len(nodes) == 0 {
+		t.Fatalf("layer = %T", view.Layer)
+	}
+	if _, ok := nodes[0].(ui.Picker); !ok {
+		t.Fatalf("layer[0] = %T, want model Picker sheet", nodes[0])
+	}
+}
+
+func TestModelMoveWalksDisplayOrder(t *testing.T) {
+	app := pickerFixtureApp()
+	app.histFavorites = []string{"opencode-go/muse-ember-1.1-free"}
+	app.histRecent = []string{"openrouter/openai/gpt-x"}
+	app.openModelPicker()
+	if app.modelPicker.selected != "opencode-go/muse-ember-1.1-free" {
+		t.Fatalf("initial selected = %q", app.modelPicker.selected)
+	}
+	app.modelMove(1)
+	if app.modelPicker.selected != "openrouter/openai/gpt-x" {
+		t.Fatalf("down from favorite = %q, want next display row (Recent first)", app.modelPicker.selected)
+	}
+	app.modelMove(-1)
+	if app.modelPicker.selected != "opencode-go/muse-ember-1.1-free" {
+		t.Fatalf("up back = %q", app.modelPicker.selected)
 	}
 }
 
@@ -175,19 +206,5 @@ func TestApplyModelEffortWithoutSessionQueues(t *testing.T) {
 	}
 	if len(app.histRecent) != 1 || app.histRecent[0] != "openrouter/openai/gpt-x" {
 		t.Fatalf("recent after apply = %v", app.histRecent)
-	}
-}
-
-func TestModelPanelLayerPrecedence(t *testing.T) {
-	app := pickerFixtureApp()
-	app.openModelPicker()
-	h := handlers{openModels: app.openModelPicker}
-	view := render(&app.model, nil, nil, app.modelPicker, true, h, nil)
-	nodes, ok := view.Layer.(tern.Nodes)
-	if !ok || len(nodes) == 0 {
-		t.Fatalf("layer = %T", view.Layer)
-	}
-	if _, ok := nodes[0].(ui.Overlay); !ok {
-		t.Fatalf("layer[0] = %T, want small anchored Overlay", nodes[0])
 	}
 }

@@ -48,6 +48,23 @@ func openDebug(path string) {
 	}
 }
 
+func openDebugDefault(dataDir string) {
+	if path := os.Getenv("TOPENCODE_DEBUG"); path != "" {
+		openDebug(path)
+		return
+	}
+	if dataDir == "" {
+		return
+	}
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(dataDir, "topencode-debug.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err == nil {
+		debugFile = f
+	}
+}
+
 // Options configure Run.
 type Options struct {
 	Version      string
@@ -172,7 +189,7 @@ type approvalAnswer struct {
 // Run starts the ACP client in the background and runs the surface loop
 // until the user quits or the input ends.
 func Run(ctx context.Context, sess *tern.Session, opts Options) error {
-	openDebug(os.Getenv("TOPENCODE_DEBUG"))
+	openDebugDefault(opts.DataDir)
 	debugf("run: cwd=%s bin=%s pane=%q data=%s", opts.Launch.CWD, opts.OpencodeBin, paneKey(), opts.DataDir)
 	app := &App{
 		opts:         opts,
@@ -289,7 +306,6 @@ func (a *App) renderLoop(ctx context.Context) {
 				openModels:   a.openModelPicker,
 				modelSelect:  a.modelSelect,
 				modelPick:    a.modelActivate,
-				modelEffort:  a.modelEffortPick,
 				sendNow:      func() { _ = a.submit() },
 				stopTurn:     a.cancelPrompt,
 				cycleMode:    a.cycleMode,
@@ -328,6 +344,10 @@ func (a *App) renderLoop(ctx context.Context) {
 			surface := a.surface
 			a.mu.Unlock()
 			_ = surface.Render(view)
+			if mv != nil && !mv.selReady {
+				mv.selReady = true
+				a.render()
+			}
 			if wantFocus {
 				_ = surface.Focus(composerFocusID)
 			}
@@ -1719,14 +1739,26 @@ func (a *App) handle(input tern.Input) error {
 	case tern.Key:
 		return a.onKey(ev)
 	case *tern.Send:
+		if a.hasPicker() || a.hasModelPicker() {
+			return nil
+		}
 		a.mu.Lock()
 		a.model.SetDraft(ev.Text)
 		a.mu.Unlock()
 		return a.submit()
 	case *tern.Edit:
 		a.mu.Lock()
+		if a.modelPicker != nil && strings.HasSuffix(ev.ID, ".model-search") {
+			a.modelPicker.query = ev.Text
+			a.modelPicker.selected = effectiveModelSelected(a.modelPicker, filteredModels(a.modelPicker))
+			a.mu.Unlock()
+			a.render()
+			return nil
+		}
 		if pq := a.frontQuestionLocked(); pq != nil && strings.HasSuffix(ev.ID, ".other") {
 			pq.other[strings.TrimSuffix(ev.ID, ".other")] = ev.Text
+		} else if (a.picker != nil || a.modelPicker != nil) && (ev.ID == composerID || strings.HasSuffix(ev.ID, "."+composerID)) {
+			// Keys belong to the open picker's search, not the draft.
 		} else {
 			a.model.Draft = ev.Text
 			a.model.Cursor = ev.Cursor
@@ -1746,6 +1778,14 @@ func (a *App) handle(input tern.Input) error {
 		a.mu.Lock()
 		a.checkoutShown = ev.Shown
 		a.mu.Unlock()
+		return nil
+	case *tern.Action:
+		debugf("action: act=%q item=%q value=%v id=%q", ev.Act, ev.Item, ev.Value, ev.ID)
+		if ev.Act == "scope" {
+			if id, ok := ev.Value.(string); ok {
+				a.modelSelect(id)
+			}
+		}
 		return nil
 	case *tern.Features:
 		debugf("features: %v", ev.Features)
@@ -1810,11 +1850,8 @@ func (a *App) onKey(k tern.Key) error {
 			a.modelMove(1)
 		case "enter":
 			a.modelActivate("")
-		case "right":
-			a.modelCycleEffort(1)
-		case "left":
-			a.modelCycleEffort(-1)
-		case "tab":
+		case "tab", "right", "left":
+			// Effort lives in the bar; panel keys only navigate.
 		case "f":
 			if ctrl {
 				a.toggleFavoriteSelected()

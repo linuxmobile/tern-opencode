@@ -109,7 +109,6 @@ type handlers struct {
 	openModels   func()
 	modelSelect  func(id string)
 	modelPick    func(id string)
-	modelEffort  func(id string)
 	sendNow      func()
 	stopTurn     func()
 	cycleMode    func()
@@ -589,7 +588,7 @@ func renderChild(m *Model, h handlers) tern.View {
 	return tern.View{Main: ui.Nodes(nodes...)}
 }
 
-func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handlers, ask bool) tern.Element {
+func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handlers, ask, readonly bool) tern.Element {
 	children := []tern.Element{}
 	if len(pending) > 0 {
 		chips := make([]tern.Element, 0, len(pending))
@@ -642,16 +641,13 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 					Cursor:      new(m.Cursor),
 					Placeholder: ui.T("Ask anything, / for commands, @ for context…"),
 					Sendable:    sendable,
+					Readonly:    readonly,
 				},
 				MaxLines: MaxDraftLines,
 			}),
 		},
 		barNode(m, h, sendable),
 	)
-	var tone ui.Tone
-	if m.Working {
-		tone = ui.TonePending
-	}
 	props := map[string]any{"composerPart": "composer"}
 	if ask {
 		props["ask"] = true
@@ -660,7 +656,6 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 		Common: ui.Common{
 			Key:   "composer-col",
 			Role:  "omp.editor",
-			Tone:  tone,
 			Props: props,
 		},
 		Children: ui.Nodes(children...),
@@ -882,12 +877,26 @@ func contextMeter(m *Model) tern.Element {
 // placeholder badge.
 func modelButton(m *Model, h handlers) []tern.Element {
 	if len(m.ModelOpts) == 0 {
-		return configSelect("omp.composer.model", m.Model, m.ModelOpts, h.setModel, true)
+		badgeLabel := shortModelLabel(m)
+		if badgeLabel == "" {
+			badgeLabel = "model"
+		}
+		return []tern.Element{ui.Badge{
+			Common: ui.Common{
+				Key:   "omp.composer.model",
+				Role:  "topencode.composer.model",
+				Title: "Model and effort",
+				Props: map[string]any{"composerPart": "model"},
+				OnClick: func(*tern.Action) {
+					if h.openModels != nil {
+						h.openModels()
+					}
+				},
+			},
+			Text: badgeLabel,
+		}}
 	}
 	label := shortModelLabel(m)
-	if len(m.EffortOpts) > 0 && m.Effort != "" {
-		label += " · " + variantTitle(m.Effort)
-	}
 	return []tern.Element{ui.Button{
 		Common: ui.Common{
 			Key:   "omp.composer.model",
@@ -912,6 +921,9 @@ func modelButton(m *Model, h handlers) []tern.Element {
 func barNode(m *Model, h handlers, sendable bool) tern.Element {
 	children := []tern.Element{plusButton(h)}
 	children = append(children, modelButton(m, h)...)
+	if len(m.EffortOpts) > 0 {
+		children = append(children, configSelect("omp.composer.effort", m.Effort, m.EffortOpts, h.setEffort, false)...)
+	}
 	children = append(children, configSelect("omp.composer.mode", m.Mode, m.ModeOpts, h.setMode, false)...)
 	children = append(children, ui.Text{Common: ui.Common{Key: "bar-spacer", Grow: 1}})
 	children = append(children, ui.Spinner{Common: ui.Common{Role: "omp.composer.working", Hidden: !m.Working}})
@@ -1075,50 +1087,8 @@ func resumePicker(rv *resumeView, h handlers) tern.Element {
 	}
 }
 
-// modelEffortPreview is the panel's below-list pane: the selected
-// model's effort chips, applied on click.
-func modelEffortPreview(mv *modelPickerView, h handlers) []tern.Element {
-	it := mv.item(effectiveModelSelected(mv, filteredModels(mv)))
-	if it == nil {
-		return nil
-	}
-	line := ui.Text{
-		Common: ui.Common{Key: "model-preview-line"},
-		Spans: []ui.Span{
-			{T: it.Label, S: "strong"},
-			{T: " · " + it.Provider, S: "muted"},
-		},
-		Wrap: ui.WrapNone,
-	}
-	if len(it.Efforts) == 0 {
-		return []tern.Element{line}
-	}
-	chips := make([]tern.Element, 0, len(it.Efforts))
-	for _, id := range it.Efforts {
-		id := id
-		variant := ui.ButtonQuiet
-		if id == mv.effort {
-			variant = ui.ButtonPrimary
-		}
-		chips = append(chips, ui.Button{
-			Common: ui.Common{
-				Key:   "effort-" + id,
-				Props: map[string]any{"composerPart": "effort"},
-				OnClick: func(*tern.Action) {
-					if h.modelEffort != nil {
-						h.modelEffort(id)
-					}
-				},
-			},
-			Text:    variantTitle(id),
-			Variant: variant,
-		})
-	}
-	return []tern.Element{line, ui.Row{Common: ui.Common{Key: "model-efforts"}, Gap: ui.GapSM, Wrap: true, Children: ui.Nodes(chips...)}}
-}
-
-// modelPanelDetail is one small-panel row's muted detail: the
-// effort word plus the price word.
+// modelPanelDetail is one panel row's muted detail: the effort
+// word plus the price word.
 func modelPanelDetail(mv *modelPickerView, it modelOption) string {
 	parts := []string{}
 	if it.Value == mv.current && mv.currentEffort != "" {
@@ -1131,106 +1101,206 @@ func modelPanelDetail(mv *modelPickerView, it modelOption) string {
 	} else if it.HasPrice {
 		parts = append(parts, fmt.Sprintf("$%g/$%g", it.PriceIn, it.PriceOut))
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, " \u00b7 ")
 }
 
-// modelPanel renders the small anchored model dropdown: search
-// head, grouped suggestions (Favorites, Recent, providers),
-// effort chips and key hints in the footer.
-func modelPanel(mv *modelPickerView, h handlers) tern.Element {
+// preferredSelected resolves the picker's Selected id. The first
+// frame after opening selects the first row; the next frame the
+// real selection, so the widget scrolls to it on change.
+func preferredSelected(mv *modelPickerView, filtered []modelOption) string {
+	if mv.selReady || len(filtered) == 0 {
+		return effectiveModelSelected(mv, filtered)
+	}
+	if ord := displayOrder(mv, filtered); len(ord) > 0 {
+		return ord[0]
+	}
+	return filtered[0].Value
+}
+
+// modelPickerPanel renders the model sheet in the layer: server-
+// style picker with scope rail (providers), grouped rows
+// (Favorites, Recent, providers), fact columns, current check,
+// and a preview line under the list. Native widget selection and
+// scrolling; no anchoring involved.
+func modelPickerPanel(mv *modelPickerView, h handlers) tern.Element {
 	filtered := filteredModels(mv)
 	byValue := make(map[string]modelOption, len(filtered))
-	for _, it := range filtered {
+	for _, it := range mv.items {
 		byValue[it.Value] = it
 	}
-	var items []ui.Suggestion
+	visible := make(map[string]bool, len(filtered))
+	for _, it := range filtered {
+		visible[it.Value] = true
+	}
+	var items []ui.PickerItem
+	var order []ui.OrderEntry
 	row := func(it modelOption) {
-		text := it.Label
-		if mv.isFavorite(it.Value) {
-			text += " \u2605"
+		facts := map[string]any{}
+		if it.Context > 0 {
+			facts["ctx"] = ui.T(shortContext(it.Context))
 		}
-		if it.Value == mv.current {
-			text += " \u2713"
+		if it.HasPrice {
+			if it.Free {
+				facts["price"] = ui.T("Free")
+			} else {
+				facts["price"] = ui.T(fmt.Sprintf("$%g/$%g", it.PriceIn, it.PriceOut))
+			}
 		}
-		items = append(items, ui.Suggestion{
+		var badges []ui.Chip
+		if it.Free {
+			badges = append(badges, ui.Chip{Text: "Free", Tone: ui.ToneSuccess})
+		}
+		detail := ""
+		if it.Value == mv.current && mv.currentEffort != "" {
+			detail = variantTitle(mv.currentEffort)
+		} else if len(it.Efforts) > 0 {
+			detail = "Default"
+		}
+		items = append(items, ui.PickerItem{
 			ID:     it.Value,
-			Text:   text,
-			Detail: modelPanelDetail(mv, it),
-			Icon:   ui.IconSparkle,
-			Keys:   []string{},
+			Label:  ui.T(it.Label),
+			Detail: ui.T(detail),
+			Badges: badges,
+			Facts:  facts,
+			Mark:   &ui.Face{Icon: ui.IconName("provider:" + it.ProviderID), Seed: it.ProviderID, Text: it.Provider},
 		})
+		order = append(order, ui.OrderEntry{ID: it.Value})
 	}
-	section := func(title string) {
-		items = append(items, ui.Suggestion{ID: "section:" + title, Text: title, Keys: []string{}})
+	section := func(title string, slots []modelOption) {
+		if len(slots) == 0 {
+			return
+		}
+		count := len(slots)
+		order = append(order, ui.OrderEntry{Group: title, Label: ui.T(title), Count: &count})
+		for _, it := range slots {
+			row(it)
+		}
 	}
-	favSeen := map[string]bool{}
 	var favs []modelOption
+	favSeen := map[string]bool{}
 	for _, v := range mv.favorites {
-		if it, ok := byValue[v]; ok {
+		if it, ok := byValue[v]; ok && visible[v] {
 			favs = append(favs, it)
 			favSeen[v] = true
 		}
 	}
-	if len(favs) > 0 {
-		section("Favorites")
-		for _, it := range favs {
-			row(it)
-		}
-	}
+	section("Favorites", favs)
 	var recs []modelOption
 	for _, v := range mv.recent {
 		if favSeen[v] {
 			continue
 		}
-		if it, ok := byValue[v]; ok {
+		if it, ok := byValue[v]; ok && visible[v] {
 			recs = append(recs, it)
 		}
 	}
-	if len(recs) > 0 {
-		section("Recent")
-		for _, it := range recs {
-			row(it)
-		}
+	section("Recent", recs)
+	shown := map[string]bool{}
+	for v := range favSeen {
+		shown[v] = true
+	}
+	for _, it := range recs {
+		shown[it.Value] = true
 	}
 	lastProvider := ""
+	var group []modelOption
+	flush := func() {
+		if len(group) > 0 {
+			section(group[0].Provider, group)
+			group = nil
+		}
+	}
 	for _, it := range filtered {
+		if shown[it.Value] {
+			continue
+		}
 		if it.ProviderID != lastProvider {
-			section(it.Provider)
+			flush()
 			lastProvider = it.ProviderID
 		}
-		row(it)
+		group = append(group, it)
 	}
-	head := "Search models"
-	if mv.query != "" {
-		head = mv.query
+	flush()
+
+	scope := mv.scope
+	if scope == "" {
+		scope = "all"
 	}
-	footChildren := modelEffortPreview(mv, h)
-	footChildren = append(footChildren, ui.Text{
-		Common: ui.Common{Key: "model-panel-hints"},
-		Spans:  []ui.Span{{T: "\u2191\u2193 navigate · \u2190\u2192 effort · Ctrl+F favorite · \u21b5 done", S: "dim"}},
-		Wrap:   ui.WrapNone,
-	})
-	return ui.Overlay{
-		Common: ui.Common{Key: "model-picker", Role: "topencode.model.picker"},
-		Anchor: ui.AtNode("dock.composer-col.bar.omp.composer.model", "above"),
-		Size:   ui.SizeMD,
-		Head:   ui.T(head),
-		Icon:   ui.IconSparkle,
-		Meta:   ui.T(fmt.Sprintf("%d of %d", len(filtered), len(mv.items))),
-		Foot: ui.Col{
-			Common:   ui.Common{Key: "model-panel-foot"},
-			Children: ui.Nodes(footChildren...),
-		},
-		Children: ui.Nodes(ui.Suggestions{
-			Common: ui.Common{
-				Key: "model-rows",
-				OnActivate: func(ev *tern.Activate) {
-					h.modelPick(ev.Item)
-				},
+	scopes := []ui.Scope{{ID: "all", Label: ui.T("All"), Mark: &ui.Face{Icon: ui.IconSparkle, Seed: "all", Text: "All"}}}
+	providerOrder := []string{}
+	providerName := map[string]string{}
+	providerCount := map[string]int{}
+	for _, it := range mv.items {
+		if _, ok := providerCount[it.ProviderID]; !ok {
+			providerOrder = append(providerOrder, it.ProviderID)
+			providerName[it.ProviderID] = it.Provider
+		}
+		providerCount[it.ProviderID]++
+	}
+	for _, pid := range providerOrder {
+		count := providerCount[pid]
+		scopes = append(scopes, ui.Scope{
+			ID:    pid,
+			Group: providerName[pid],
+			Label: ui.T(providerName[pid]),
+			Mark:  &ui.Face{Icon: ui.IconName("provider:" + pid), Seed: pid, Text: providerName[pid]},
+			Count: &count,
+		})
+	}
+
+	query := mv.query
+	total := len(mv.items)
+	var current []string
+	if mv.current != "" {
+		current = []string{mv.current}
+	}
+	preferred := effectiveModelSelected(mv, filtered)
+	previewLine := ui.Text{Common: ui.Common{Key: "model-preview-line"}}
+	if it := mv.item(preferred); it != nil {
+		previewLine.Spans = []ui.Span{
+			{T: it.Label, S: "strong"},
+			{T: " \u00b7 " + it.Provider, S: "muted"},
+		}
+	}
+	return ui.Picker{
+		PickerCommon: ui.PickerCommon{
+			Key:  "model-picker",
+			Role: "topencode.model.picker",
+			OnSelect: func(ev *tern.Select) {
+				h.modelSelect(ev.Item)
 			},
-			Variant: ui.SuggestRows,
-			Items:   items,
-		}),
+			OnActivate: func(ev *tern.Activate) {
+				h.modelPick(ev.Item)
+			},
+		},
+		Size:        ui.SizeMD,
+		Preview:     ui.PaneBelow,
+		Title:       ui.T("Model"),
+		Subtitle:    ui.T("effort in the bar"),
+		Icon:        ui.IconSparkle,
+		Query:       &query,
+		Placeholder: "Search models\u2026",
+		Noun:        "model",
+		Selected:    preferredSelected(mv, filtered),
+		Current:     current,
+		Total:       &total,
+		Items:       items,
+		Order:       order,
+		Scopes:      scopes,
+		Scope:       scope,
+		Columns: []ui.PickerColumn{
+			{ID: "ctx", Head: "Context"},
+			{ID: "price", Head: "$/M"},
+		},
+		Empty: ui.T("No models match"),
+		Children: ui.Nodes(
+			previewLine,
+			ui.Text{
+				Common: ui.Common{Key: "model-panel-hints"},
+				Spans:  []ui.Span{{T: "\u2191\u2193 navigate \u00b7 Ctrl+F favorite \u00b7 \u21b5 done", S: "dim"}},
+				Wrap:   ui.WrapNone,
+			},
+		),
 	}
 }
 
@@ -1299,7 +1369,7 @@ func render(m *Model, q *questionView, rv *resumeView, mv *modelPickerView, send
 	case rv != nil:
 		layer = resumePicker(rv, h)
 	case mv != nil:
-		layer = modelPanel(mv, h)
+		layer = modelPickerPanel(mv, h)
 	default:
 		if sug := fileSuggestions(m, h); sug != nil {
 			layer = popupOverlay("complete", sug)
@@ -1319,7 +1389,7 @@ func render(m *Model, q *questionView, rv *resumeView, mv *modelPickerView, send
 			dock = append(dock, hud)
 		}
 	}
-	dock = append(dock, composerNode(m, sendable, pending, h, q != nil))
+	dock = append(dock, composerNode(m, sendable, pending, h, q != nil, rv != nil || mv != nil))
 	view := tern.View{Main: main, Dock: ui.Nodes(dock...)}
 	if layer != nil {
 		view.Layer = ui.Nodes(layer)

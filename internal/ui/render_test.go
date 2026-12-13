@@ -224,12 +224,12 @@ func TestBarOrderSendAtRightNoUsageText(t *testing.T) {
 			}
 		}
 	}
-	want := "bar-plus,omp.composer.model,omp.composer.mode,bar-send"
+	want := "bar-plus,omp.composer.model,omp.composer.effort,omp.composer.mode,bar-send"
 	if strings.Join(keys, ",") != want {
 		t.Fatalf("bar order = %v, want %s", keys, want)
 	}
-	if modelLabel != "M · High" {
-		t.Fatalf("model button label = %q, want model · effort combined", modelLabel)
+	if modelLabel != "M" {
+		t.Fatalf("model button label = %q, want bare model (effort is its own select)", modelLabel)
 	}
 }
 
@@ -265,7 +265,7 @@ func TestComposerEditorFocusHandler(t *testing.T) {
 		plusPick:    func(string) {},
 		focusEditor: func(id string) { focusedID = id },
 	}
-	col, ok := composerNode(&Model{Dir: "/tmp/ws"}, true, nil, h, false).(ui.Col)
+	col, ok := composerNode(&Model{Dir: "/tmp/ws"}, true, nil, h, false, false).(ui.Col)
 	if !ok || len(col.Children) < 1 {
 		t.Fatal("composer node shape")
 	}

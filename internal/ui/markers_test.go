@@ -182,8 +182,8 @@ func TestComposerPartMarkers(t *testing.T) {
 	if parts["omp.composer.model"] != "model" {
 		t.Fatalf("bar parts = %v, want model marker on the model button", parts)
 	}
-	if v, ok := parts["omp.composer.effort"]; ok && v != nil {
-		t.Fatalf("effort part in bar = %v, want none (effort lives in the panel)", v)
+	if parts["omp.composer.effort"] != "effort" {
+		t.Fatalf("bar parts = %v, want effort marker on the effort select", parts)
 	}
 	if v, ok := parts["omp.composer.mode"]; ok && v != nil {
 		t.Fatalf("mode part = %v, want none", v)
@@ -192,12 +192,12 @@ func TestComposerPartMarkers(t *testing.T) {
 	if meter.Props["composerPart"] != "usage" {
 		t.Fatalf("meter props = %v", meter.Props)
 	}
-	staged := composerNode(m, true, []stagedAttachment{{Name: "a.png", Mime: "image/png", Data: []byte("x")}}, h, false).(ui.Col)
+	staged := composerNode(m, true, []stagedAttachment{{Name: "a.png", Mime: "image/png", Data: []byte("x")}}, h, false, false).(ui.Col)
 	row := staged.Children[0].(ui.Row)
 	if row.Props["composerPart"] != "attachments" {
 		t.Fatalf("staged props = %v", row.Props)
 	}
-	asking := composerNode(m, true, nil, h, true).(ui.Col)
+	asking := composerNode(m, true, nil, h, true, false).(ui.Col)
 	if asking.Props["composerPart"] != "composer" || asking.Props["ask"] != true {
 		t.Fatalf("ask composer props = %v", asking.Props)
 	}
