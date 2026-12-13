@@ -706,6 +706,22 @@ superseded ones get a strike-through note pointing at the replacement.
   answered by keyboard Enter (which calls `questionSubmit`
   directly) or from another client. It now routes to
   `questionSubmit`.
+
+## D36. Batch 8 filed upstream (tern-sdk #583–#590)
+
+- **Decision:** The native-audit's upstream asks are filed in
+  `stencil-hq/tern-sdk`: Go `ui.Picker` Anchor/Search/Modal
+  fields (#583), `ui.Image` overlay children (#584), kv
+  change subscription (#585), file-picker API (#586),
+  agent-block chooser entry for external programs (#587),
+  manifest prebuilt binaries (#588), `sf-work-shots`
+  extraction trigger clarification (#589), Picker
+  single-frame `Selected` adoption (#590). Until they land,
+  the `Props` workarounds (D31/D32), polls, spawn takeover,
+  and build-from-source stay as documented tradeoffs.
+- **Why:** Every remaining hack in the audit traces to one
+  of these eight gaps; centralizing them upstream keeps the
+  plugin's workaround surface explicit and shrinkable.
 - **Why:** The meter clamped to a permanent red 100% as
   cumulative input+cache grew past the window, and
   tern-opencode questions were unanswerable by mouse —
