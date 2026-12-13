@@ -3,30 +3,49 @@
 OpenCode, native in [Tern](https://docs.stencil.so/tern/guide/) — aiming
 for the same 1:1 treatment Tern gives its built-in agent `omp`.
 
-**Status: v0.1.0 scaffold.** The plugin loads in Tern and its palette
-commands open OpenCode chats (stock TUI for now). The native chat surface
-(`topencode`, a Go companion speaking the Tern Surface Protocol to
-`opencode acp`) lands next. Design: [`DOCS/`](DOCS/).
+Inside Tern, typing `opencode` opens a native chat surface: Tern draws the
+transcript, composer, tool cards and diffs itself, while a companion
+binary (`topencode`) drives a real `opencode acp` session. Everywhere
+else, `opencode` is the stock CLI, untouched.
+
+**Status: early.** The native surface covers chat, streaming replies and
+thoughts, tool cards with diffs, model/mode/effort chips and usage. In-place
+permission approvals, the question UI, attachments and resume are next.
+See [`DOCS/`](DOCS/) for the design.
 
 ## Requirements
 
 - [Tern](https://stencil.so/tern) with shell integration active
 - [OpenCode](https://opencode.ai/docs/) (`opencode`) signed in
+- Go 1.26+ on `PATH` for the first build (the plugin compiles its companion
+  once and caches it in Tern's plugin data)
 
-## Install (development)
+## Install
 
 ```sh
-git clone <this-repo> tern-opencode
-cd tern-opencode
-tern plugin link .
-tern plugin list   # opencode 0.1.0 ... ready
+tern plugin install github.com/linuxmobile/tern-opencode
 ```
 
-From the command palette, under **OpenCode**:
+For development:
 
-- **New Chat** — `opencode` in a new tab, in the focused pane's folder
-- **Split Chat** — same, split right
-- **Resume Last Chat** — `opencode --continue` in a new tab
+```sh
+git clone https://github.com/linuxmobile/tern-opencode
+cd tern-opencode
+tern plugin link .
+tern plugin list   # opencode ... ready
+```
+
+The companion builds in the background on first load; the status line
+shows **Building topencode…** until it is ready.
+
+## Use
+
+- Type `opencode` in any Tern pane: the native chat opens.
+- `opencode --plain`, `TERN_TSP=0 opencode`, or any non-chat subcommand
+  (`opencode run`, `opencode auth`, …) stays the stock CLI.
+- Palette (group **OpenCode**): **New Chat**, **Split Chat**, **Resume Last
+  Chat**, **Rebuild Companion**.
+- `topencode --help` shows the surface's own flags.
 
 ## Not this plugin
 
@@ -34,8 +53,7 @@ Quota lives in
 [tern-quotadeck](https://github.com/FR-HL/tern-quotadeck), project/history
 search in [tern-projects](https://github.com/thegeneralist01/tern-projects),
 and generic restart-resume for stock panes in
-[tern-agent-resume](https://github.com/Justar96/tern-agent-resume). This
-plugin owns the native surface, its shim, and resuming its own panes.
+[tern-agent-resume](https://github.com/Justar96/tern-agent-resume).
 
 ## License
 
