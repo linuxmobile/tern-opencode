@@ -236,14 +236,20 @@ superseded ones get a strike-through note pointing at the replacement.
   body, the shape the chat-capabilities protocol documents; entries
   carry `at`/`took` timing props on the program clock so fold-work
   times whole turns. Plans replace in place as one `checklist`
-  entry plus a dock HUD pill while unfinished.
+  entry plus a dock HUD pill while unfinished. The plan is derived
+  from `todowrite` tool calls (latest call wins, as upstream's own
+  clients do), because OpenCode's ACP emits no `plan` updates for
+  them; an ACP `plan` update, if a server sends one, feeds the same
+  entry. `todowrite` itself exists only with `experimental.todo:
+  true` in the user's OpenCode config (v2.2.0+, off by default;
+  D7: ours to document, never to write).
 - **Why:** The elements docs give each of these kinds the exact
   behaviour hand-rolled text was faking (fold timing from took,
   thought chaining and the md step rail, checklist local state).
   Verified live: fold heads sum real tool durations and step lines
-  show command targets; thoughts chain as rails. Plan updates could
-  not be elicited live (the current model exposes no todo tool over
-  ACP), so that path is unit-tested against the SDK type.
+  show command targets; thoughts chain as rails; with
+  `experimental.todo` on in an isolated workspace the checklist,
+  per-call targets and HUD pill all track `todowrite` calls.
 - **Rejected:** `trace` cards for thoughts (that kind is standalone
   reasoning with sources; it does not get thought chaining, the
   Fold-thinking switch, or the under-thought md rail);

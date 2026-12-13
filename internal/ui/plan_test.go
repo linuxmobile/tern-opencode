@@ -1,11 +1,41 @@
 package ui
 
 import (
+	"encoding/json"
 	"testing"
 
+	"github.com/linuxmobile/tern-opencode/internal/acp"
 	"github.com/stencil-hq/tern-sdk/go/tern"
 	"github.com/stencil-hq/tern-sdk/go/tern/ui"
 )
+
+func TestPlanDerivedFromTodowrite(t *testing.T) {
+	m := &Model{Dir: "/ws"}
+	apply := func(id, status, raw string) *Tool {
+		m.ApplyTool(acp.UpdateBody{
+			Kind: "tool_call_update", ToolCallID: id, Name: "todowrite", Status: status,
+			RawInput: json.RawMessage(raw),
+		})
+		return findToolIn(m, id)
+	}
+	first := apply("t1", "in_progress", `{"todos":[{"content":"Write hello.txt","status":"in_progress"},{"content":"Verify hello.txt","status":"pending"},{"content":"Report done","status":"pending"}]}`)
+	if first.Target != "3 todos · 0 done" {
+		t.Fatalf("target = %q", first.Target)
+	}
+	apply("t1", "completed", `{"todos":[{"content":"Write hello.txt","status":"completed"},{"content":"Verify hello.txt","status":"in_progress"},{"content":"Report done","status":"pending"}]}`)
+	plans := 0
+	for _, e := range m.Entries {
+		if e.Kind == EntryPlan {
+			plans++
+			if len(e.Plan) != 3 || e.Plan[0].Status != "completed" || e.Plan[1].Status != "in_progress" {
+				t.Fatalf("plan = %+v", e.Plan)
+			}
+		}
+	}
+	if plans != 1 {
+		t.Fatalf("plan entries = %d, want 1", plans)
+	}
+}
 
 func TestSetPlanReplacesInPlace(t *testing.T) {
 	m := &Model{}

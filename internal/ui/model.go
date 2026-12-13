@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
@@ -232,7 +233,9 @@ func (m *Model) ApplyTool(b acp.UpdateBody) {
 		}
 		tool.Status = b.Status
 	}
-	tool.deriveTarget(m, b)
+	if items := tool.deriveTarget(m, b); len(items) > 0 {
+		m.SetPlan(items)
+	}
 	if tool.DiffPath == "" && len(b.Locations) > 0 {
 		tool.DiffPath = b.Locations[0].Path
 	}
@@ -264,10 +267,35 @@ func (m *Model) ApplyTool(b acp.UpdateBody) {
 	}
 }
 
+// parseTodoList reads a todowrite call's todos array, if present.
+func parseTodoList(raw map[string]any) []planItem {
+	list, ok := raw["todos"].([]any)
+	if !ok {
+		return nil
+	}
+	items := make([]planItem, 0, len(list))
+	for _, entry := range list {
+		obj, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		content, _ := obj["content"].(string)
+		status, _ := obj["status"].(string)
+		if content != "" {
+			items = append(items, planItem{Text: content, Status: status})
+		}
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	return items
+}
+
 // deriveTarget folds raw input and locations into the head target,
-// its drawing kind, href and intent. A later update with richer
-// input replaces an earlier derivation.
-func (tool *Tool) deriveTarget(m *Model, b acp.UpdateBody) {
+// its drawing kind, href and intent, returning the plan items of a
+// todowrite call. A later update with richer input replaces an
+// earlier derivation.
+func (tool *Tool) deriveTarget(m *Model, b acp.UpdateBody) []planItem {
 	var raw map[string]any
 	if len(b.RawInput) > 0 {
 		_ = json.Unmarshal(b.RawInput, &raw)
@@ -283,8 +311,20 @@ func (tool *Tool) deriveTarget(m *Model, b acp.UpdateBody) {
 	if desc := str("description"); desc != "" {
 		tool.Intent = desc
 	}
+	var plan []planItem
+	if strings.EqualFold(tool.Name, "todowrite") {
+		plan = parseTodoList(raw)
+	}
 	target, kind := "", ""
 	switch {
+	case plan != nil:
+		done := 0
+		for _, it := range plan {
+			if it.Status == "completed" {
+				done++
+			}
+		}
+		target, kind = fmt.Sprintf("%d todos · %d done", len(plan), done), "text"
 	case str("command") != "":
 		target, kind = str("command"), "command"
 	case str("path", "filePath", "file_path", "filepath", "file") != "":
@@ -302,7 +342,7 @@ func (tool *Tool) deriveTarget(m *Model, b acp.UpdateBody) {
 		target, kind = b.Locations[0].Path, "path"
 	}
 	if target == "" {
-		return
+		return plan
 	}
 	tool.Target, tool.TargetKind = target, kind
 	switch kind {
@@ -319,6 +359,7 @@ func (tool *Tool) deriveTarget(m *Model, b acp.UpdateBody) {
 			tool.Href = target
 		}
 	}
+	return plan
 }
 
 // SetDraft replaces the composer text and puts the caret at its end.
