@@ -1,15 +1,17 @@
 package ui
 
 import (
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/stencil-hq/tern-sdk/go/tern/ui"
 )
 
-func TestWelcomeNode(t *testing.T) {
+func welcomeLockup(t *testing.T, h handlers) (ui.Row, ui.Col) {
+	t.Helper()
 	m := &Model{Dir: "/tmp/ws", Model: "opencode-go/free", Mode: "build", ContextUsed: 5, ContextSize: 100}
-	el := welcomeNode(m, handlers{suggest: func(string) {}, cycleMode: func() {}, version: "0.1.0"})
+	el := welcomeNode(m, h)
 	card, ok := el.(ui.Card)
 	if !ok {
 		t.Fatalf("welcome node type %T", el)
@@ -17,25 +19,91 @@ func TestWelcomeNode(t *testing.T) {
 	if card.Role != "omp.welcome" {
 		t.Fatalf("welcome role = %q", card.Role)
 	}
-	var sawSuggestions, sawLogo bool
+	lockup, ok := card.Children[0].(ui.Row)
+	if !ok || lockup.Role != "omp.welcome.lockup" {
+		t.Fatalf("lockup = %T role %q", card.Children[0], lockup.Role)
+	}
+	mark, ok := lockup.Children[1].(ui.Col)
+	if !ok || mark.Role != "omp.welcome.mark" {
+		t.Fatalf("mark = %T role %q", lockup.Children[1], mark.Role)
+	}
+	return lockup, mark
+}
+
+func TestWelcomeNodeLogoImage(t *testing.T) {
+	h := handlers{suggest: func(string) {}, cycleMode: func() {}, version: "0.1.0", logoBlob: "blob-1"}
+	lockup, mark := welcomeLockup(t, h)
+	img, ok := lockup.Children[0].(ui.Image)
+	if !ok {
+		t.Fatalf("logo type %T", lockup.Children[0])
+	}
+	if img.Role != "topencode.logo" || img.Blob != "blob-1" || img.W != 52 || img.H != 52 {
+		t.Fatalf("logo = %+v", img)
+	}
+	wordmark, ok := mark.Children[0].(ui.Text)
+	if !ok || wordmark.Role != "omp.welcome.wordmark" || len(wordmark.Spans) == 0 || wordmark.Spans[0].T != "OpenCode" {
+		t.Fatalf("wordmark = %+v", mark.Children[0])
+	}
+	version, ok := mark.Children[1].(ui.Text)
+	if !ok || version.Role != "omp.welcome.version" || len(version.Spans) == 0 || !strings.HasPrefix(version.Spans[0].T, "v0.1.0") {
+		t.Fatalf("version = %+v", mark.Children[1])
+	}
+}
+
+func TestWelcomeNodeLogoFallback(t *testing.T) {
+	h := handlers{suggest: func(string) {}, cycleMode: func() {}, version: "0.1.0"}
+	lockup, _ := welcomeLockup(t, h)
+	icon, ok := lockup.Children[0].(ui.Icon)
+	if !ok || icon.Name != ui.IconSparkle {
+		t.Fatalf("fallback logo = %T %+v", lockup.Children[0], lockup.Children[0])
+	}
+}
+
+func TestTranscriptWelcomeIsDirectCard(t *testing.T) {
+	nodes := transcript(&Model{Dir: "/tmp/ws"}, handlers{suggest: func(string) {}, cycleMode: func() {}})
+	if len(nodes) != 1 {
+		t.Fatalf("transcript nodes = %d", len(nodes))
+	}
+	card, ok := nodes[0].(ui.Card)
+	if !ok || card.Role != "omp.welcome" {
+		t.Fatalf("transcript[0] = %T role %q", nodes[0], card.Role)
+	}
+	var sawSuggestions bool
 	for _, child := range card.Children {
 		if _, ok := child.(ui.Suggestions); ok {
 			sawSuggestions = true
 		}
-		if col, ok := child.(ui.Col); ok {
-			for _, c := range col.Children {
-				if txt, ok := c.(ui.Text); ok {
-					for _, sp := range txt.Spans {
-						if sp.T == openCodeO {
-							sawLogo = true
-						}
-					}
-				}
-			}
-		}
 	}
-	if !sawSuggestions || !sawLogo {
-		t.Fatalf("welcome: suggestions=%v logo=%v", sawSuggestions, sawLogo)
+	if !sawSuggestions {
+		t.Fatal("welcome card missing suggestions")
+	}
+}
+
+func TestOpenCodeIconPNG(t *testing.T) {
+	if len(openCodeIconPNG) < 100000 {
+		t.Fatalf("icon bytes = %d", len(openCodeIconPNG))
+	}
+	if string(openCodeIconPNG[:4]) != "\x89PNG" {
+		t.Fatalf("icon magic = %q", openCodeIconPNG[:4])
+	}
+}
+
+func TestStylesCSS(t *testing.T) {
+	raw, err := os.ReadFile("../../styles.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	for _, want := range []string{
+		"data-surface='topencode.chat'",
+		"topencode.logo",
+		"omp-intro(",
+		"topencode-intro-clock",
+		"-stencil-time: 3600s",
+	} {
+		if !strings.Contains(css, want) {
+			t.Fatalf("styles.css missing %s", want)
+		}
 	}
 }
 

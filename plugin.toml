@@ -6,3 +6,4 @@ description = "OpenCode in Tern, on the way to a native surface like omp."
 icon = "sparkles"
 host = "host.luau"
 window = "window.luau"
+styles = ["styles.css"]

@@ -1,0 +1,79 @@
+.sf-region[data-surface='topencode.chat'] .sf-deco.sf-brand {
+	display: none;
+}
+
+.sf-region[data-surface='topencode.chat'] .sf-image[data-role='topencode.logo'] {
+	width: 52px;
+	height: 52px;
+	background: transparent;
+	box-shadow: none;
+	border: none;
+	border-radius: 12px;
+	overflow: hidden;
+	pointer-events: none;
+	flex: none;
+}
+
+.sf-region[data-surface='topencode.chat'] .sf-image[data-role='topencode.logo'] :is(.sf-img-frame, .sf-img-card, .sf-img-svg, img) {
+	width: 52px;
+	height: 52px;
+	display: block;
+	object-fit: contain;
+	background: transparent;
+	box-shadow: none;
+	border: none;
+}
+
+.sf-region[data-surface='topencode.chat'] .sf-row[data-role='topencode.welcome.meta'] {
+	justify-content: center;
+	align-items: center;
+	width: 100%;
+	max-width: 640px;
+	margin-top: 12px;
+	font: 13px/1.45 var(--sans);
+	color: var(--t3);
+}
+
+.sf-region[data-surface='topencode.chat'] [data-role='topencode.welcome.suggestions'] {
+	display: flex;
+	justify-content: center;
+	margin-top: 10px;
+}
+
+.sf-region[data-surface='topencode.chat']:not(.sf-chat-reader) .sf-card[data-role='omp.welcome'] {
+	position: relative;
+}
+
+.sf-region[data-surface='topencode.chat']:not(.sf-chat-reader) .sf-card[data-role='omp.welcome']::before {
+	content: '';
+	position: absolute;
+	left: -1200px;
+	right: -1200px;
+	top: -170px;
+	height: 300px;
+	z-index: -1;
+	pointer-events: none;
+	background-image: omp-intro(
+		var(--rd-intro, glyphs) band,
+		var(--t1),
+		light-dark(#d6259f, #ed4abf),
+		light-dark(#7a3fe6, #9b4dff),
+		light-dark(#0f9fb5, #5ad8e6),
+		#3b6cff
+	);
+	background-size: 100% 100%;
+	background-repeat: no-repeat;
+	animation: topencode-intro-clock 3600s steps(36000) infinite;
+}
+
+@keyframes topencode-intro-clock {
+	to {
+		-stencil-time: 3600s;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sf-region[data-surface='topencode.chat']:not(.sf-chat-reader) .sf-card[data-role='omp.welcome']::before {
+		animation: none;
+	}
+}

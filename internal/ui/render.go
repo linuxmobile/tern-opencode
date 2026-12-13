@@ -53,6 +53,7 @@ type handlers struct {
 	stopTurn    func()
 	cycleMode   func()
 	version     string
+	logoBlob    string
 }
 
 // attachmentNode renders one sent attachment as a tile or chip.
@@ -298,14 +299,27 @@ func welcomeNode(m *Model, h handlers) tern.Element {
 			{ID: "Run the tests and fix any failures.", Text: "Run the tests"},
 		},
 	}
-	lockup := ui.Col{
-		Common: ui.Common{Key: "lockup", Role: "omp.welcome.mark"},
-		Align:  ui.AlignCenter,
-		Gap:    ui.GapXS,
+	var logoNode tern.Element
+	if h.logoBlob != "" {
+		logoNode = ui.Image{
+			Common: ui.Common{Key: "logo", Role: "topencode.logo"},
+			Blob:   h.logoBlob,
+			Alt:    "OpenCode",
+			W:      52,
+			H:      52,
+		}
+	} else {
+		logoNode = ui.Icon{
+			Common: ui.Common{Key: "logo", Tone: ui.ToneAccent},
+			Name:   ui.IconSparkle,
+		}
+	}
+	brandCol := ui.Col{
+		Common: ui.Common{Key: "mark", Role: "omp.welcome.mark"},
 		Children: ui.Nodes(
 			ui.Text{
-				Common: ui.Common{Key: "logo", Tone: ui.ToneAccent},
-				Spans:  []ui.Span{{T: openCodeO, S: "mono"}},
+				Common: ui.Common{Key: "wordmark", Role: "omp.welcome.wordmark"},
+				Spans:  []ui.Span{{T: "OpenCode", S: "strong"}},
 				Wrap:   ui.WrapNone,
 			},
 			ui.Text{
@@ -315,11 +329,16 @@ func welcomeNode(m *Model, h handlers) tern.Element {
 			},
 		),
 	}
+	lockup := ui.Row{
+		Common:   ui.Common{Key: "lockup", Role: "omp.welcome.lockup"},
+		Align:    ui.AlignCenter,
+		Gap:      ui.GapMD,
+		Children: ui.Nodes(logoNode, brandCol),
+	}
 	return ui.Card{
 		Common: ui.Common{Key: "welcome", Role: "omp.welcome"},
 		Children: ui.Nodes(
 			lockup,
-			ui.Spacer{Common: ui.Common{Key: "gap1"}, Size: ui.GapSM},
 			ui.Row{
 				Common:   ui.Common{Key: "meta", Role: "topencode.welcome.meta"},
 				Align:    ui.AlignCenter,
@@ -327,7 +346,6 @@ func welcomeNode(m *Model, h handlers) tern.Element {
 				Wrap:     true,
 				Children: ui.Nodes(meta...),
 			},
-			ui.Spacer{Common: ui.Common{Key: "gap2"}, Size: ui.GapSM},
 			suggestions,
 		),
 	}
@@ -335,15 +353,7 @@ func welcomeNode(m *Model, h handlers) tern.Element {
 
 func transcript(m *Model, h handlers) []tern.Element {
 	if len(m.Entries) == 0 {
-		return []tern.Element{
-			ui.Spacer{Common: ui.Common{Key: "welcome-top", Grow: 1}, Size: ui.GapLG},
-			ui.Col{
-				Common:   ui.Common{Key: "welcome-col"},
-				Align:    ui.AlignCenter,
-				Children: ui.Nodes(welcomeNode(m, h)),
-			},
-			ui.Spacer{Common: ui.Common{Key: "welcome-bottom", Grow: 1}, Size: ui.GapLG},
-		}
+		return []tern.Element{welcomeNode(m, h)}
 	}
 	nodes := make([]tern.Element, 0, len(m.Entries))
 	for i, e := range m.Entries {

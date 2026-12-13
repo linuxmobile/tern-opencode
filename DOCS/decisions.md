@@ -120,3 +120,27 @@ superseded ones get a strike-through note pointing at the replacement.
   repo with no release pipeline. Its known cost — Go required at install,
   first-launch latency, stamp correctness — is managed by the stamp design
   in `architecture.md` and the stock fallback while building.
+
+## D11. Welcome screen: omp anatomy, OpenCode PNG mark, built-in intro art
+
+- **Decision:** The empty-transcript welcome is a bare `omp.welcome` card
+  direct in `main` (no wrapper/spacers): `omp.welcome.lockup` row with
+  the embedded OpenCode PNG (`internal/ui/assets/icon.png`, upstream
+  `packages/desktop/icons/prod/icon.png`, MIT) as a `topencode.logo`
+  image blob beside an `omp.welcome.mark` column (40px wordmark +
+  version), then the meta row and suggestions. `styles.css` (manifest)
+  scopes the logo/meta/suggestions, hides the omp brand deco, and adds
+  an `omp-intro(... band)` animated glyph/braille layer for non-Reader
+  skins; Reader gets Tern's built-in slot band/burst for free.
+- **Why:** Tern's fresh/compact welcome and intro rules key on the card
+  being a direct `main` child with that role anatomy and on
+  `[data-role='omp.welcome']:has(.sf-slot)`; the previous wrapper
+  column defeated them (no animated ASCII/glyph backdrop, no seating).
+  `plugin.toml` `icon` and `tern.chrome.program_icon` accept only named
+  Tern icons (unknown -> `puzzle` / raised), so the PNG cannot be the
+  tab/plugin icon; it is the welcome mark instead, tabs keep
+  `sparkles`.
+- **Rejected:** text block-letter `O` as the mark (clipped by the 52px
+  lockup, no brand recognition); copying tern-agy's rainbow `A` SVG
+  (Antigravity's mark); CSS-repainting tab tiles with the PNG
+  (fragile against tile DOM, unrequested once the welcome carries it).

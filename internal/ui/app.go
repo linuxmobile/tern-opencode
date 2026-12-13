@@ -97,6 +97,7 @@ type App struct {
 	shellSeq      int
 	lastDraft     string
 	lastTitle     string
+	logoBlob      string
 }
 
 type pendingQuestion struct {
@@ -160,6 +161,9 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 	go app.startClient(ctx)
 	go app.loadFiles()
 
+	if id, err := sess.Blob(openCodeIconPNG, "image/png"); err == nil {
+		app.logoBlob = id
+	}
 	sf, err := sess.Open(tern.SurfaceOptions{
 		Mode:  tern.Inline,
 		Title: "OpenCode · " + filepath.Base(app.cwd),
@@ -233,6 +237,7 @@ func (a *App) renderLoop(ctx context.Context) {
 				stopTurn:    a.cancelPrompt,
 				cycleMode:   a.cycleMode,
 				version:     a.opts.Version,
+				logoBlob:    a.logoBlob,
 			}
 			view := render(&a.model, qv, pv, a.sendable && qv == nil && pv == nil, h, pending)
 			var childView tern.View

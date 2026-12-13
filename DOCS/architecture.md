@@ -148,9 +148,11 @@ context meter) / `layer` (pickers, questions). Transcript nodes carry both
 `chatPart`/`composerPart` markers — omp proves the roles, the plugin docs
 prove the markers; the spike confirms folding with both. `sendable` is
 true only once the ACP session is attached and the submit queue is live;
-before that Tern retains pending prompts. Styling is one scoped
-stylesheet shipped as a plugin style (`[data-surface='topencode.chat']`),
-no runtime injection. OSC 7501 reports `working`, `blocked` (with
+before that Tern retains pending prompts. The empty transcript is a bare
+`omp.welcome` card direct in `main` (PNG logo blob + wordmark/version
+lockup, meta row, suggestions; see D11). Styling is the manifest
+`styles.css` scoped to `[data-surface='topencode.chat']` plus the small
+program sheet sent at open; no runtime injection beyond that. OSC 7501 reports `working`, `blocked` (with
 `kind=permission|question`), `done`, `error`, `idle`, is probed before
 use, and is cleared on exit. Features declared at connect: `edit`,
 `undo`, `send`.
