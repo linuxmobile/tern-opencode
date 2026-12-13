@@ -26,6 +26,14 @@ func toolStatus(status string) ui.RunState {
 	}
 }
 
+// handlers are the app callbacks a rendered view routes events to.
+type handlers struct {
+	approve func(toolID, act, scope string)
+	change  func(item string, value any)
+	act     func(act, item string, values map[string]any)
+	selectQ func(item string)
+}
+
 func scopeValue(v any) string {
 	s, _ := v.(string)
 	return s
@@ -190,10 +198,55 @@ func shortTokens(n int) string {
 	}
 }
 
-func render(m *Model, sendable bool, onApproval func(toolID, act, scope string)) tern.View {
-	main := ui.Nodes(transcript(m, onApproval)...)
-	dock := ui.Nodes(composerNode(m, sendable))
-	return tern.View{Main: main, Dock: dock}
+func questionsNode(q *questionView, h handlers) tern.Element {
+	items := make([]ui.Question, 0, len(q.items))
+	children := []tern.Element{}
+	for _, it := range q.items {
+		item := ui.Question{ID: it.ID, Prompt: it.Prompt, Description: it.Description, Multi: it.Multi}
+		for _, c := range it.Choices {
+			item.Choices = append(item.Choices, ui.Choice{Value: c.Value, Label: c.Label, Detail: c.Detail})
+		}
+		if it.HasOther {
+			item.Other = &ui.Other{Placeholder: "Another answer…"}
+			children = append(children, ui.Input{
+				Common: ui.Common{Key: it.ID + ".other"},
+				Field:  ui.Field{Text: q.other[it.ID], Placeholder: ui.T("Another answer…")},
+			})
+		}
+		items = append(items, item)
+	}
+	return ui.Questions{
+		Common: ui.Common{
+			Key: "questions",
+			OnChange: func(ev *tern.Change) {
+				h.change(ev.Item, ev.Value)
+			},
+			OnAction: map[string]func(*tern.Action){
+				"next":   func(ev *tern.Action) { h.act("next", ev.Item, map[string]any(ev.Values)) },
+				"back":   func(ev *tern.Action) { h.act("back", ev.Item, map[string]any(ev.Values)) },
+				"skip":   func(ev *tern.Action) { h.act("skip", ev.Item, map[string]any(ev.Values)) },
+				"submit": func(ev *tern.Action) { h.act("submit", ev.Item, map[string]any(ev.Values)) },
+			},
+			OnSelect: func(ev *tern.Select) {
+				h.selectQ(ev.Item)
+			},
+		},
+		Items:    items,
+		Step:     q.step,
+		Answers:  q.answers,
+		Submit:   "Send",
+		Children: children,
+	}
+}
+
+func render(m *Model, q *questionView, sendable bool, h handlers) tern.View {
+	main := ui.Nodes(transcript(m, h.approve)...)
+	dock := []tern.Element{}
+	if q != nil {
+		dock = append(dock, questionsNode(q, h))
+	}
+	dock = append(dock, composerNode(m, sendable))
+	return tern.View{Main: main, Dock: ui.Nodes(dock...)}
 }
 
 func usageNotice(res *acp.PromptResult) string {

@@ -41,6 +41,23 @@ type Tool struct {
 	Approved   string
 }
 
+// Choice is one option of a question.
+type Choice struct {
+	Value  string
+	Label  string
+	Detail string
+}
+
+// QuestionPrompt is one question of a pending elicitation form.
+type QuestionPrompt struct {
+	ID          string
+	Prompt      string
+	Description string
+	Choices     []Choice
+	Multi       bool
+	HasOther    bool
+}
+
 // Entry is one transcript block.
 type Entry struct {
 	Kind      string

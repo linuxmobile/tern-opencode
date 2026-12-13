@@ -61,6 +61,56 @@ func TestResolveApproval(t *testing.T) {
 	}
 }
 
+func TestQuestionFlow(t *testing.T) {
+	app := testApp()
+	pq := &pendingQuestion{
+		items: []QuestionPrompt{
+			{ID: "color", Prompt: "Color", Choices: []Choice{{Value: "red"}, {Value: "blue"}}, HasOther: true},
+			{ID: "size", Prompt: "Size", Choices: []Choice{{Value: "s"}, {Value: "l"}}},
+		},
+		answers: map[string]any{},
+		other:   map[string]string{},
+		answer:  make(chan questionAnswer, 1),
+	}
+	app.questions = append(app.questions, pq)
+
+	app.questionPick(1)
+	app.questionSetAnswer("size", "l")
+	app.questionAction("next", "", nil)
+	if pq.step != 1 {
+		t.Fatalf("step = %d, want 1", pq.step)
+	}
+	pq.other["color"] = "teal"
+	app.questionSubmit()
+
+	select {
+	case ans := <-pq.answer:
+		if ans.declined {
+			t.Fatal("declined")
+		}
+		if ans.content["color"] != "blue" || ans.content["size"] != "l" || ans.content["color_custom"] != "teal" {
+			t.Fatalf("content = %v", ans.content)
+		}
+	default:
+		t.Fatal("no answer delivered")
+	}
+}
+
+func TestQuestionDecline(t *testing.T) {
+	app := testApp()
+	pq := &pendingQuestion{answers: map[string]any{}, other: map[string]string{}, answer: make(chan questionAnswer, 1)}
+	app.questions = append(app.questions, pq)
+	app.questionDecline()
+	select {
+	case ans := <-pq.answer:
+		if !ans.declined {
+			t.Fatal("not declined")
+		}
+	default:
+		t.Fatal("no answer delivered")
+	}
+}
+
 func TestCancelApprovals(t *testing.T) {
 	app := testApp()
 	ap := &pendingApproval{toolCallID: "call_1", answer: make(chan approvalAnswer, 1)}

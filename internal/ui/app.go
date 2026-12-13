@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -65,10 +67,36 @@ type App struct {
 	renderCh  chan struct{}
 	model     Model
 	approvals []*pendingApproval
+	questions []*pendingQuestion
 	sendable  bool
 	prompting bool
 	lastDraft string
 	lastTitle string
+}
+
+type pendingQuestion struct {
+	message string
+	items   []QuestionPrompt
+	answers map[string]any
+	other   map[string]string
+	step    int
+	answer  chan questionAnswer
+}
+
+type questionAnswer struct {
+	content  map[string]any
+	declined bool
+}
+
+type questionView struct {
+	items   []QuestionPrompt
+	answers map[string]any
+	other   map[string]string
+	step    int
+}
+
+func (pq *pendingQuestion) view() *questionView {
+	return &questionView{items: pq.items, answers: pq.answers, other: pq.other, step: pq.step}
 }
 
 type pendingApproval struct {
@@ -128,7 +156,16 @@ func (a *App) renderLoop(ctx context.Context) {
 				continue
 			}
 			a.mu.Lock()
-			view := render(&a.model, a.sendable, a.resolveApproval)
+			var qv *questionView
+			if pq := a.frontQuestionLocked(); pq != nil {
+				qv = pq.view()
+			}
+			view := render(&a.model, qv, a.sendable && qv == nil, handlers{
+				approve: a.resolveApproval,
+				change:  a.questionSetAnswer,
+				act:     a.questionAction,
+				selectQ: a.questionSelect,
+			})
 			title := a.model.Title
 			changed := title != "" && title != a.lastTitle
 			if changed {
@@ -345,6 +382,149 @@ func (a *App) frontApproval(act, scope string) bool {
 	return true
 }
 
+func (a *App) frontQuestionLocked() *pendingQuestion {
+	if len(a.questions) == 0 {
+		return nil
+	}
+	return a.questions[0]
+}
+
+func (a *App) frontQuestion() *pendingQuestion {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.frontQuestionLocked()
+}
+
+func (a *App) questionSetAnswer(item string, value any) {
+	a.mu.Lock()
+	if pq := a.frontQuestionLocked(); pq != nil {
+		pq.answers[item] = value
+	}
+	a.mu.Unlock()
+	a.render()
+}
+
+func (a *App) questionPick(index int) {
+	a.mu.Lock()
+	pq := a.frontQuestionLocked()
+	if pq != nil && pq.step < len(pq.items) {
+		item := pq.items[pq.step]
+		if index >= 0 && index < len(item.Choices) {
+			pq.answers[item.ID] = item.Choices[index].Value
+		}
+	}
+	a.mu.Unlock()
+	a.render()
+}
+
+func (a *App) questionAction(act, item string, values map[string]any) {
+	a.mu.Lock()
+	pq := a.frontQuestionLocked()
+	if pq == nil {
+		a.mu.Unlock()
+		return
+	}
+	for k, v := range values {
+		pq.answers[k] = v
+	}
+	if item != "" {
+		for i, it := range pq.items {
+			if it.ID == item {
+				pq.step = i
+				break
+			}
+		}
+	}
+	switch act {
+	case "next":
+		if pq.step < len(pq.items)-1 {
+			pq.step++
+		}
+	case "back":
+		if pq.step > 0 {
+			pq.step--
+		}
+	case "skip":
+		if pq.step < len(pq.items)-1 {
+			pq.step++
+		}
+	case "submit":
+	}
+	a.mu.Unlock()
+	a.render()
+}
+
+func (a *App) questionSelect(item string) {
+	a.mu.Lock()
+	if pq := a.frontQuestionLocked(); pq != nil {
+		for i, it := range pq.items {
+			if it.ID == item {
+				pq.step = i
+				break
+			}
+		}
+	}
+	a.mu.Unlock()
+	a.render()
+}
+
+// questionSubmit answers the front question with every collected answer.
+func (a *App) questionSubmit() {
+	a.mu.Lock()
+	pq := a.frontQuestionLocked()
+	if pq == nil {
+		a.mu.Unlock()
+		return
+	}
+	content := map[string]any{}
+	for _, it := range pq.items {
+		if v, ok := pq.answers[it.ID]; ok {
+			content[it.ID] = v
+		}
+		if txt := pq.other[it.ID]; txt != "" {
+			content[it.ID+"_custom"] = txt
+		}
+	}
+	a.mu.Unlock()
+	select {
+	case pq.answer <- questionAnswer{content: content}:
+	default:
+	}
+	a.render()
+}
+
+// questionDecline cancels the front question.
+func (a *App) questionDecline() {
+	pq := a.frontQuestion()
+	if pq == nil {
+		return
+	}
+	select {
+	case pq.answer <- questionAnswer{declined: true}:
+	default:
+	}
+	a.render()
+}
+
+func (a *App) hasQuestion() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.questions) > 0
+}
+
+func (a *App) cancelQuestions() {
+	a.mu.Lock()
+	pending := a.questions
+	a.questions = nil
+	a.mu.Unlock()
+	for _, pq := range pending {
+		select {
+		case pq.answer <- questionAnswer{declined: true}:
+		default:
+		}
+	}
+}
+
 func (a *App) hasApprovals() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -440,25 +620,74 @@ func (a *App) onReverse(method string, params json.RawMessage) (any, error) {
 			Message         string `json:"message"`
 			RequestedSchema struct {
 				Properties map[string]struct {
-					Enum []string `json:"enum"`
-					Type string   `json:"type"`
+					Title       string   `json:"title"`
+					Description string   `json:"description"`
+					Enum        []string `json:"enum"`
+					Type        string   `json:"type"`
+					OneOf       []struct {
+						Const       string `json:"const"`
+						Title       string `json:"title"`
+						Description string `json:"description"`
+					} `json:"oneOf"`
 				} `json:"properties"`
 			} `json:"requestedSchema"`
 		}
 		_ = json.Unmarshal(params, &req)
-		if !a.opts.Launch.Auto {
-			a.notice("question declined (no question UI yet): " + req.Message)
-			return acp.ElicitationDecline(), nil
+		pq := &pendingQuestion{
+			message: req.Message,
+			answers: map[string]any{},
+			other:   map[string]string{},
+			answer:  make(chan questionAnswer, 1),
 		}
-		content := map[string]any{}
-		for k, spec := range req.RequestedSchema.Properties {
-			if len(spec.Enum) > 0 {
-				content[k] = spec.Enum[0]
-			} else if spec.Type == "string" {
-				content[k] = ""
+		props := req.RequestedSchema.Properties
+		for key, spec := range props {
+			if strings.HasSuffix(key, "_custom") {
+				continue
+			}
+			item := QuestionPrompt{
+				ID:          key,
+				Prompt:      spec.Title,
+				Description: spec.Description,
+				HasOther:    props[key+"_custom"].Type != "",
+			}
+			if item.Prompt == "" {
+				item.Prompt = key
+			}
+			for _, o := range spec.OneOf {
+				item.Choices = append(item.Choices, Choice{Value: o.Const, Label: o.Title, Detail: o.Description})
+			}
+			for _, v := range spec.Enum {
+				item.Choices = append(item.Choices, Choice{Value: v, Label: v})
+			}
+			pq.items = append(pq.items, item)
+		}
+		if a.opts.Launch.Auto {
+			content := map[string]any{}
+			for _, item := range pq.items {
+				if len(item.Choices) > 0 {
+					content[item.ID] = item.Choices[0].Value
+				}
+			}
+			return acp.ElicitationAccept(content), nil
+		}
+		a.mu.Lock()
+		a.questions = append(a.questions, pq)
+		a.mu.Unlock()
+		a.render()
+		ans := <-pq.answer
+		a.mu.Lock()
+		for i, q := range a.questions {
+			if q == pq {
+				a.questions = append(a.questions[:i], a.questions[i+1:]...)
+				break
 			}
 		}
-		return acp.ElicitationAccept(content), nil
+		a.mu.Unlock()
+		a.render()
+		if ans.declined {
+			return acp.ElicitationDecline(), nil
+		}
+		return acp.ElicitationAccept(ans.content), nil
 	case "fs/read_text_file":
 		var req struct {
 			Path string `json:"path"`
@@ -553,8 +782,12 @@ func (a *App) handle(input tern.Input) error {
 		return a.submit()
 	case *tern.Edit:
 		a.mu.Lock()
-		a.model.Draft = ev.Text
-		a.model.Cursor = ev.Cursor
+		if pq := a.frontQuestionLocked(); pq != nil && strings.HasSuffix(ev.ID, ".other") {
+			pq.other[strings.TrimSuffix(ev.ID, ".other")] = ev.Text
+		} else {
+			a.model.Draft = ev.Text
+			a.model.Cursor = ev.Cursor
+		}
 		a.mu.Unlock()
 		a.render()
 	case *tern.Undo:
@@ -564,6 +797,7 @@ func (a *App) handle(input tern.Input) error {
 		a.render()
 	case *tern.Gone:
 		a.cancelApprovals()
+		a.cancelQuestions()
 		return tern.ErrStop
 	}
 	return nil
@@ -584,6 +818,32 @@ func (a *App) onKey(k tern.Key) error {
 			a.frontApproval("always", "always")
 		case "n", "escape":
 			a.frontApproval("deny", "")
+		}
+		return nil
+	}
+
+	if a.hasQuestion() {
+		if n, err := strconv.Atoi(name); err == nil && n >= 1 && n <= 9 {
+			a.questionPick(n - 1)
+			return nil
+		}
+		switch name {
+		case "enter":
+			a.mu.Lock()
+			pq := a.frontQuestionLocked()
+			last := pq != nil && pq.step >= len(pq.items)-1
+			a.mu.Unlock()
+			if last {
+				a.questionSubmit()
+			} else {
+				a.questionAction("next", "", nil)
+			}
+		case "escape":
+			a.questionDecline()
+		case "right", "tab":
+			a.questionAction("next", "", nil)
+		case "left":
+			a.questionAction("back", "", nil)
 		}
 		return nil
 	}
