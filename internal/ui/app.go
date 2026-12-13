@@ -19,7 +19,8 @@ import (
 // Launch is what the command line asked the surface to do.
 type Launch struct {
 	CWD      string
-	Sessions []string
+	Session  string
+	Continue bool
 	Auto     bool
 }
 
@@ -204,6 +205,36 @@ func (a *App) startClient(ctx context.Context) {
 	a.started <- client
 	a.mu.Lock()
 	a.sendable = true
+	a.mu.Unlock()
+	a.render()
+	a.attach(ctx, client)
+}
+
+// attach opens the session the command line named, or the latest one here.
+func (a *App) attach(ctx context.Context, client *acp.Client) {
+	l := a.opts.Launch
+	if l.Session == "" && !l.Continue {
+		return
+	}
+	id := l.Session
+	if id == "" {
+		sessions, _, err := client.ListSessions(ctx, a.cwd, "")
+		if err != nil || len(sessions) == 0 {
+			return
+		}
+		id = sessions[0].ID
+	}
+	debugf("attach: load %s", id)
+	a.setSession(id)
+	opts, err := client.LoadSession(ctx, id, a.cwd, nil)
+	if err != nil {
+		debugf("attach: load error: %v", err)
+		a.notice("could not resume " + id + ": " + err.Error())
+		a.setSession("")
+		return
+	}
+	a.mu.Lock()
+	a.applyConfig(opts)
 	a.mu.Unlock()
 	a.render()
 }

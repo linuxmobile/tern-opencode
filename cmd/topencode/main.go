@@ -36,7 +36,15 @@ var errNativeUnavailable = errors.New("native surface not built yet")
 // reports errNativeUnavailable and the caller execs the stock CLI.
 func runNative(args []string) error {
 	cwd, _ := os.Getwd()
-	launch := ui.Launch{CWD: cwd, Auto: hasFlag(args, "--auto")}
+	launch := ui.Launch{
+		CWD:      cwd,
+		Auto:     hasFlag(args, "--auto"),
+		Continue: hasFlag(args, "--continue") || hasFlag(args, "-c"),
+	}
+	if id, ok := flagValue(args, "--session", "-s"); ok {
+		launch.Session = id
+		launch.Continue = false
+	}
 	if dir, ok := trailingDir(args); ok {
 		launch.CWD = dir
 	}
@@ -68,6 +76,26 @@ func runNative(args []string) error {
 		return err
 	}
 	return nil
+}
+
+// flagValue returns the value of the first of flags present, as `flag value`
+// or `flag=value`.
+func flagValue(args []string, flags ...string) (string, bool) {
+	for i := 0; i < len(args); i++ {
+		tok := args[i]
+		if tok == "--" {
+			return "", false
+		}
+		for _, flag := range flags {
+			if tok == flag && i+1 < len(args) {
+				return args[i+1], true
+			}
+			if strings.HasPrefix(tok, flag+"=") {
+				return strings.TrimPrefix(tok, flag+"="), true
+			}
+		}
+	}
+	return "", false
 }
 
 func hasFlag(args []string, flag string) bool {

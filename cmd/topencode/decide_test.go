@@ -107,6 +107,27 @@ func TestDecide(t *testing.T) {
 	})
 }
 
+func TestFlagValue(t *testing.T) {
+	cases := []struct {
+		args  []string
+		want  string
+		found bool
+	}{
+		{[]string{"-s", "ses_1"}, "ses_1", true},
+		{[]string{"--session=ses_2"}, "ses_2", true},
+		{[]string{"--session", "ses_3", "dir"}, "ses_3", true},
+		{[]string{"-m", "p/m"}, "", false},
+		{[]string{"--", "-s", "ses_4"}, "", false},
+		{[]string{"-s"}, "", false},
+	}
+	for _, tc := range cases {
+		got, ok := flagValue(tc.args, "--session", "-s")
+		if got != tc.want || ok != tc.found {
+			t.Errorf("flagValue(%v) = %q,%v want %q,%v", tc.args, got, ok, tc.want, tc.found)
+		}
+	}
+}
+
 func TestFindRealOpencodeSkipsSelf(t *testing.T) {
 	dir := t.TempDir()
 	real := filepath.Join(dir, "realbin")
