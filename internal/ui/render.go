@@ -53,7 +53,6 @@ type handlers struct {
 	stopTurn    func()
 	cycleMode   func()
 	version     string
-	logoBlob    string
 }
 
 // attachmentNode renders one sent attachment as a tile or chip.
@@ -299,33 +298,20 @@ func welcomeNode(m *Model, h handlers) tern.Element {
 			{ID: "Run the tests and fix any failures.", Text: "Run the tests"},
 		},
 	}
-	var logo tern.Element
-	if h.logoBlob != "" {
-		logo = ui.Image{Common: ui.Common{Key: "logo"}, Blob: h.logoBlob, Alt: "OpenCode", W: 54, H: 45}
-	} else {
-		logo = ui.Icon{Common: ui.Common{Key: "logo", Tone: ui.ToneAccent}, Name: ui.IconSparkle}
-	}
-	lockup := ui.Row{
+	lockup := ui.Col{
 		Common: ui.Common{Key: "lockup", Role: "omp.welcome.mark"},
 		Align:  ui.AlignCenter,
-		Gap:    ui.GapMD,
+		Gap:    ui.GapXS,
 		Children: ui.Nodes(
-			logo,
-			ui.Col{
-				Common: ui.Common{Key: "brand"},
-				Gap:    ui.GapXS,
-				Children: ui.Nodes(
-					ui.Text{
-						Common: ui.Common{Key: "wordmark", Role: "omp.welcome.wordmark"},
-						Spans:  []ui.Span{{T: "OpenCode", S: "strong"}},
-						Wrap:   ui.WrapNone,
-					},
-					ui.Text{
-						Common: ui.Common{Key: "version", Role: "omp.welcome.version"},
-						Spans:  []ui.Span{{T: version, S: "dim mono"}},
-						Wrap:   ui.WrapNone,
-					},
-				),
+			ui.Text{
+				Common: ui.Common{Key: "logo"},
+				Spans:  []ui.Span{{T: openCodeLogo, S: "mono strong"}},
+				Wrap:   ui.WrapNone,
+			},
+			ui.Text{
+				Common: ui.Common{Key: "version", Role: "omp.welcome.version"},
+				Spans:  []ui.Span{{T: version, S: "dim mono"}},
+				Wrap:   ui.WrapNone,
 			},
 		),
 	}

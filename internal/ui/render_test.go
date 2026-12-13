@@ -9,7 +9,7 @@ import (
 
 func TestWelcomeNode(t *testing.T) {
 	m := &Model{Dir: "/tmp/ws", Model: "opencode-go/free", Mode: "build", ContextUsed: 5, ContextSize: 100}
-	el := welcomeNode(m, handlers{suggest: func(string) {}, cycleMode: func() {}, version: "0.1.0", logoBlob: "abc"})
+	el := welcomeNode(m, handlers{suggest: func(string) {}, cycleMode: func() {}, version: "0.1.0"})
 	card, ok := el.(ui.Card)
 	if !ok {
 		t.Fatalf("welcome node type %T", el)
@@ -17,14 +17,25 @@ func TestWelcomeNode(t *testing.T) {
 	if card.Role != "omp.welcome" {
 		t.Fatalf("welcome role = %q", card.Role)
 	}
-	var sawSuggestions bool
+	var sawSuggestions, sawLogo bool
 	for _, child := range card.Children {
 		if _, ok := child.(ui.Suggestions); ok {
 			sawSuggestions = true
 		}
+		if col, ok := child.(ui.Col); ok {
+			for _, c := range col.Children {
+				if txt, ok := c.(ui.Text); ok {
+					for _, sp := range txt.Spans {
+						if sp.T == openCodeLogo {
+							sawLogo = true
+						}
+					}
+				}
+			}
+		}
 	}
-	if !sawSuggestions {
-		t.Fatal("welcome has no suggestions")
+	if !sawSuggestions || !sawLogo {
+		t.Fatalf("welcome: suggestions=%v logo=%v", sawSuggestions, sawLogo)
 	}
 }
 
