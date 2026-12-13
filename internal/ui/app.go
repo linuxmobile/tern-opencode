@@ -823,6 +823,7 @@ func (a *App) onUpdate(u acp.Update) {
 				tool.ChildTitle = meta.Title
 			}
 		}
+		m.touchEntries()
 		if !isChild && b.ToolCallID != "" {
 			if tool := findToolIn(m, b.ToolCallID); tool != nil && (tool.Status == "completed" || tool.Status == "failed") {
 				resolveTool = b.ToolCallID
@@ -1562,6 +1563,7 @@ func (a *App) onReverse(method string, params json.RawMessage) (any, error) {
 			tool = &Tool{ID: req.ToolCall.ToolCallID, Title: req.ToolCall.Title, Status: "pending"}
 			a.model.Entries = append(a.model.Entries, Entry{Kind: EntryTool, ID: req.ToolCall.ToolCallID, Tool: tool})
 		}
+		a.model.touchEntries()
 		if tool.Title == "" {
 			tool.Title = req.ToolCall.Title
 		}
@@ -2237,6 +2239,7 @@ func (a *App) cancelPrompt() {
 		e := &a.model.Entries[i]
 		if e.Kind == EntryReply && e.Streaming {
 			e.Interrupted = true
+			a.model.touchEntries()
 			break
 		}
 	}

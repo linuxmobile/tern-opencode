@@ -290,6 +290,7 @@ func (a *App) loadSessionByIDSvc(id string) {
 	tmp.FinishStreaming()
 	a.mu.Lock()
 	a.model.Entries = mergeReplayEntries(a.model.Entries, tmp.Entries)
+	a.model.touchEntries()
 	if tmp.Title != "" {
 		a.model.Title = tmp.Title
 	}
@@ -477,6 +478,7 @@ func (a *App) loadSessionByID(id string) {
 	tmp.FinishStreaming()
 	a.mu.Lock()
 	a.model.Entries = mergeReplayEntries(a.model.Entries, tmp.Entries)
+	a.model.touchEntries()
 	if tmp.Title != "" {
 		a.model.Title = tmp.Title
 	}

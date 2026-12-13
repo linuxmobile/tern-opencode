@@ -244,6 +244,7 @@ func (a *App) showDiff() {
 		a.notice("No file changes in this session yet.")
 		return
 	}
+	a.model.touchEntries()
 	a.model.Entries = append(a.model.Entries, Entry{Kind: EntryCommand, Title: "Session changes", Diffs: diffs})
 	a.mu.Unlock()
 	a.render()
@@ -546,6 +547,7 @@ func (a *App) runShell(cmdline string) {
 	a.mu.Lock()
 	a.shellSeq++
 	id := fmt.Sprintf("shell-%d", a.shellSeq)
+	a.model.touchEntries()
 	a.model.Entries = append(a.model.Entries, Entry{Kind: EntryCommand, ID: id, Title: "$ " + cmdline, Text: "running…"})
 	a.mu.Unlock()
 	a.render()
@@ -573,6 +575,7 @@ func (a *App) runShell(cmdline string) {
 		for i := range a.model.Entries {
 			if a.model.Entries[i].Kind == EntryCommand && a.model.Entries[i].ID == id {
 				a.model.Entries[i].Text = text
+				a.model.touchEntries()
 				break
 			}
 		}

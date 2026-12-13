@@ -597,6 +597,9 @@ func transcript(m *Model, h handlers) []tern.Element {
 	if len(m.Entries) == 0 {
 		return []tern.Element{welcomeNode(m, h)}
 	}
+	if m.transcriptCache != nil && m.transcriptSeq == m.entriesSeq {
+		return m.transcriptCache
+	}
 	nodes := make([]tern.Element, 0, len(m.Entries))
 	var runMedia []entryAttachment
 	galleryIdx := 0
@@ -638,6 +641,8 @@ func transcript(m *Model, h handlers) []tern.Element {
 		nodes = append(nodes, node)
 	}
 	flushSibling()
+	m.transcriptCache = nodes
+	m.transcriptSeq = m.entriesSeq
 	return nodes
 }
 

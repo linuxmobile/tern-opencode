@@ -308,6 +308,20 @@ func TestEntryKeysStableAndDeduped(t *testing.T) {
 	}
 }
 
+func TestTranscriptCacheInvalidation(t *testing.T) {
+	m := &Model{Entries: []Entry{{Kind: EntryReply, ID: "r1", Text: "hi"}}}
+	a := transcript(m, handlers{})
+	b := transcript(m, handlers{})
+	if len(a) != 1 || &a[0] != &b[0] {
+		t.Fatal("second transcript call must return the cached nodes")
+	}
+	m.AddNotice("x")
+	c := transcript(m, handlers{})
+	if len(c) != 2 {
+		t.Fatalf("after mutation nodes = %d, want rebuilt with 2", len(c))
+	}
+}
+
 func TestSurfaceCSS(t *testing.T) {
 	for _, want := range []string{"topencode.notice", "topencode.child.head", "omp.composer.bar", ".sf-place", ".sf-select-v", "text-overflow: ellipsis", "topencode.composer.send", "order: 10"} {
 		if !strings.Contains(surfaceCSS, want) {

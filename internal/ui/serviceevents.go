@@ -283,6 +283,9 @@ func (a *App) applyServiceEvent(ev server.Event) {
 	a.mu.Unlock()
 	if finishedTool != nil {
 		a.registerToolBlobs(finishedTool)
+		a.mu.Lock()
+		target.touchEntries()
+		a.mu.Unlock()
 	}
 	if finishLocal {
 		a.finishPrompt(usageNotice)

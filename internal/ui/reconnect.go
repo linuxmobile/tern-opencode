@@ -80,6 +80,7 @@ func (a *App) showReconnectCard(detail string) {
 	if detail != "" {
 		text = detail
 	}
+	a.model.touchEntries()
 	a.model.Entries = append(a.model.Entries, Entry{
 		Kind:   EntryCommand,
 		ID:     reconnectEntryID,
@@ -101,6 +102,7 @@ func (a *App) removeReconnectCard() {
 		}
 	}
 	a.model.Entries = kept
+	a.model.touchEntries()
 	a.mu.Unlock()
 }
 

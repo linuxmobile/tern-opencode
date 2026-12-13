@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/linuxmobile/tern-opencode/internal/acp"
+	"github.com/stencil-hq/tern-sdk/go/tern"
 )
 
 // Entry kinds in the transcript.
@@ -141,6 +142,11 @@ type Model struct {
 	Draft       string
 	Cursor      int
 	Entries     []Entry
+	// entriesSeq bumps on every transcript mutation; the render
+	// cache keys on it so keystroke frames skip rebuilding nodes.
+	entriesSeq      uint64
+	transcriptCache []tern.Element
+	transcriptSeq   uint64
 	Mode        string
 	Model       string
 	Effort      string
@@ -160,7 +166,13 @@ const MaxDraftLines = 8
 // streaming entry, recording its finish time. Called whenever a new
 // kind of entry begins, so an earlier reply segment never stays live
 // after tools or thoughts take over.
+// touchEntries marks the transcript dirty (render cache rebuild).
+func (m *Model) touchEntries() {
+	m.entriesSeq++
+}
+
 func (m *Model) finishStreamingTail() {
+	m.touchEntries()
 	for i := len(m.Entries) - 1; i >= 0; i-- {
 		e := &m.Entries[i]
 		if e.Kind == EntryUser {
@@ -179,6 +191,7 @@ func (m *Model) finishStreamingTail() {
 // AppendChunk adds streamed text to the last entry of kind, starting one if
 // the last entry is not that kind.
 func (m *Model) AppendChunk(kind, id, text string) {
+	m.touchEntries()
 	if n := len(m.Entries); n > 0 && m.Entries[n-1].Kind == kind && m.Entries[n-1].ID == id {
 		m.Entries[n-1].Text += text
 		m.Entries[n-1].Streaming = true
@@ -190,12 +203,14 @@ func (m *Model) AppendChunk(kind, id, text string) {
 
 // AddUser adds the prompt echo with its attachments.
 func (m *Model) AddUser(text string, atts []entryAttachment) {
+	m.touchEntries()
 	m.finishStreamingTail()
 	m.Entries = append(m.Entries, Entry{Kind: EntryUser, Text: text, Attachments: atts})
 }
 
 // AddNotice adds a notice line.
 func (m *Model) AddNotice(text string) {
+	m.touchEntries()
 	m.Entries = append(m.Entries, Entry{Kind: EntryNotice, Text: text})
 }
 
@@ -260,6 +275,7 @@ func (m *Model) SetPlan(items []planItem) {
 
 // AddCommand adds a local command card.
 func (m *Model) AddCommand(title, text string) {
+	m.touchEntries()
 	m.Entries = append(m.Entries, Entry{Kind: EntryCommand, Title: title, Text: text})
 }
 
@@ -267,6 +283,7 @@ func (m *Model) AddCommand(title, text string) {
 // times. Used at turn end and after session-load replay, which
 // would otherwise leave historical replies streaming forever.
 func (m *Model) FinishStreaming() {
+	m.touchEntries()
 	now := time.Now().UnixMilli()
 	for i := range m.Entries {
 		e := &m.Entries[i]
@@ -458,6 +475,7 @@ func (tool *Tool) addMedia(att entryAttachment) {
 // FinishToolEvent settles a tool from a service success/failure
 // event: status, full output replacement, media, exit code.
 func (m *Model) FinishToolEvent(id, status, output string, media []entryAttachment, exit int, hasExit bool) *Tool {
+	m.touchEntries()
 	tool := m.findTool(id)
 	if tool == nil {
 		tool = m.ApplyToolEvent(id, "", nil, "pending")
