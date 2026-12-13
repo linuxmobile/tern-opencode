@@ -722,6 +722,21 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Why:** Every remaining hack in the audit traces to one
   of these eight gaps; centralizing them upstream keeps the
   plugin's workaround surface explicit and shrinkable.
+
+## D37. Transcript nodes are cached; keystrokes don't rebuild 3000 entries
+
+- **Decision:** `transcript()` memoizes its node list on the
+  model (`entriesSeq` vs `transcriptSeq`), invalidated by
+  `touchEntries()` at every mutation site (streaming appends,
+  tool folds, notices, plans, command cards, merges, blob
+  registration, cancel/interrupted). Measured on the
+  3092-entry live session: full build 17.7ms under the model
+  lock (delaying key handling and leaving Tern's optimistic
+  typed-text draw visible in the editor for a frame before
+  the completion pill claimed it) → ~1.1ms cached frames.
+- **Why:** Per-keystroke full rebuilds made typing lag
+  letter-by-letter and flashed each completion character in
+  the editor before it landed in the picker pill.
 - **Why:** The meter clamped to a permanent red 100% as
   cumulative input+cache grew past the window, and
   tern-opencode questions were unanswerable by mouse —
