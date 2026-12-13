@@ -379,3 +379,32 @@ superseded ones get a strike-through note pointing at the replacement.
   native `Select` popup is the picker surface a TSP companion
   gets; the system stats strip in omp screenshots is Tern chrome
   (quota stays QuotaDeck's, D6).
+
+## D21. Calm tool transcript; grouped model panel with effort inside
+
+- **Decision:** Tool cards always start collapsed with no preview
+  tail in the transcript — Tern's fold summary (`Ran …` /
+  `Worked for …`) plus one-line heads is the running view, as in
+  Rune. A tool's full output opens via its Details head action in
+  a bounded screen surface (the subagent drill-in machinery),
+  re-rendered live while open; the transcript itself never grows
+  (supersedes D15's preview tail). The bar's model and effort
+  selects become one model button opening a grouped panel
+  (`ui.Picker` in the layer): provider groups are separate
+  headers (OpenRouter vs OpenCode vs OpenCode Go are different
+  catalogs), Context and $/M are fact columns, the current model
+  is checkmarked, and effort is chips in the preview pane —
+  click a chip, Tab/←/→, or Enter applies model+effort together
+  (one REST call; pending-queued pre-session as before).
+- **Why:** Live running tools previously expanded output bodies
+  into the transcript (the overwhelm in the user's screenshots);
+  Rune keeps the step list to one-liners and puts bodies behind a
+  click. Two bar selects also hid which provider a model belongs
+  to; the catalog distinguishes providers, the old flat list did
+  not. Provider/model splitting must use the first slash:
+  OpenRouter model ids themselves contain slashes.
+- **Rejected:** inline expansion as the only detail path (grows
+  the transcript, the complaint); a provider scope rail inside
+  the panel (group headers already separate providers; revisit
+  if 381 rows prove unwieldy); omp role chips and score chart
+  (no such data in opencode's catalog, see D20).
