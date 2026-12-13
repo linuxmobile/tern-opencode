@@ -1015,14 +1015,15 @@ func (a *App) loadCatalog() {
 		return
 	}
 	opts := cat.configOptions()
-	a.mu.Lock()
-	a.catalogModels = cat.Models
-	a.model.Skills = nil
+	var catalogSkills []skillEntry
 	for _, s := range cat.Skills {
 		if s.ID != "" && s.Path != "" {
-			a.model.Skills = append(a.model.Skills, skillEntry{ID: s.ID, Desc: s.Description, Path: s.Path})
+			catalogSkills = append(catalogSkills, skillEntry{ID: s.ID, Desc: s.Description, Path: s.Path})
 		}
 	}
+	a.mu.Lock()
+	a.catalogModels = cat.Models
+	a.model.Skills = mergeSkills(a.model.Skills, catalogSkills)
 	if !a.sessionConfig {
 		applyConfigTo(&a.model, opts)
 		if a.pendingModel != "" {

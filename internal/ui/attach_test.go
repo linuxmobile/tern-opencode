@@ -217,6 +217,28 @@ func TestSkillCompletionAndAttach(t *testing.T) {
 	}
 }
 
+func TestMergeSkillsKeepsScanned(t *testing.T) {
+	scanned := []skillEntry{{ID: "alpha", Path: "/ws/skills/alpha/SKILL.md"}, {ID: "beta", Desc: "scanned", Path: "/ws/skills/beta/SKILL.md"}}
+	catalog := []skillEntry{{ID: "beta", Desc: "catalog", Path: "/cfg/skills/beta/SKILL.md"}}
+	got := mergeSkills(scanned, catalog)
+	if len(got) != 2 || got[0].ID != "beta" || got[0].Desc != "catalog" || got[1].ID != "alpha" {
+		t.Fatalf("merged = %+v", got)
+	}
+	if got := mergeSkills(scanned, nil); len(got) != 2 {
+		t.Fatalf("empty catalog merged = %+v", got)
+	}
+}
+
+func TestFileURIToPath(t *testing.T) {
+	got, err := fileURIToPath("file:///home/u/my%20file.png")
+	if err != nil || got != "/home/u/my file.png" {
+		t.Fatalf("fileURIToPath = %q,%v", got, err)
+	}
+	if _, err := fileURIToPath("https://example.com/x"); err == nil {
+		t.Fatal("non-file URI accepted")
+	}
+}
+
 func TestFindDialogToolAbsoluteFallback(t *testing.T) {
 	dir := t.TempDir()
 	tool := filepath.Join(dir, "faketool")

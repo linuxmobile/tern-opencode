@@ -198,3 +198,26 @@ superseded ones get a strike-through note pointing at the replacement.
   action menu wearing a value control); xdg-desktop-portal from the
   companion (async D-Bus handshake for one dialog; zenity/kdialog
   cover the supported desktops, with an honest notice otherwise).
+  *(portal part superseded by D14.)*
+
+## D14. Skills in @ completion; portal FileChooser first
+
+- **Decision:** `@` completion shows skills as skills: one entry per
+  skill (`@<id>` + description), sourced from the catalog's
+  `/api/skill` list with a workspace `SKILL.md` scan as fallback.
+  Files under skill directories collapse into that entry. Picking a
+  skill inserts `@<id>`; at submit, `@<id>` and `@<skill-dir>` tokens
+  attach the skill's `SKILL.md` as a resource block (ACP attaches
+  skills only from a leading `/<id>` prompt, which the `/` picker
+  already produces). The file dialog prefers the xdg-desktop-portal
+  FileChooser (godbus, async `OpenFile` + `Response` signal) and
+  falls back to zenity, then kdialog, then an honest notice.
+- **Why:** Enumerating every file under `.agents/skills/<name>/`
+  made skills indistinguishable in `@` completion and attached
+  stray reference files instead of the skill. Shelling out to
+  toolkit binaries first (D13) missed desktops with only a portal
+  and depended on PATH; the portal is the session's own chooser.
+- **Rejected:** inserting only the `@<id>` text token (ACP would
+  send it as plain text and the skill would never load); treating
+  skill invocation as slash-form rewriting mid-prompt (breaks the
+  sent text; the resource attach carries the same SKILL.md body).

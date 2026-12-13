@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
@@ -147,6 +148,23 @@ func skillDirOf(p string) (dir, name string, ok bool) {
 		return "", "", false
 	}
 	return strings.Join(parts[:len(parts)-1], "/"), name, true
+}
+
+// mergeSkills prefers catalog entries, keeping scanned skills the
+// catalog does not know (an empty catalog must not erase them).
+func mergeSkills(existing, catalog []skillEntry) []skillEntry {
+	out := append([]skillEntry{}, catalog...)
+	seen := map[string]bool{}
+	for _, sk := range catalog {
+		seen[sk.ID] = true
+	}
+	for _, sk := range existing {
+		if !seen[sk.ID] {
+			out = append(out, sk)
+			seen[sk.ID] = true
+		}
+	}
+	return out
 }
 
 func skillByID(skills []skillEntry, id string) (skillEntry, bool) {
@@ -379,6 +397,17 @@ func fileURI(path string) string {
 	return (&url.URL{Scheme: "file", Path: path}).String()
 }
 
+func fileURIToPath(uri string) (string, error) {
+	u, err := url.Parse(uri)
+	if err != nil {
+		return "", err
+	}
+	if u.Scheme != "file" {
+		return "", fmt.Errorf("not a file URI: %s", uri)
+	}
+	return u.Path, nil
+}
+
 // collectAttachments resolves staged pastes and @tokens into prompt blocks
 // (images first, then resources; the caller appends the text block last)
 // plus the attachment records for the user card. Problems become notices.
@@ -472,9 +501,13 @@ func (a *App) collectAttachments(text string) (blocks []acp.Block, atts []entryA
 			continue
 		}
 		if sk, ok := skillByID(skills, tok); ok && sk.Path != "" {
-			if !seen[sk.Path] {
-				seen[sk.Path] = true
-				attachSkill(sk.Path, sk.ID, tok)
+			skillMD := sk.Path
+			if info, err := os.Stat(skillMD); err == nil && info.IsDir() {
+				skillMD = filepath.Join(skillMD, "SKILL.md")
+			}
+			if !seen[skillMD] {
+				seen[skillMD] = true
+				attachSkill(skillMD, sk.ID, tok)
 			}
 			continue
 		}
@@ -583,15 +616,20 @@ func pickFilesDialog(cwd string) (paths []string, notice string) {
 			"return out\n" +
 			"end run"
 		cmd = exec.CommandContext(ctx, bin, "-e", script, "--", cwd)
-	} else if bin, ok := findDialogTool("zenity"); ok {
-		tool = bin
-		cmd = exec.CommandContext(ctx, bin, "--file-selection", "--multiple", "--separator=\n", "--title=Attach files", "--filename="+filepath.Join(cwd, "/"))
-	} else if bin, ok := findDialogTool("kdialog"); ok {
-		tool = bin
-		cmd = exec.CommandContext(ctx, bin, "--getopenfilename", cwd, "--multiple", "--separate-output")
 	} else {
-		debugf("pickdialog: no zenity/kdialog found (PATH=%q)", os.Getenv("PATH"))
-		return nil, "No file dialog available (install zenity or kdialog) — copy a file or image, or refer to it with @path"
+		if paths, notice, handled := pickFilesPortal(ctx, cwd); handled {
+			return paths, notice
+		}
+		if bin, ok := findDialogTool("zenity"); ok {
+			tool = bin
+			cmd = exec.CommandContext(ctx, bin, "--file-selection", "--multiple", "--separator=\n", "--title=Attach files", "--filename="+filepath.Join(cwd, "/"))
+		} else if bin, ok := findDialogTool("kdialog"); ok {
+			tool = bin
+			cmd = exec.CommandContext(ctx, bin, "--getopenfilename", cwd, "--multiple", "--separate-output")
+		} else {
+			debugf("pickdialog: no portal/zenity/kdialog found (PATH=%q)", os.Getenv("PATH"))
+			return nil, "No file dialog available (install zenity or kdialog) — copy a file or image, or refer to it with @path"
+		}
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
