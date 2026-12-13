@@ -163,7 +163,7 @@ func TestEntryMessageNodes(t *testing.T) {
 func TestBarNodeHasNoCwdText(t *testing.T) {
 	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "p/m"}
 	h := handlers{plusToggle: func() {}, plusPick: func(string) {}, setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
-	row, ok := barNode(m, h).(ui.Row)
+	row, ok := barNode(m, h, true).(ui.Row)
 	if !ok {
 		t.Fatal("bar node is not a row")
 	}
@@ -188,7 +188,7 @@ func TestBarShortModelLabels(t *testing.T) {
 
 	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "x/y-z-long-model", ModelOpts: choices}
 	h := handlers{setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
-	row := barNode(m, h).(ui.Row)
+	row := barNode(m, h, true).(ui.Row)
 	found := false
 	for _, child := range row.Children {
 		if btn, ok := child.(ui.Button); ok && btn.Key == "omp.composer.model" {
@@ -203,12 +203,12 @@ func TestBarShortModelLabels(t *testing.T) {
 	}
 }
 
-func TestBarOrderAndUsageSegment(t *testing.T) {
-	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "p/m", ModelOpts: []configChoice{{Value: "p/m", Label: "M"}}, Effort: "high", EffortOpts: []configChoice{{Value: "high", Label: "High"}}, ModeOpts: []configChoice{{Value: "build", Label: "Build"}}, ContextUsed: 240_000, ContextSize: 1_000_000, Cost: 1.234}
+func TestBarOrderSendAtRightNoUsageText(t *testing.T) {
+	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "p/m", ModelOpts: []configChoice{{Value: "p/m", Label: "M"}}, Effort: "high", EffortOpts: []configChoice{{Value: "high", Label: "High"}}, ModeOpts: []configChoice{{Value: "build", Label: "Build"}}, ContextUsed: 240_000, ContextSize: 1_000_000, Cost: 1.234, Draft: "hi"}
 	h := handlers{setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
-	row := barNode(m, h).(ui.Row)
+	row := barNode(m, h, true).(ui.Row)
 	var keys []string
-	var usage, modelLabel string
+	var modelLabel string
 	for _, child := range row.Children {
 		switch c := child.(type) {
 		case ui.Select:
@@ -219,28 +219,17 @@ func TestBarOrderAndUsageSegment(t *testing.T) {
 				modelLabel = c.Text
 			}
 		case ui.Text:
-			if c.Key == "bar-usage" && len(c.Spans) > 0 {
-				usage = c.Spans[0].T
+			if c.Key == "bar-usage" {
+				t.Fatalf("bar must not duplicate the meter above the editor: %v", c.Spans)
 			}
 		}
 	}
-	want := "bar-plus,omp.composer.model,omp.composer.mode"
+	want := "bar-plus,omp.composer.model,omp.composer.mode,bar-send"
 	if strings.Join(keys, ",") != want {
 		t.Fatalf("bar order = %v, want %s", keys, want)
 	}
 	if modelLabel != "M · High" {
 		t.Fatalf("model button label = %q, want model · effort combined", modelLabel)
-	}
-	if usage != "24% · 240k/1M · $1.23" {
-		t.Fatalf("usage = %q", usage)
-	}
-
-	bare := &Model{Dir: "/tmp/ws", Mode: "build", Model: "p/m"}
-	row2 := barNode(bare, h).(ui.Row)
-	for _, child := range row2.Children {
-		if txt, ok := child.(ui.Text); ok && txt.Key == "bar-usage" {
-			t.Fatalf("usage segment without data: %+v", txt.Spans)
-		}
 	}
 }
 
@@ -324,7 +313,7 @@ func TestRenderCompletionIsOverlay(t *testing.T) {
 }
 
 func TestSurfaceCSS(t *testing.T) {
-	for _, want := range []string{"topencode.notice", "topencode.child.head", ".sf-in-end", "omp.composer.bar", ".sf-place", ".sf-select-v", "text-overflow: ellipsis"} {
+	for _, want := range []string{"topencode.notice", "topencode.child.head", "omp.composer.bar", ".sf-place", ".sf-select-v", "text-overflow: ellipsis", "topencode.composer.send", "order: 10"} {
 		if !strings.Contains(surfaceCSS, want) {
 			t.Fatalf("surfaceCSS missing %s", want)
 		}

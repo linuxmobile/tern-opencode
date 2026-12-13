@@ -171,7 +171,7 @@ func TestComposerPartMarkers(t *testing.T) {
 	}
 	h := handlers{setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
 	parts := map[string]any{}
-	for _, child := range barNode(m, h).(ui.Row).Children {
+	for _, child := range barNode(m, h, true).(ui.Row).Children {
 		if sel, ok := child.(ui.Select); ok {
 			parts[sel.Key] = sel.Props["composerPart"]
 		}

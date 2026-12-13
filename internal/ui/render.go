@@ -642,12 +642,11 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 					Cursor:      new(m.Cursor),
 					Placeholder: ui.T("Ask anything, / for commands, @ for context…"),
 					Sendable:    sendable,
-					Buttons:     []ui.FieldButton{sendFieldButton(m, sendable)},
 				},
 				MaxLines: MaxDraftLines,
 			}),
 		},
-		barNode(m, h),
+		barNode(m, h, sendable),
 	)
 	var tone ui.Tone
 	if m.Working {
@@ -680,12 +679,37 @@ func barBadge(role, text, fallback string) []tern.Element {
 	return []tern.Element{ui.Badge{Common: ui.Common{Role: role}, Text: text}}
 }
 
-// sendFieldButton is the editor's bottom-right button for the current state.
-func sendFieldButton(m *Model, sendable bool) ui.FieldButton {
+// sendBarButton is the bar's bottom-right send/stop button.
+func sendBarButton(m *Model, sendable bool, h handlers) ui.Button {
 	if m.Working {
-		return ui.FieldButton{Act: "stop", Icon: "stop", Title: "Stop turn"}
+		return ui.Button{
+			Common: ui.Common{
+				Key:   "bar-send",
+				Role:  "topencode.composer.send",
+				Title: "Stop turn",
+				OnClick: func(*tern.Action) {
+					if h.stopTurn != nil {
+						h.stopTurn()
+					}
+				},
+			},
+			Icon: ui.IconStop,
+		}
 	}
-	b := ui.FieldButton{Act: "send", Icon: "arrow-up", Variant: ui.ButtonPrimary, Title: "Send"}
+	b := ui.Button{
+		Common: ui.Common{
+			Key:   "bar-send",
+			Role:  "topencode.composer.send",
+			Title: "Send",
+			OnClick: func(*tern.Action) {
+				if h.sendNow != nil {
+					h.sendNow()
+				}
+			},
+		},
+		Icon:    ui.IconArrowUp,
+		Variant: ui.ButtonPrimary,
+	}
 	if !sendable || strings.TrimSpace(m.Draft) == "" {
 		b.Disabled = ui.Off
 	}
@@ -849,7 +873,6 @@ func contextMeter(m *Model) tern.Element {
 		},
 		Value:      &frac,
 		Thresholds: &ui.Thresholds{Warn: &warn, Bad: &bad},
-		Label:      ui.T(fmt.Sprintf("%.0f%%", frac*100)),
 		Total:      ui.T(shortTokens(m.ContextSize)),
 	}
 }
@@ -883,47 +906,20 @@ func modelButton(m *Model, h handlers) []tern.Element {
 	}}
 }
 
-// barNode renders the composer control bar: + menu, model,
-// effort, mode, then the usage/cost segment pinned right.
-func barNode(m *Model, h handlers) tern.Element {
+// barNode renders the composer control bar: + menu, model and
+// effort button, mode, then the send button pinned right. Usage
+// lives only in the meter above the editor.
+func barNode(m *Model, h handlers, sendable bool) tern.Element {
 	children := []tern.Element{plusButton(h)}
 	children = append(children, modelButton(m, h)...)
 	children = append(children, configSelect("omp.composer.mode", m.Mode, m.ModeOpts, h.setMode, false)...)
-	if txt := barUsageText(m); txt != "" {
-		children = append(children, ui.Text{Common: ui.Common{Key: "bar-spacer", Grow: 1}})
-		children = append(children, ui.Text{
-			Common: ui.Common{Key: "bar-usage", Role: "topencode.composer.usage", Title: "Session context and cost"},
-			Spans:  []ui.Span{{T: txt, S: "muted mono"}},
-			Wrap:   ui.WrapNone,
-		})
-	}
+	children = append(children, ui.Text{Common: ui.Common{Key: "bar-spacer", Grow: 1}})
 	children = append(children, ui.Spinner{Common: ui.Common{Role: "omp.composer.working", Hidden: !m.Working}})
+	children = append(children, sendBarButton(m, sendable, h))
 	return ui.Row{
 		Common:   ui.Common{Key: "bar", Role: "omp.composer.bar", Props: map[string]any{"composerPart": "bar"}},
 		Children: ui.Nodes(children...),
 	}
-}
-
-func contextText(m *Model) string {
-	if m.ContextSize <= 0 {
-		return ""
-	}
-	pct := float64(m.ContextUsed) * 100 / float64(m.ContextSize)
-	if pct > 100 {
-		pct = 100
-	}
-	return fmt.Sprintf("%.0f%% · %s/%s", pct, shortTokens(m.ContextUsed), shortTokens(m.ContextSize))
-}
-
-func barUsageText(m *Model) string {
-	parts := []string{}
-	if txt := contextText(m); txt != "" {
-		parts = append(parts, txt)
-	}
-	if m.Cost > 0 {
-		parts = append(parts, fmt.Sprintf("$%.2f", m.Cost))
-	}
-	return strings.Join(parts, " · ")
 }
 
 func shortTokens(n int) string {

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/linuxmobile/tern-opencode/internal/acp"
+	"github.com/stencil-hq/tern-sdk/go/tern"
 	"github.com/stencil-hq/tern-sdk/go/tern/ui"
 )
 
@@ -51,20 +52,32 @@ func TestEnsureSessionExisting(t *testing.T) {
 	}
 }
 
-func TestSendFieldButton(t *testing.T) {
-	working := sendFieldButton(&Model{Working: true, Draft: "x"}, true)
-	if working.Act != "stop" {
+func TestSendBarButton(t *testing.T) {
+	var sent, stopped bool
+	h := handlers{sendNow: func() { sent = true }, stopTurn: func() { stopped = true }}
+
+	working := sendBarButton(&Model{Working: true, Draft: "x"}, true, h)
+	if working.Icon != ui.IconStop || !working.Disabled.IsZero() {
 		t.Fatalf("working button = %+v", working)
 	}
-	empty := sendFieldButton(&Model{}, true)
-	if empty.Act != "send" || empty.Disabled.IsZero() {
+	working.Common.OnClick(&tern.Action{})
+	if !stopped {
+		t.Fatal("working button did not stop the turn")
+	}
+
+	empty := sendBarButton(&Model{}, true, h)
+	if empty.Icon != ui.IconArrowUp || empty.Disabled.IsZero() {
 		t.Fatalf("empty button = %+v", empty)
 	}
-	ready := sendFieldButton(&Model{Draft: "hi"}, true)
-	if ready.Act != "send" || ready.Variant != ui.ButtonPrimary || !ready.Disabled.IsZero() {
+	ready := sendBarButton(&Model{Draft: "hi"}, true, h)
+	if ready.Variant != ui.ButtonPrimary || !ready.Disabled.IsZero() {
 		t.Fatalf("ready button = %+v", ready)
 	}
-	notReady := sendFieldButton(&Model{Draft: "hi"}, false)
+	ready.Common.OnClick(&tern.Action{})
+	if !sent {
+		t.Fatal("ready button did not send")
+	}
+	notReady := sendBarButton(&Model{Draft: "hi"}, false, h)
 	if notReady.Disabled.IsZero() {
 		t.Fatal("button enabled while not sendable")
 	}
@@ -73,9 +86,9 @@ func TestSendFieldButton(t *testing.T) {
 func TestBarNodeSelects(t *testing.T) {
 	h := handlers{plusToggle: func() {}, plusPick: func(string) {}, setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
 	m := &Model{Model: "p/m", Mode: "build", ModelOpts: []configChoice{{Value: "p/m", Label: "Pretty"}}, ModeOpts: []configChoice{{Value: "build", Label: "Build"}}}
-	row, ok := barNode(m, h).(ui.Row)
+	row, ok := barNode(m, h, true).(ui.Row)
 	if !ok {
-		t.Fatalf("bar node type %T", barNode(m, h))
+		t.Fatalf("bar node type %T", barNode(m, h, true))
 	}
 	var selects int
 	modelBtn := false
@@ -94,7 +107,7 @@ func TestBarNodeSelects(t *testing.T) {
 	if btn, ok := row.Children[0].(ui.Button); !ok || btn.Icon != ui.IconPlus {
 		t.Fatalf("plus child = %T %+v", row.Children[0], row.Children[0])
 	}
-	row = barNode(&Model{}, h).(ui.Row)
+	row = barNode(&Model{}, h, true).(ui.Row)
 	selects = 0
 	badges := 0
 	for _, c := range row.Children {

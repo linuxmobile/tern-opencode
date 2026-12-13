@@ -836,6 +836,9 @@ func (a *App) onUpdate(u acp.Update) {
 	case "usage_update":
 		m.ContextUsed = b.Used
 		m.ContextSize = b.Size
+		if m.ContextSize > 0 && m.ContextUsed > m.ContextSize {
+			m.ContextUsed = m.ContextSize
+		}
 		if b.Cost != nil {
 			m.Cost = b.Cost.Amount
 		}

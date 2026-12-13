@@ -174,7 +174,11 @@ func (a *App) applyServiceEvent(ev server.Event) {
 			a.lastUsage = u
 			a.haveUsage = true
 			if !isChild {
-				target.ContextUsed = int(u.Input + u.Cache.Read)
+				used := int(u.Input + u.Cache.Read)
+				if target.ContextSize > 0 && used > target.ContextSize {
+					used = target.ContextSize
+				}
+				target.ContextUsed = used
 				target.Cost = usageCost(ev.Data)
 			}
 		}
