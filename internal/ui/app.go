@@ -223,6 +223,12 @@ func (a *App) renderLoop(ctx context.Context) {
 				trayStop:    a.trayStop,
 				trayOK:      a.sess != nil && a.sess.Caps().HasFeature("tray"),
 				suggest:     a.suggestPrompt,
+				plus:        a.plusAction,
+				setModel:    func(v string) { a.setConfigArg("model", v) },
+				setMode:     func(v string) { a.setModeArg(v) },
+				setEffort:   func(v string) { a.setConfigArg("effort", v) },
+				sendNow:     func() { _ = a.submit() },
+				stopTurn:    a.cancelPrompt,
 			}
 			view := render(&a.model, qv, pv, a.sendable && qv == nil && pv == nil, h, pending)
 			var childView tern.View
@@ -788,16 +794,62 @@ func (a *App) cancelApprovals() {
 
 // applyConfigTo folds config options into a model. Caller holds mu.
 func applyConfigTo(m *Model, opts []acp.ConfigOption) {
+	choices := func(o acp.ConfigOption) []configChoice {
+		out := make([]configChoice, 0, len(o.Options))
+		for _, it := range o.Options {
+			label := it.Name
+			if label == "" {
+				label = it.Value
+			}
+			out = append(out, configChoice{Value: it.Value, Label: label, Detail: it.Description})
+		}
+		return out
+	}
 	for _, o := range opts {
 		switch o.ID {
 		case "model":
 			m.Model = o.CurrentValue
+			if len(o.Options) > 0 {
+				m.ModelOpts = choices(o)
+			}
 		case "effort":
 			m.Effort = o.CurrentValue
+			if len(o.Options) > 0 {
+				m.EffortOpts = choices(o)
+			}
 		case "mode":
 			m.Mode = o.CurrentValue
+			if len(o.Options) > 0 {
+				m.ModeOpts = choices(o)
+			}
 		}
 	}
+}
+
+// plusAction runs one item of the composer's + menu.
+func (a *App) plusAction(act string) {
+	switch act {
+	case "attach":
+		go a.stageClipboardImage()
+	case "commands":
+		a.insertText("/")
+	case "context":
+		a.insertText("@")
+	case "shell":
+		a.insertText("!")
+	}
+}
+
+// insertText inserts text at the caret unless a modal dock is open.
+func (a *App) insertText(s string) {
+	a.mu.Lock()
+	if a.frontQuestionLocked() != nil || a.picker != nil {
+		a.mu.Unlock()
+		return
+	}
+	a.model.Insert(s)
+	a.mu.Unlock()
+	a.render()
 }
 
 func (a *App) applyConfig(opts []acp.ConfigOption) {
@@ -1152,7 +1204,7 @@ func (a *App) onKey(k tern.Key) error {
 			a.mu.Unlock()
 			a.render()
 			return nil
-		case "v":
+		case "v", "u":
 			go a.stageClipboardImage()
 			return nil
 		}

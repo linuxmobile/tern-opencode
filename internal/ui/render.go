@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/linuxmobile/tern-opencode/internal/acp"
 	"github.com/stencil-hq/tern-sdk/go/tern"
@@ -44,6 +45,12 @@ type handlers struct {
 	trayStop    func(ref string)
 	trayOK      bool
 	suggest     func(text string)
+	plus        func(act string)
+	setModel    func(v string)
+	setMode     func(v string)
+	setEffort   func(v string)
+	sendNow     func()
+	stopTurn    func()
 }
 
 // attachmentNode renders one sent attachment as a tile or chip.
@@ -342,21 +349,20 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 			Common: ui.Common{
 				Key: composerID,
 				OnAction: map[string]func(*tern.Action){
-					"attach": func(*tern.Action) { h.attach() },
+					"send": func(*tern.Action) { h.sendNow() },
+					"stop": func(*tern.Action) { h.stopTurn() },
 				},
 			},
 			Field: ui.Field{
 				Text:        m.Draft,
 				Cursor:      new(m.Cursor),
-				Placeholder: ui.T("Message OpenCode…"),
+				Placeholder: ui.T("Ask anything, / for commands, @ for context…"),
 				Sendable:    sendable,
-				Buttons: []ui.FieldButton{
-					{Act: "attach", Icon: "image", Title: "Attach clipboard image", Keys: []string{"ctrl", "v"}},
-				},
+				Buttons:     []ui.FieldButton{sendFieldButton(m, sendable)},
 			},
 			MaxLines: MaxDraftLines,
 		},
-		barNode(m),
+		barNode(m, h),
 	)
 	return ui.Col{
 		Common:   ui.Common{Key: "composer-col", Role: "topencode.editor"},
@@ -372,14 +378,78 @@ func barBadge(role, text string) []tern.Element {
 	return []tern.Element{ui.Badge{Common: ui.Common{Role: role}, Text: text}}
 }
 
-// barNode renders the composer status bar.
-func barNode(m *Model) tern.Element {
-	children := []tern.Element{}
-	children = append(children, barBadge("topencode.composer.model", m.Model)...)
-	children = append(children, barBadge("topencode.composer.mode", m.Mode)...)
-	children = append(children, barBadge("topencode.composer.effort", m.Effort)...)
+// sendFieldButton is the editor's bottom-right button for the current state.
+func sendFieldButton(m *Model, sendable bool) ui.FieldButton {
+	if m.Working {
+		return ui.FieldButton{Act: "stop", Icon: "stop", Title: "Stop turn"}
+	}
+	b := ui.FieldButton{Act: "send", Icon: "arrow-up", Variant: ui.ButtonPrimary, Title: "Send"}
+	if !sendable || strings.TrimSpace(m.Draft) == "" {
+		b.Disabled = ui.Off
+	}
+	return b
+}
+
+// configSelect renders a quiet select for a config value, falling back to
+// a badge while its options are unknown.
+func configSelect(role, value string, opts []configChoice, onChange func(string), search bool) []tern.Element {
+	if len(opts) == 0 {
+		return barBadge(role, value)
+	}
+	label := value
+	options := make([]ui.SelectOption, 0, len(opts))
+	for _, o := range opts {
+		options = append(options, ui.SelectOption{Value: o.Value, Label: o.Label, Detail: o.Detail})
+		if o.Value == value {
+			label = o.Label
+		}
+	}
+	return []tern.Element{ui.Select{
+		Common: ui.Common{
+			Key: role,
+			OnChange: func(ev *tern.Change) {
+				onChange(scopeValue(ev.Value))
+			},
+		},
+		Variant:     ui.SelectQuiet,
+		Search:      search,
+		Value:       value,
+		Placeholder: label,
+		Options:     options,
+	}}
+}
+
+// plusSelect renders the + menu of the composer bar.
+func plusSelect(h handlers) tern.Element {
+	return ui.Select{
+		Common: ui.Common{
+			Key: "bar-plus",
+			OnChange: func(ev *tern.Change) {
+				h.plus(scopeValue(ev.Value))
+			},
+		},
+		Variant:     ui.SelectQuiet,
+		Placeholder: "+",
+		Options: []ui.SelectOption{
+			{Value: "attach", Label: "Images and files", Detail: "Ctrl+U", Icon: "image"},
+			{Value: "commands", Label: "Commands", Detail: "/", Icon: "slash"},
+			{Value: "context", Label: "Context", Detail: "@"},
+			{Value: "shell", Label: "Shell command", Detail: "!", Icon: "terminal"},
+		},
+	}
+}
+
+// barNode renders the composer control bar: + menu, mode, model, effort,
+// working spinner, and the context badge at the right.
+func barNode(m *Model, h handlers) tern.Element {
+	children := []tern.Element{plusSelect(h)}
+	children = append(children, configSelect("topencode.composer.mode", m.Mode, m.ModeOpts, h.setMode, false)...)
+	children = append(children, configSelect("topencode.composer.model", m.Model, m.ModelOpts, h.setModel, true)...)
+	children = append(children, configSelect("topencode.composer.effort", m.Effort, m.EffortOpts, h.setEffort, false)...)
 	children = append(children, ui.Spinner{Common: ui.Common{Role: "topencode.composer.working", Hidden: !m.Working}})
-	children = append(children, barBadge("topencode.composer.context", contextText(m))...)
+	if ctx := contextText(m); ctx != "" {
+		children = append(children, ui.Badge{Common: ui.Common{Role: "topencode.composer.context", Grow: 1}, Text: ctx})
+	}
 	return ui.Row{
 		Common:   ui.Common{Key: "bar", Role: "topencode.composer.bar"},
 		Children: ui.Nodes(children...),

@@ -1,0 +1,80 @@
+package ui
+
+import (
+	"testing"
+
+	"github.com/linuxmobile/tern-opencode/internal/acp"
+	"github.com/stencil-hq/tern-sdk/go/tern/ui"
+)
+
+func TestApplyConfigStoresChoices(t *testing.T) {
+	m := &Model{}
+	applyConfigTo(m, []acp.ConfigOption{{
+		ID: "model", CurrentValue: "p/m",
+		Options: []acp.OptionItem{{Value: "p/m", Name: "Pretty"}, {Value: "p/x"}},
+	}})
+	if len(m.ModelOpts) != 2 || m.ModelOpts[0].Label != "Pretty" || m.ModelOpts[1].Label != "p/x" {
+		t.Fatalf("ModelOpts = %+v", m.ModelOpts)
+	}
+}
+
+func TestSendFieldButton(t *testing.T) {
+	working := sendFieldButton(&Model{Working: true, Draft: "x"}, true)
+	if working.Act != "stop" {
+		t.Fatalf("working button = %+v", working)
+	}
+	empty := sendFieldButton(&Model{}, true)
+	if empty.Act != "send" || empty.Disabled.IsZero() {
+		t.Fatalf("empty button = %+v", empty)
+	}
+	ready := sendFieldButton(&Model{Draft: "hi"}, true)
+	if ready.Act != "send" || ready.Variant != ui.ButtonPrimary || !ready.Disabled.IsZero() {
+		t.Fatalf("ready button = %+v", ready)
+	}
+	notReady := sendFieldButton(&Model{Draft: "hi"}, false)
+	if notReady.Disabled.IsZero() {
+		t.Fatal("button enabled while not sendable")
+	}
+}
+
+func TestBarNodeSelects(t *testing.T) {
+	h := handlers{plus: func(string) {}, setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
+	m := &Model{Model: "p/m", Mode: "build", ModelOpts: []configChoice{{Value: "p/m", Label: "Pretty"}}, ModeOpts: []configChoice{{Value: "build", Label: "Build"}}}
+	row, ok := barNode(m, h).(ui.Row)
+	if !ok {
+		t.Fatalf("bar node type %T", barNode(m, h))
+	}
+	var selects int
+	for _, c := range row.Children {
+		if _, ok := c.(ui.Select); ok {
+			selects++
+		}
+	}
+	if selects != 3 {
+		t.Fatalf("selects = %d (plus, mode, model expected; effort falls back to badge)", selects)
+	}
+	// Without options the model/mode fall back to badges, plus stays a select.
+	row = barNode(&Model{}, h).(ui.Row)
+	selects = 0
+	for _, c := range row.Children {
+		if _, ok := c.(ui.Select); ok {
+			selects++
+		}
+	}
+	if selects != 1 {
+		t.Fatalf("fallback selects = %d want 1 (plus only)", selects)
+	}
+}
+
+func TestPlusActionInserts(t *testing.T) {
+	app := testApp()
+	app.model.SetDraft("hi")
+	app.plusAction("commands")
+	if app.model.Draft != "hi/" {
+		t.Fatalf("draft = %q", app.model.Draft)
+	}
+	app.plusAction("shell")
+	if app.model.Draft != "hi/!" {
+		t.Fatalf("draft = %q", app.model.Draft)
+	}
+}

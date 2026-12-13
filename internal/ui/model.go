@@ -88,10 +88,20 @@ type Entry struct {
 	Streaming   bool
 }
 
+// configChoice is one selectable config value.
+type configChoice struct {
+	Value  string
+	Label  string
+	Detail string
+}
+
 // Model is the whole chat state the surface renders.
 type Model struct {
 	Dir         string
 	Title       string
+	ModelOpts   []configChoice
+	ModeOpts    []configChoice
+	EffortOpts  []configChoice
 	Draft       string
 	Cursor      int
 	Entries     []Entry
