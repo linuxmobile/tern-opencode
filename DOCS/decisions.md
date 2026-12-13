@@ -559,3 +559,25 @@ superseded ones get a strike-through note pointing at the replacement.
   and ⌃Z restored the last sent prompt instead of the last
   edit — all visible with Settings › Terminal › Native
   composer editing on.
+
+## D29. Diffs come from the server patch; synthesis is a real diff
+
+- **Decision:** Edit tools carry the authoritative diff in
+  `state.metadata.files[]` (`{file, patch, status, additions,
+  deletions}`, probed live); snapshot and SSE ingest take
+  `patch` (Index: banner stripped, `---`/`+++`/`@@` kept) as
+  the tool's `Diff`. The previous input-based path bound
+  `oldText`/`newText` keys upstream never sends (`oldString`/
+  `newString`), so resumed edits showed no diff at all. Where
+  no patch exists (ACP diff items), `buildUnifiedDiff` is now
+  a minimal LCS line diff emitting hunks with three context
+  lines and `@@` headers, so Tern's diff node folds and
+  word-diffs it and `diffstat` counts real changes. Write
+  creations diff from the tool input's own `content` (kept as
+  `InputContent`) instead of re-reading the file from disk at
+  `/diff` time. Tool output kind routes by tool kind, not by
+  sniffing output for escape sequences.
+- **Why:** A one-word edit in a long file rendered as an
+  all-lines red/green wall with inflated `+N −N` stats, and
+  resumed sessions lost edit diffs entirely; the server's own
+  patch is exact and free.
