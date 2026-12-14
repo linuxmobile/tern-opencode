@@ -133,6 +133,7 @@ type App struct {
 	compDismiss   string
 	queue         []queuedPrompt
 	queueSeq      int
+	loadMu        sync.Mutex
 	compMounted   bool
 	compKind      string
 	sentDraft     string

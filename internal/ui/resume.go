@@ -448,6 +448,8 @@ func (a *App) continueLatest() {
 // then merges: a matching prefix keeps the on-screen entries (and
 // scroll position) and appends only the new tail.
 func (a *App) loadSessionByID(id string) {
+	a.loadMu.Lock()
+	defer a.loadMu.Unlock()
 	if a.svcMode {
 		a.loadSessionByIDSvc(id)
 		return
