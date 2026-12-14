@@ -250,46 +250,47 @@ func (c *Client) readLoop() {
 			fn()
 		}
 	}()
-	scanner := bufio.NewScanner(c.in)
-	scanner.Buffer(make([]byte, 64<<10), 32<<20)
-	for scanner.Scan() {
-		line := scanner.Bytes()
-		if len(strings.TrimSpace(string(line))) == 0 {
-			continue
-		}
-		c.recordLine("< ", line)
-		var msg wireMessage
-		if err := json.Unmarshal(line, &msg); err != nil {
-			continue
-		}
-		switch {
-		case msg.Method == "session/update" && len(msg.ID) == 0:
-			var upd Update
-			if err := json.Unmarshal(msg.Params, &upd); err == nil {
-				c.mu.Lock()
-				fn := c.onUpdate
-				c.mu.Unlock()
-				if fn != nil {
-					fn(upd)
+	reader := bufio.NewReaderSize(c.in, 64<<10)
+	for {
+		raw, readErr := reader.ReadBytes('\n')
+		line := []byte(strings.TrimSpace(string(raw)))
+		if len(line) > 0 {
+			c.recordLine("< ", line)
+			var msg wireMessage
+			if json.Unmarshal(line, &msg) == nil {
+				switch {
+				case msg.Method == "session/update" && len(msg.ID) == 0:
+					var upd Update
+					if err := json.Unmarshal(msg.Params, &upd); err == nil {
+						c.mu.Lock()
+						fn := c.onUpdate
+						c.mu.Unlock()
+						if fn != nil {
+							fn(upd)
+						}
+					}
+				case msg.Method != "" && len(msg.ID) > 0:
+					go c.serveReverse(msg)
+				case len(msg.ID) > 0:
+					key := string(msg.ID)
+					c.mu.Lock()
+					p, ok := c.pending[key]
+					if ok {
+						delete(c.pending, key)
+					}
+					c.mu.Unlock()
+					if ok {
+						if msg.Error != nil {
+							p.ch <- callResult{err: msg.Error}
+						} else {
+							p.ch <- callResult{result: msg.Result}
+						}
+					}
 				}
 			}
-		case msg.Method != "" && len(msg.ID) > 0:
-			go c.serveReverse(msg)
-		case len(msg.ID) > 0:
-			key := string(msg.ID)
-			c.mu.Lock()
-			p, ok := c.pending[key]
-			if ok {
-				delete(c.pending, key)
-			}
-			c.mu.Unlock()
-			if ok {
-				if msg.Error != nil {
-					p.ch <- callResult{err: msg.Error}
-				} else {
-					p.ch <- callResult{result: msg.Result}
-				}
-			}
+		}
+		if readErr != nil {
+			return
 		}
 	}
 }
