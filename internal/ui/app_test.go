@@ -208,3 +208,19 @@ func TestFindToolLooksInViewedChild(t *testing.T) {
 		t.Fatalf("parent tool = %+v", tool)
 	}
 }
+
+func TestSubmitAdvancesTurnGen(t *testing.T) {
+	app := testApp()
+	app.cwd = t.TempDir()
+	app.mu.Lock()
+	app.sendable = true
+	app.mu.Unlock()
+	app.model.SetDraft("hello")
+	before := app.turnGen()
+	if err := app.submit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.turnGen(); got != before+1 {
+		t.Fatalf("turn gen = %d, want %d", got, before+1)
+	}
+}

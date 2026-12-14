@@ -133,6 +133,7 @@ type App struct {
 	compDismiss   string
 	queue         []queuedPrompt
 	queueSeq      int
+	turnSeq       int
 	pumping       bool
 	loadMu        sync.Mutex
 	compMounted   bool
@@ -2406,6 +2407,13 @@ func (a *App) onKey(k tern.Key) error {
 	return nil
 }
 
+// turnGen is the generation of the prompt now running.
+func (a *App) turnGen() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.turnSeq
+}
+
 func (a *App) isPrompting() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -2573,6 +2581,7 @@ func (a *App) submit() error {
 	a.model.AddUser(text, atts)
 	a.model.Working = true
 	a.prompting = true
+	a.turnSeq++
 	a.mu.Unlock()
 	a.reportComputed()
 	a.render()
@@ -2764,6 +2773,7 @@ func (a *App) watchChildSessions(ctx context.Context) {
 // watchPromptDone finishes a local turn if its completion event was
 // missed (SSE drop): poll session status until not busy.
 func (a *App) watchPromptDone(ctx context.Context, sid string) {
+	gen := a.turnGen()
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -2772,7 +2782,7 @@ func (a *App) watchPromptDone(ctx context.Context, sid string) {
 			return
 		case <-ticker.C:
 		}
-		if !a.isPrompting() {
+		if a.turnGen() != gen || !a.isPrompting() {
 			return
 		}
 		sess, err := a.svc.GetSession(ctx, sid)
@@ -2918,6 +2928,7 @@ func (a *App) pumpQueue(sid string) {
 		}
 		a.model.Working = true
 		a.prompting = true
+		a.turnSeq++
 		go func() {
 			if q.command != "" {
 				a.runCommandSvc(q.command, q.args, q.blocks)
