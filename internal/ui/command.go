@@ -241,6 +241,7 @@ func (a *App) runLocal(name, args string) error {
 	case "link":
 		a.copySessionLink()
 	case "clear":
+		a.closeToolDetail()
 		a.mu.Lock()
 		a.model.Entries = nil
 		a.model.touchEntries()
@@ -248,6 +249,7 @@ func (a *App) runLocal(name, args string) error {
 		a.mu.Unlock()
 		a.render()
 	case "new":
+		a.closeToolDetail()
 		a.setSession("")
 		a.mu.Lock()
 		a.pendingModel, a.pendingMode, a.pendingEffort = a.model.Model, a.model.Mode, a.model.Effort
@@ -840,6 +842,7 @@ func (a *App) changeDir(args string) {
 		a.notice("/cd: already in " + path)
 		return
 	}
+	a.closeToolDetail()
 	a.setSession("")
 	a.mu.Lock()
 	a.cwd = path

@@ -1153,3 +1153,21 @@ superseded ones get a strike-through note pointing at the replacement.
   restart, not as whatever line the shell was left with.
 - **Verified:** syntax/type analysis of `host.luau`; live
   restart behaviour needs a Tern daemon restart.
+
+## D58. Tool details open in a bounded screen surface
+
+- **Decision:** Every tool card carries a `Details` head action
+  (`Tools` entry, activate item `detail`). It opens a
+  discarded screen surface (`Role topencode.detail`) that draws
+  the tool's full record: name, status, target, exit code and
+  duration, the whole diff, the untruncated output and its media.
+  The view is rebuilt from the tool each frame, so it stays live
+  while the tool runs; Escape or the back button closes it, and
+  it closes itself when the tool disappears (`/clear`, `/new`,
+  `/cd`, session switch).
+- **Why:** D21 promised a bounded detail surface instead of
+  expanding everything into the transcript, and long outputs were
+  only visible folded inside the chat.
+- **Verified:** unit tests (details action present, full record in
+  the detail view, view for a missing tool reports closed); the
+  screen surface itself needs a live Tern pane.

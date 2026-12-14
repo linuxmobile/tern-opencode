@@ -233,7 +233,6 @@ func TestCycleModeWithoutSession(t *testing.T) {
 	}
 }
 
-
 func TestCycleModeWithSessionDoesNotBlock(t *testing.T) {
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

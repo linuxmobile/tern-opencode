@@ -93,6 +93,7 @@ type handlers struct {
 	pickResume   func(id string)
 	resumeSelect func(id string)
 	openChild    func(toolID string)
+	openDetail   func(toolID string)
 	closeChild   func()
 	reconnect    func()
 	compSel      string
@@ -413,8 +414,13 @@ func toolElement(t *Tool, h handlers, collapsed bool) tern.Element {
 				"deny":   func(act *tern.Action) { h.approve(t.ID, "deny", "") },
 			},
 			OnActivate: func(ev *tern.Activate) {
-				if ev.Item == "child" {
+				switch ev.Item {
+				case "child":
 					h.openChild(t.ID)
+				case "detail":
+					if h.openDetail != nil {
+						h.openDetail(t.ID)
+					}
 				}
 			},
 		},
@@ -448,8 +454,9 @@ func toolElement(t *Tool, h handlers, collapsed bool) tern.Element {
 		}
 	}
 	if t.ChildID != "" {
-		tool.Tools = []ui.PickerAction{{ID: "child", Label: "Subagent"}}
+		tool.Tools = append(tool.Tools, ui.PickerAction{ID: "child", Label: "Subagent"})
 	}
+	tool.Tools = append(tool.Tools, ui.PickerAction{ID: "detail", Label: "Details"})
 	if t.Awaiting {
 		tool.Status = ui.Asking
 		tool.Ask = &ui.ToolAsk{Text: "Allow " + title + "?", Allow: "Allow", Deny: "Deny"}

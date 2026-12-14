@@ -114,6 +114,8 @@ type App struct {
 	histFavorites   []string
 
 	childSurface       *tern.Surface
+	detailSurface      *tern.Surface
+	detailToolID       string
 	childModel         Model
 	replay             *Model
 	viewingChild       string
@@ -324,6 +326,7 @@ func (a *App) renderLoop(ctx context.Context) {
 				pickResume:   a.pickResume,
 				resumeSelect: a.resumeSelect,
 				openChild:    a.openChild,
+				openDetail:   a.openToolDetail,
 				closeChild:   a.closeChild,
 				reconnect:    a.reconnect,
 				compSel:      a.compSel,
@@ -363,12 +366,13 @@ func (a *App) renderLoop(ctx context.Context) {
 			if hasChild {
 				childView = renderChild(&a.childModel, h)
 			}
+			detailSF := a.detailSurface
 			title := a.model.Title
 			changed := title != "" && title != a.lastTitle
 			if changed {
 				a.lastTitle = title
 			}
-			modalOpen := qv != nil || pv != nil || mv != nil || a.viewingChild != ""
+			modalOpen := qv != nil || pv != nil || mv != nil || a.viewingChild != "" || a.detailToolID != ""
 			wantFocus := !modalOpen && a.focusPending
 			if wantFocus {
 				a.focusPending = false
@@ -407,6 +411,15 @@ func (a *App) renderLoop(ctx context.Context) {
 			if hasChild {
 				if err := childSF.Render(childView); err != nil {
 					debugf("render child: %v", err)
+				}
+			}
+			if detailSF != nil {
+				if detailView, ok := a.detailView(); ok {
+					if err := detailSF.Render(detailView); err != nil {
+						debugf("render detail: %v", err)
+					}
+				} else {
+					a.closeToolDetail()
 				}
 			}
 			if changed {
@@ -2229,7 +2242,14 @@ func (a *App) onKey(k tern.Key) error {
 
 	a.mu.Lock()
 	viewing := a.viewingChild != ""
+	detailing := a.detailToolID != ""
 	a.mu.Unlock()
+	if detailing {
+		if name == "escape" {
+			a.closeToolDetail()
+		}
+		return nil
+	}
 	if viewing {
 		if name == "escape" {
 			a.closeChild()

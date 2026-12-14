@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/stencil-hq/tern-sdk/go/tern"
 	"github.com/stencil-hq/tern-sdk/go/tern/ui"
 )
 
@@ -21,10 +23,14 @@ func TestToolHeadCollapsedWithoutPreview(t *testing.T) {
 	if !tc.Preview.IsZero() {
 		t.Fatalf("preview must be unset so collapsed heads stay one line")
 	}
+	hasDetail := false
 	for _, act := range tc.Tools {
 		if act.ID == "detail" {
-			t.Fatalf("tools actions = %+v, detail surface must not exist (fold expands in place)", tc.Tools)
+			hasDetail = true
 		}
+	}
+	if !hasDetail {
+		t.Fatalf("tools actions = %+v, want a Details action", tc.Tools)
 	}
 }
 
@@ -98,5 +104,52 @@ func TestTranscriptGalleryGroupsToolMedia(t *testing.T) {
 	}
 	if _, ok := row.Children[0].(ui.Image); !ok {
 		t.Fatalf("gallery picture = %T, want ui.Image", row.Children[0])
+	}
+}
+
+func TestToolDetailViewShowsFullRecord(t *testing.T) {
+	app := testApp()
+	app.detailToolID = "c1"
+	app.model.Entries = []Entry{{Kind: EntryTool, ID: "c1", Tool: &Tool{
+		ID: "c1", Name: "bash", Title: "Run tests", Status: "completed", Target: "go test ./...",
+		TargetKind: "command", Output: "ok\n", Diff: "@@ -1 +1 @@\n-a\n+b\n", DiffPath: "a.go",
+		Exit: 2, HasExit: true, TookMs: 40,
+	}}}
+	view, ok := app.detailView()
+	if !ok {
+		t.Fatal("detail view missing")
+	}
+	var raw strings.Builder
+	var walkEl func(el tern.Element)
+	walkEl = func(el tern.Element) {
+		if el == nil {
+			return
+		}
+		n := el.Node()
+		for _, v := range n.Props {
+			if txt, ok := v.(string); ok {
+				raw.WriteString(txt + "\n")
+			}
+		}
+		for _, c := range n.Children {
+			walkEl(c)
+		}
+		for _, c := range n.Slots {
+			walkEl(c)
+		}
+	}
+	walkEl(view.Main)
+	for _, want := range []string{"Run tests", "go test ./...", "exit 2", "ok", "@@ -1 +1 @@"} {
+		if !strings.Contains(raw.String(), want) {
+			t.Fatalf("detail view missing %q: %s", want, raw.String())
+		}
+	}
+}
+
+func TestToolDetailClosesWhenToolGone(t *testing.T) {
+	app := testApp()
+	app.detailToolID = "missing"
+	if _, ok := app.detailView(); ok {
+		t.Fatal("detail view for a missing tool")
 	}
 }
