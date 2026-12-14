@@ -1138,3 +1138,18 @@ superseded ones get a strike-through note pointing at the replacement.
   without disturbing multi-line editing.
 - **Verified:** unit tests (walk forward/back with draft restore,
   cap and dedupe, file round-trip).
+
+## D57. Reopen filter resumes our own panes
+
+- **Decision:** The host half registers `reopen`: when the
+  reopened pane's last line named our shim or companion, it
+  returns the POSIX-quoted companion with `--agent-block`.
+  Anything else (or Windows, or an unknown line) returns nil
+  and Tern keeps its default. The session itself comes from
+  per-pane state, so Tern's appended `--resume <id>` is
+  ignored by the companion.
+- **Why:** `architecture.md` promised the filter and the chat
+  pane must come back as the native surface after a daemon
+  restart, not as whatever line the shell was left with.
+- **Verified:** syntax/type analysis of `host.luau`; live
+  restart behaviour needs a Tern daemon restart.
