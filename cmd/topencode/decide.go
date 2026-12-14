@@ -136,6 +136,8 @@ func decide(env environment, args []string) decision {
 	switch {
 	case plain:
 		return passthrough
+	case hasFlag(rest, "--completions"):
+		return passthrough
 	case isShim && (help || ver):
 		return passthrough
 	case env.ternTSP == "0" || env.nativeEnv == "0":

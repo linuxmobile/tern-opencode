@@ -35,6 +35,7 @@ func TestDecide(t *testing.T) {
 		{"help flag as shim", shimEnv(), []string{"-h"}, decidePassthrough, []string{"-h"}},
 		{"version flag as shim", shimEnv(), []string{"--version"}, decidePassthrough, []string{"--version"}},
 		{"server flag", shimEnv(), []string{"--server", "http://x"}, decidePassthrough, []string{"--server", "http://x"}},
+		{"completions flag", shimEnv(), []string{"--completions", "bash"}, decidePassthrough, []string{"--completions", "bash"}},
 		{"standalone flag", shimEnv(), []string{"--standalone"}, decidePassthrough, []string{"--standalone"}},
 		{"port flag", shimEnv(), []string{"--port", "4096"}, decidePassthrough, []string{"--port", "4096"}},
 		{"dashdash stops scan", shimEnv(), []string{"--", "run"}, decideNative, []string{"--", "run"}},

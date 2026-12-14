@@ -911,6 +911,10 @@ func (a *App) onUpdate(u acp.Update) {
 			a.sessionConfig = true
 			applyConfigTo(m, b.ConfigOptions)
 		}
+	case "current_mode_update":
+		if !isChild && b.CurrentModeID != "" {
+			m.Mode = b.CurrentModeID
+		}
 	case "session_info_update":
 		if b.Title != "" {
 			m.Title = b.Title

@@ -149,6 +149,7 @@ type UpdateBody struct {
 	Plan              []PlanEntry        `json:"plan,omitempty"`
 	AvailableCommands []AvailableCommand `json:"availableCommands,omitempty"`
 	ConfigOptions     []ConfigOption     `json:"configOptions,omitempty"`
+	CurrentModeID     string             `json:"currentModeId,omitempty"`
 	Used              int                `json:"used,omitempty"`
 	Size              int                `json:"size,omitempty"`
 	Cost              *Cost              `json:"cost,omitempty"`
