@@ -268,6 +268,7 @@ func (a *App) loadSessionByIDSvc(id string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	prev := a.getSession()
+	cwd := a.workDir()
 	debugf("resume: load %s (service)", id)
 	a.setSession(id)
 	sess, _ := a.svc.GetSession(ctx, id)
@@ -284,7 +285,7 @@ func (a *App) loadSessionByIDSvc(id string) {
 		a.setSession(prev)
 		return
 	}
-	tmp := &Model{Dir: a.cwd}
+	tmp := &Model{Dir: cwd}
 	buildSnapshot(tmp, msgs)
 	a.registerEntryBlobs(tmp.Entries)
 	tmp.FinishStreaming()
@@ -459,13 +460,14 @@ func (a *App) loadSessionByID(id string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	prev := a.getSession()
-	tmp := &Model{Dir: a.cwd}
+	cwd := a.workDir()
+	tmp := &Model{Dir: cwd}
 	a.mu.Lock()
 	a.replay = tmp
 	a.mu.Unlock()
 	debugf("resume: load %s", id)
 	a.setSession(id)
-	opts, err := client.LoadSession(ctx, id, a.cwd, nil)
+	opts, err := client.LoadSession(ctx, id, cwd, nil)
 	a.mu.Lock()
 	a.replay = nil
 	a.mu.Unlock()

@@ -174,7 +174,7 @@ func (a *App) reconnect() {
 		default:
 		}
 		if sid := a.getSession(); sid != "" {
-			opts, err := client.ResumeSession(ctx, sid, a.cwd, nil)
+			opts, err := client.ResumeSession(ctx, sid, a.workDir(), nil)
 			if err != nil {
 				debugf("reconnect: resume error: %v", err)
 				a.notice("reconnected, but resume failed: " + err.Error())

@@ -63,7 +63,8 @@ func (a *App) resolveChild(toolID string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	sessions, _, err := client.ListSessions(ctx, a.cwd, "")
+	dir := a.workDir()
+	sessions, _, err := client.ListSessions(ctx, dir, "")
 	if err != nil {
 		return
 	}
@@ -162,8 +163,9 @@ func (a *App) loadChild(id string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+	dir := a.workDir()
 	debugf("child: load %s", id)
-	opts, err := client.LoadSession(ctx, id, a.cwd, nil)
+	opts, err := client.LoadSession(ctx, id, dir, nil)
 	a.mu.Lock()
 	still := a.viewingChild == id
 	if err == nil && still {
@@ -181,6 +183,7 @@ func (a *App) loadChild(id string) {
 func (a *App) loadChildSvc(id string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+	dir := a.workDir()
 	debugf("child: load %s (service)", id)
 	msgs, err := a.svc.Messages(ctx, id)
 	if err != nil {
@@ -188,7 +191,7 @@ func (a *App) loadChildSvc(id string) {
 		a.render()
 		return
 	}
-	tmp := &Model{Dir: a.cwd}
+	tmp := &Model{Dir: dir}
 	buildSnapshot(tmp, msgs)
 	a.registerEntryBlobs(tmp.Entries)
 	tmp.FinishStreaming()

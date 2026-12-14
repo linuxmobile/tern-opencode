@@ -594,11 +594,28 @@ func (a *App) modelRefFor(value, variant string) opserver.ModelRef {
 		ref.ID = value[i+1:]
 	}
 	if ref.Variant == "" {
-		if opt, ok := effortOption(a.catalogModels, value); ok {
+		a.mu.Lock()
+		opt, ok := effortOption(a.catalogModels, value)
+		a.mu.Unlock()
+		if ok {
 			ref.Variant = opt.CurrentValue
 		}
 	}
 	return ref
+}
+
+// workDir returns the current working directory. Callers must not hold mu.
+func (a *App) workDir() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.cwd
+}
+
+// skillsCopy returns a copy of the skill list. Callers must not hold mu.
+func (a *App) skillsCopy() []skillEntry {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]skillEntry{}, a.model.Skills...)
 }
 
 // ensureSessionSvc creates the pane's session on the service.
@@ -2607,7 +2624,7 @@ func (a *App) runCommandSvc(name, args string, blocks []acp.Block) {
 		a.finishPrompt("session error: " + err.Error())
 		return
 	}
-	_, files, skills := convertPromptBlocks(blocks, a.model.Skills)
+	_, files, skills := convertPromptBlocks(blocks, a.skillsCopy())
 	debugf("command: service send %s %d files %d skills", name, len(files), len(skills))
 	if err := a.svc.Command(ctx, sid, name, args, files, skills); err != nil {
 		cancel()
@@ -2628,7 +2645,7 @@ func (a *App) runPromptSvc(blocks []acp.Block) {
 		a.finishPrompt("session error: " + err.Error())
 		return
 	}
-	text, files, skills := convertPromptBlocks(blocks, a.model.Skills)
+	text, files, skills := convertPromptBlocks(blocks, a.skillsCopy())
 	debugf("prompt: service send %d files %d skills", len(files), len(skills))
 	if err := a.svc.Prompt(ctx, sid, text, files, skills); err != nil {
 		cancel()
