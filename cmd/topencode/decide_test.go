@@ -163,3 +163,14 @@ func TestFindRealOpencodeSkipsSelf(t *testing.T) {
 		t.Fatal("sameExecutable false positive")
 	}
 }
+
+func TestDecideSubcommandHelpPassesThrough(t *testing.T) {
+	env := shimEnv()
+	env.argv0 = "topencode"
+	if got := decide(env, []string{"run", "--help"}); got.kind != decidePassthrough {
+		t.Fatalf("run --help kind = %v, want passthrough", got.kind)
+	}
+	if got := decide(env, []string{"--help"}); got.kind != decideLocalHelp {
+		t.Fatalf("bare --help kind = %v, want localHelp", got.kind)
+	}
+}

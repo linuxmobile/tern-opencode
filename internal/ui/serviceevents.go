@@ -8,6 +8,9 @@ import (
 	server "github.com/linuxmobile/tern-opencode/internal/server"
 )
 
+// maxToolInput bounds one tool's accumulated input fragments.
+const maxToolInput = 8 << 20
+
 // inferToolName guesses a tool's name from its input shape when the
 // called event carries none (snapshot parts carry the real name).
 func inferToolName(input map[string]any) string {
@@ -144,7 +147,9 @@ func (a *App) applyServiceEvent(ev server.Event) {
 			if a.toolInputs == nil {
 				a.toolInputs = map[string]string{}
 			}
-			a.toolInputs[d.ID] += d.Delta
+			if len(a.toolInputs[d.ID]) < maxToolInput {
+				a.toolInputs[d.ID] += d.Delta
+			}
 		}
 		skipRender = true
 	case "session.tool.input.started":
@@ -233,6 +238,8 @@ func (a *App) applyServiceEvent(ev server.Event) {
 				_ = json.Unmarshal(d.Metadata, &meta)
 			}
 			finishedTool = target.FinishToolEvent(d.ID, status, out.String(), media, meta.Exit, meta.Exit != 0)
+			delete(a.toolInputs, d.ID)
+			delete(a.toolNames, d.ID)
 			if finishedTool != nil && meta.SessionID != "" {
 				finishedTool.ChildID = meta.SessionID
 				finishedTool.ChildRunning = meta.Status == "running"

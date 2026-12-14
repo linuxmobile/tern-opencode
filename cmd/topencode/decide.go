@@ -122,7 +122,8 @@ func decide(env environment, args []string) decision {
 	isShim := env.argv0 == "opencode" || env.argv0 == "opencode.exe"
 
 	help, ver := hasHelpOrVersion(rest)
-	if !isShim {
+	pos, afterDashDash := firstPositional(rest)
+	if !isShim && (afterDashDash || !nonChatSubcommands[pos]) {
 		if help {
 			return decision{kind: decideLocalHelp, args: rest}
 		}
@@ -132,7 +133,6 @@ func decide(env environment, args []string) decision {
 	}
 
 	passthrough := decision{kind: decidePassthrough, args: rest, openResume: openResume}
-	pos, afterDashDash := firstPositional(rest)
 	switch {
 	case plain:
 		return passthrough

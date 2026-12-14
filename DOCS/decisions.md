@@ -180,6 +180,9 @@ superseded ones get a strike-through note pointing at the replacement.
 
 ## D13. Attachments and completion: native dialog, caret overlay
 
+> The caret overlay is superseded by D26 (native menus) and the
+> picker shape by D23/D40; the attachment flow stands.
+
 - **Decision:** The composer's `+` is a plain icon button (always
   "+"), opening a caret-anchored overlay menu (same overlay as
   `/`/`@` completion). "Images and files" runs the OS file dialog
@@ -350,6 +353,9 @@ superseded ones get a strike-through note pointing at the replacement.
   reconnect logic the ACP pipe never had.
 
 ## D20. Instant service catalog, information-dense composer bar
+
+> The bar's usage segment was removed by D22; usage lives only in
+> the meter.
 
 - **Decision:** In service mode the catalog is read from the joined
   service over REST (one shared `readCatalog` reader; the ephemeral
@@ -991,6 +997,25 @@ superseded ones get a strike-through note pointing at the replacement.
   pane switch, and a local `opencode serve` probe against
   a mock provider (title sticks, fork copies history).
 
+## D50. /undo commits a staged revert immediately
+
+- **Decision:** `/undo` finds the last user message via
+  the message list, stages a revert at it, commits, and
+  reloads the snapshot. No redo state is kept (the server
+  `DELETE /revert` clear path is unused), and file
+  reversion rides the stage response's file list, which
+  the probe showed empty for a plain exchange.
+- **Why:** Revert is the server's own undo-the-last-turn
+  mechanism (stage, then commit); committing
+  immediately matches the one-shot Rune command and
+  avoids a staged-revert limbo in the surface. Draft-text
+  undo (Ctrl+Z) is a separate, editor-level path and is
+  untouched.
+- **Verified:** wire test for stage/commit bodies, a
+  command test asserting stage-before-commit order, and
+  a local `opencode serve` probe: after commit the
+  message list ends before the reverted exchange.
+
 ## D51. /btw rides session/generate; /export gains JSON
 
 - **Decision:** `/btw <question>` POSTs `session/generate`
@@ -1032,50 +1057,6 @@ superseded ones get a strike-through note pointing at the replacement.
   semantics, and the info cards; server probes for the
   MCP route surface and ignored location PATCH.
 
-## D50. /undo commits a staged revert immediately
-
-- **Decision:** `/undo` finds the last user message via
-  the message list, stages a revert at it, commits, and
-  reloads the snapshot. No redo state is kept (the server
-  `DELETE /revert` clear path is unused), and file
-  reversion rides the stage response's file list, which
-  the probe showed empty for a plain exchange.
-- **Why:** Revert is the server's own undo-the-last-turn
-  mechanism (stage, then commit); committing
-  immediately matches the one-shot Rune command and
-  avoids a staged-revert limbo in the surface. Draft-text
-  undo (Ctrl+Z) is a separate, editor-level path and is
-  untouched.
-- **Verified:** wire test for stage/commit bodies, a
-  command test asserting stage-before-commit order, and
-  a local `opencode serve` probe: after commit the
-  message list ends before the reverted exchange.
-
-## D46. Subagent tray reflects child-session liveness
-
-- **Decision:** A `subagent` tool completes in the parent the
-  moment its child is backgrounded (`metadata.status =
-  "running"` + child `sessionID`); the child session then
-  runs for minutes more. Tools carry `ChildRunning` from
-  that metadata (snapshot and SSE ingest), reconciled every
-  3s against each child session record's `time.busy`/`idle`
-  (`Session.Busy`) while any child is flagged running. Tray
-  cards report `running` (never `quiet`) while a child runs;
-  card names fall back to the tool's intent (the parent's
-  description), and the doing-line skips upstream's
-  background-notice boilerplate. The same `Busy()` check
-  replaces the dead `/api/session/status` poll in
-  `watchPromptDone` (that route 400s on the current service;
-  the safety net silently never fired).
-- **Why:** Rune shows running subagents as a pill; before
-  this, our cards read `done` instantly, the tray went
-  `quiet`, and Tern hid it entirely — no feedback at all
-  while subagents worked after the parent turn ended.
-- **Verified:** harness — prompt launching two subagents:
-  tray shows both cards running (by description) while the
-  parent turn is done, flips to checkmarks on completion,
-  then hides when quiet.
-
 ## D53. Transcript nodes freeze once; streaming rebuilds only the tail
 
 - **Decision:** `transcript()` keeps its typed node cache
@@ -1115,3 +1096,28 @@ superseded ones get a strike-through note pointing at the replacement.
   no files was silently never sent.
 - **Verified:** unit tests (bubble shown at queue time, no
   duplicate after drain, pill removal drops the bubble).
+
+## D55. Subagent tray reflects child-session liveness
+
+- **Decision:** A `subagent` tool completes in the parent the
+  moment its child is backgrounded (`metadata.status =
+  "running"` + child `sessionID`); the child session then
+  runs for minutes more. Tools carry `ChildRunning` from
+  that metadata (snapshot and SSE ingest), reconciled every
+  3s against each child session record's `time.busy`/`idle`
+  (`Session.Busy`) while any child is flagged running. Tray
+  cards report `running` (never `quiet`) while a child runs;
+  card names fall back to the tool's intent (the parent's
+  description), and the doing-line skips upstream's
+  background-notice boilerplate. The same `Busy()` check
+  replaces the dead `/api/session/status` poll in
+  `watchPromptDone` (that route 400s on the current service;
+  the safety net silently never fired).
+- **Why:** Rune shows running subagents as a pill; before
+  this, our cards read `done` instantly, the tray went
+  `quiet`, and Tern hid it entirely — no feedback at all
+  while subagents worked after the parent turn ended.
+- **Verified:** harness — prompt launching two subagents:
+  tray shows both cards running (by description) while the
+  parent turn is done, flips to checkmarks on completion,
+  then hides when quiet.

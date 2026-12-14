@@ -160,7 +160,7 @@ exit. Features declared at connect: `edit`,
 `undo`, `send`.
 
 **State** (plugin data dir, never user config): per-pane last session id
-(for reopen), session title overrides, per-cwd prompt history (cap 100).
+(for reopen), session title overrides, model history.
 
 **Session reporting (phase 4, omp parity):** OSC 7 cwd updates and an
 OSC 1337 user var naming the session (`topencode_session_id`), which is
