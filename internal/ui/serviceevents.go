@@ -566,6 +566,11 @@ func (a *App) applyPermissionAskedLocked(m *Model, data json.RawMessage) {
 	if !ok {
 		return
 	}
+	for _, p := range a.approvals {
+		if p.serverID == req.ID {
+			return
+		}
+	}
 	toolID := ""
 	if req.Source != nil {
 		toolID = req.Source.ID
@@ -652,33 +657,44 @@ type formField struct {
 	} `json:"options"`
 }
 
+type formInfo struct {
+	ID        string          `json:"id"`
+	SessionID string          `json:"sessionID"`
+	Title     string          `json:"title"`
+	Fields    []formField     `json:"fields"`
+	Metadata  json.RawMessage `json:"metadata"`
+}
+
 func (a *App) applyFormCreatedLocked(data json.RawMessage) {
 	var d struct {
-		Form struct {
-			ID        string          `json:"id"`
-			SessionID string          `json:"sessionID"`
-			Title     string          `json:"title"`
-			Fields    []formField     `json:"fields"`
-			Metadata  json.RawMessage `json:"metadata"`
-		} `json:"form"`
+		Form formInfo `json:"form"`
 	}
-	if err := json.Unmarshal(data, &d); err != nil || d.Form.ID == "" {
+	if err := json.Unmarshal(data, &d); err != nil {
+		return
+	}
+	a.applyFormInfoLocked(d.Form)
+}
+
+// applyFormInfoLocked adds a pending form once, from an event or the
+// REST resync.
+func (a *App) applyFormInfoLocked(f formInfo) {
+	if f.ID == "" {
 		return
 	}
 	for _, pq := range a.questions {
-		if pq.formID == d.Form.ID {
+		if pq.formID == f.ID {
 			return
 		}
 	}
 	pq := &pendingQuestion{
-		formID:    d.Form.ID,
-		sessionID: d.Form.SessionID,
-		message:   d.Form.Title,
+		formID:    f.ID,
+		sessionID: f.SessionID,
+		message:   f.Title,
 		answers:   map[string]any{},
 		other:     map[string]string{},
 		answer:    make(chan questionAnswer, 1),
 	}
-	for _, f := range d.Form.Fields {
+	for _, f := range f.Fields {
 		item := QuestionPrompt{
 			ID:          f.Key,
 			Prompt:      f.Title,

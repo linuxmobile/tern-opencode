@@ -3113,12 +3113,16 @@ func (a *App) resyncAfterReconnect() {
 	prompting := a.prompting
 	sid := a.getSession()
 	a.mu.Unlock()
-	if !prompting || sid == "" || a.svc == nil {
+	if sid == "" || a.svc == nil {
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		a.syncPendingRequests(ctx, sid)
+		if !prompting {
+			return
+		}
 		sess, err := a.svc.GetSession(ctx, sid)
 		if err != nil || (sess.Time.Busy == 0 && sess.Time.Idle == 0) || sess.Busy() {
 			return
@@ -3128,6 +3132,30 @@ func (a *App) resyncAfterReconnect() {
 		a.mu.Unlock()
 		a.finishPrompt(notice)
 	}()
+}
+
+// syncPendingRequests refetches permissions and forms the event stream
+// may have dropped, adding the ones the surface does not know yet.
+func (a *App) syncPendingRequests(ctx context.Context, sid string) {
+	if perms, err := a.svc.ListPermissions(ctx, sid); err == nil {
+		for _, raw := range perms {
+			a.mu.Lock()
+			a.applyPermissionAskedLocked(&a.model, raw)
+			a.mu.Unlock()
+		}
+	}
+	if forms, err := a.svc.ListForms(ctx, sid); err == nil {
+		for _, raw := range forms {
+			var f formInfo
+			if json.Unmarshal(raw, &f) == nil {
+				a.mu.Lock()
+				a.applyFormInfoLocked(f)
+				a.mu.Unlock()
+			}
+		}
+	}
+	a.reportComputed()
+	a.render()
 }
 
 // triggerWatchReload reloads the attached session when idle,

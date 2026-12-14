@@ -877,3 +877,37 @@ func TestPumpQueueWaitsForIdle(t *testing.T) {
 		t.Fatal("queued prompt never sent after the session went idle")
 	}
 }
+
+func TestReconnectRefetchesPendingRequests(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/session/ses_1/permission":
+			_, _ = io.WriteString(w, `{"data":[{"id":"per_1","sessionID":"ses_1","action":"bash","resources":["ls"],"source":{"id":"call_1"}}]}`)
+		case "/api/session/ses_1/form":
+			_, _ = io.WriteString(w, `{"data":[{"id":"frm_1","sessionID":"ses_1","title":"Pick","fields":[{"key":"q0","title":"Tea?","type":"string","options":[{"value":"tea","label":"tea"}]}]}]}`)
+		default:
+			_, _ = io.WriteString(w, `{"data":{}}`)
+		}
+	}))
+	defer srv.Close()
+
+	app := testApp()
+	app.svcMode = true
+	app.svc = &server.Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	app.setSession("ses_1")
+	app.resyncAfterReconnect()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		app.mu.Lock()
+		gotPerm, gotForm := len(app.approvals), len(app.questions)
+		app.mu.Unlock()
+		if gotPerm == 1 && gotForm == 1 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	app.mu.Lock()
+	defer app.mu.Unlock()
+	t.Fatalf("approvals=%d questions=%d after resync", len(app.approvals), len(app.questions))
+}

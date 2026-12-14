@@ -430,6 +430,28 @@ func (c *Client) ListMCP(ctx context.Context, dir string) ([]MCPServer, error) {
 	return resp.Data, nil
 }
 
+// ListPermissions returns the session's pending permission requests.
+func (c *Client) ListPermissions(ctx context.Context, id string) ([]json.RawMessage, error) {
+	var resp struct {
+		Data []json.RawMessage `json:"data"`
+	}
+	if err := c.getJSON(ctx, "/api/session/"+id+"/permission", &resp); err != nil {
+		return nil, err
+	}
+	return resp.Data, nil
+}
+
+// ListForms returns the session's pending forms.
+func (c *Client) ListForms(ctx context.Context, id string) ([]json.RawMessage, error) {
+	var resp struct {
+		Data []json.RawMessage `json:"data"`
+	}
+	if err := c.getJSON(ctx, "/api/session/"+id+"/form", &resp); err != nil {
+		return nil, err
+	}
+	return resp.Data, nil
+}
+
 // SetAgent switches the session agent (mode).
 func (c *Client) SetAgent(ctx context.Context, id, agent string) error {
 	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/agent", map[string]any{"agent": agent}, nil)
