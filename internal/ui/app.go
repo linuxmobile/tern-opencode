@@ -124,6 +124,7 @@ type App struct {
 	checkoutShown bool
 	sendable      bool
 	prompting     bool
+	connLost      bool
 	shellSeq      int
 	undoStack     []draftState
 	compSel       string
@@ -2915,8 +2916,15 @@ func (a *App) subscribeEvents(ctx context.Context, client *opserver.Client) {
 		if a.svcMode {
 			if ev.Type == "server.connected" {
 				// (Re)connect may have missed events: resync the
-				// snapshot (idle-only, throttled, append-merge).
+				// snapshot (idle-only, throttled, append-merge)
+				// and release a turn whose completion was lost.
+				a.connectionRestored()
 				a.triggerWatchReload()
+				a.resyncAfterReconnect()
+				return
+			}
+			if ev.Type == "client.error" {
+				a.connectionLost()
 				return
 			}
 			a.applyServiceEvent(ev)
@@ -2930,6 +2938,61 @@ func (a *App) subscribeEvents(ctx context.Context, client *opserver.Client) {
 			a.triggerWatchReload()
 		}
 	})
+}
+
+// connectionLost notes a dropped event stream once per outage.
+func (a *App) connectionLost() {
+	a.mu.Lock()
+	if a.connLost {
+		a.mu.Unlock()
+		return
+	}
+	a.connLost = true
+	a.model.AddNotice("OpenCode connection lost; reconnecting…")
+	a.mu.Unlock()
+	a.render()
+}
+
+// connectionRestored clears the outage note.
+func (a *App) connectionRestored() {
+	a.mu.Lock()
+	lost := a.connLost
+	a.connLost = false
+	if lost {
+		a.model.AddNotice("Reconnected.")
+	}
+	a.mu.Unlock()
+	if lost {
+		a.render()
+	}
+}
+
+// resyncAfterReconnect resets per-turn notices and finishes a turn whose
+// completion event was lost across an SSE gap, using the session record's
+// own busy/idle stamps (never a record with neither).
+func (a *App) resyncAfterReconnect() {
+	a.mu.Lock()
+	a.lastRetry = ""
+	a.lastCompact = ""
+	a.compactionBuf = ""
+	prompting := a.prompting
+	sid := a.getSession()
+	a.mu.Unlock()
+	if !prompting || sid == "" || a.svc == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		sess, err := a.svc.GetSession(ctx, sid)
+		if err != nil || (sess.Time.Busy == 0 && sess.Time.Idle == 0) || sess.Busy() {
+			return
+		}
+		a.mu.Lock()
+		notice := a.svcUsageNoticeLocked()
+		a.mu.Unlock()
+		a.finishPrompt(notice)
+	}()
 }
 
 // triggerWatchReload reloads the attached session when idle,

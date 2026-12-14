@@ -750,3 +750,61 @@ func TestServerCommandKeepsCatalogCase(t *testing.T) {
 		t.Fatalf("serverCommand = %q %q %v", name, args, ok)
 	}
 }
+
+func TestReconnectResyncFinishesStuckTurn(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":{"id":"ses_1","time":{"busy":10,"idle":20}}}`)
+	}))
+	defer srv.Close()
+
+	app := testApp()
+	app.svcMode = true
+	app.svc = &server.Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	app.setSession("ses_1")
+	app.mu.Lock()
+	app.prompting = true
+	app.model.Working = true
+	app.mu.Unlock()
+
+	app.resyncAfterReconnect()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		app.mu.Lock()
+		prompting := app.prompting
+		app.mu.Unlock()
+		if !prompting {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	app.mu.Lock()
+	defer app.mu.Unlock()
+	if app.prompting || app.model.Working {
+		t.Fatalf("prompting=%v working=%v after resync", app.prompting, app.model.Working)
+	}
+}
+
+func TestReconnectResyncIgnoresBusySession(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":{"id":"ses_1","time":{"busy":30,"idle":20}}}`)
+	}))
+	defer srv.Close()
+
+	app := testApp()
+	app.svcMode = true
+	app.svc = &server.Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	app.setSession("ses_1")
+	app.mu.Lock()
+	app.prompting = true
+	app.mu.Unlock()
+
+	app.resyncAfterReconnect()
+	time.Sleep(100 * time.Millisecond)
+	app.mu.Lock()
+	defer app.mu.Unlock()
+	if !app.prompting {
+		t.Fatal("a busy session must stay prompting")
+	}
+}
