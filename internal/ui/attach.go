@@ -508,13 +508,14 @@ func (a *App) collectAttachments(text string) (blocks []acp.Block, atts []entryA
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(a.cwd, path)
 		}
-		path = filepath.Clean(path)
+		root := resolvePath(a.cwd)
+		path = resolvePath(path)
 		if seen[path] {
 			continue
 		}
 		seen[path] = true
 		info, statErr := os.Stat(path)
-		if statErr == nil && !info.IsDir() && withinDir(a.cwd, path) {
+		if statErr == nil && !info.IsDir() && withinDir(root, path) {
 			attachFile(path, tok)
 			continue
 		}
@@ -529,15 +530,15 @@ func (a *App) collectAttachments(text string) (blocks []acp.Block, atts []entryA
 			}
 			continue
 		}
+		if !withinDir(root, path) {
+			notices = append(notices, "attachment outside workspace, skipped: @"+tok)
+			continue
+		}
 		if statErr == nil && info.IsDir() {
 			if md := filepath.Join(path, "SKILL.md"); fileExists(md) {
 				attachSkill(md, filepath.Base(path), tok)
 				continue
 			}
-		}
-		if !withinDir(a.cwd, path) {
-			notices = append(notices, "attachment outside workspace, skipped: @"+tok)
-			continue
 		}
 		notices = append(notices, "attachment not found: @"+tok)
 	}

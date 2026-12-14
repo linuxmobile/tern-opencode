@@ -375,3 +375,39 @@ func TestListWorkspaceFilesGit(t *testing.T) {
 		t.Fatalf("files = %v", files)
 	}
 }
+
+func TestCollectAttachmentsConfinesTokens(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "ws")
+	outside := filepath.Join(base, "outside")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(outside, "skilldir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "skilldir", "SKILL.md"), []byte("# skill"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(root, "link.txt")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	app := testApp()
+	app.cwd = root
+	for _, tok := range []string{"@link.txt", "@../outside/skilldir"} {
+		blocks, atts := app.collectAttachments(tok)
+		if len(blocks) != 0 || len(atts) != 0 {
+			t.Fatalf("%s: blocks=%d atts=%d, want rejected", tok, len(blocks), len(atts))
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "ok.txt"), []byte("fine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	blocks, atts := app.collectAttachments("@ok.txt")
+	if len(blocks) != 1 || len(atts) != 1 {
+		t.Fatalf("inside file: blocks=%d atts=%d", len(blocks), len(atts))
+	}
+}

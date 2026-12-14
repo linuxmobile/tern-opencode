@@ -369,8 +369,8 @@ func (a *App) exportTranscript(args string) {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(a.cwd, path)
 	}
-	path = filepath.Clean(path)
-	if !withinDir(a.cwd, path) {
+	path = resolvePath(path)
+	if !withinDir(resolvePath(a.cwd), path) {
 		a.notice("/export path must stay inside the workspace: " + name)
 		return
 	}
