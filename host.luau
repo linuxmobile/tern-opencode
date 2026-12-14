@@ -269,19 +269,14 @@ if not IS_IOS then
 				spec.env[k] = nil
 			end
 		end
-		if basePath == "" then
-			basePath = INHERITED_PATH
-		end
-		local already = false
-		for _, entry in splitPath(basePath) do
-			if entry == SHIM_DIR then
-				already = true
+		if basePath ~= "" then
+			local already = false
+			for _, entry in splitPath(basePath) do
+				if entry == SHIM_DIR then
+					already = true
+				end
 			end
-		end
-		if not already then
-			spec.env[pathKey] = if basePath ~= "" then SHIM_DIR .. PATH_SEP .. basePath else SHIM_DIR
-		else
-			spec.env[pathKey] = basePath
+			spec.env[pathKey] = if already then basePath else SHIM_DIR .. PATH_SEP .. basePath
 		end
 		return spec
 	end)
