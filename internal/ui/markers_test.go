@@ -161,6 +161,12 @@ func TestMergeReplayEntries(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("shorter replay = %+v", got)
 	}
+	liveTool := []Entry{{Kind: EntryTool, Tool: &Tool{ID: "t1", Status: "in_progress"}}}
+	replayedTool := []Entry{{Kind: EntryTool, Tool: &Tool{ID: "t1", Status: "completed", Output: "done"}}}
+	got = mergeReplayEntries(liveTool, replayedTool)
+	if len(got) != 1 || got[0].Tool.Status != "completed" || got[0].Tool.Output != "done" {
+		t.Fatalf("tool replay merge = %+v", got)
+	}
 }
 
 func TestComposerPartMarkers(t *testing.T) {

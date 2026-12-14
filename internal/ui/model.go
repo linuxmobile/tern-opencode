@@ -280,14 +280,26 @@ func enrichEntryMedia(to, from *Entry) {
 }
 
 func sameEntry(a, b Entry) bool {
-	if a.Kind != b.Kind || a.Text != b.Text {
+	if a.Kind != b.Kind || a.Text != b.Text || a.Title != b.Title {
 		return false
 	}
 	if (a.Tool == nil) != (b.Tool == nil) {
 		return false
 	}
-	if a.Tool != nil && (a.Tool.ID != b.Tool.ID || a.Tool.Title != b.Tool.Title) {
+	if a.Tool != nil {
+		x, y := a.Tool, b.Tool
+		if x.ID != y.ID || x.Title != y.Title || x.Status != y.Status || x.Output != y.Output ||
+			x.Diff != y.Diff || x.ChildID != y.ChildID || x.Approved != y.Approved || x.Awaiting != y.Awaiting {
+			return false
+		}
+	}
+	if len(a.Plan) != len(b.Plan) {
 		return false
+	}
+	for i := range a.Plan {
+		if a.Plan[i] != b.Plan[i] {
+			return false
+		}
 	}
 	return len(a.Attachments) == len(b.Attachments)
 }
