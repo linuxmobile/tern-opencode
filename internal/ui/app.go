@@ -2738,20 +2738,23 @@ func hasEntryID(entries []Entry, id string) bool {
 	return false
 }
 
-// dequeuePrompt drops the i-th queued prompt (pill click) and its
-// already-shown transcript bubble.
-func (a *App) dequeuePrompt(i int) {
+// dequeuePrompt drops the queued prompt with the given entry id (pill
+// click) and its already-shown transcript bubble.
+func (a *App) dequeuePrompt(ref string) {
 	a.mu.Lock()
-	if i >= 0 && i < len(a.queue) {
-		qid := a.queue[i].entryID
+	for i := range a.queue {
+		if a.queue[i].entryID != ref {
+			continue
+		}
 		a.queue = append(a.queue[:i], a.queue[i+1:]...)
 		for j := range a.model.Entries {
-			if qid != "" && a.model.Entries[j].ID == qid {
+			if ref != "" && a.model.Entries[j].ID == ref {
 				a.model.Entries = append(a.model.Entries[:j], a.model.Entries[j+1:]...)
 				a.model.touchEntries()
 				break
 			}
 		}
+		break
 	}
 	a.mu.Unlock()
 	a.render()

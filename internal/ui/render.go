@@ -99,7 +99,7 @@ type handlers struct {
 	compDismiss  string
 	compSelect   func(id string)
 	queue        []queuedPrompt
-	dequeue      func(i int)
+	dequeue      func(ref string)
 	trayOpen     func(ref string)
 	trayStop     func(ref string)
 	trayOK       bool
@@ -1160,7 +1160,7 @@ func queueNode(queue []queuedPrompt, h handlers) tern.Element {
 	}
 	pills := []tern.Element{}
 	for i, p := range queue {
-		idx := i
+		ref := p.entryID
 		label := truncateRunes(strings.Join(strings.Fields(p.text), " "), 48)
 		pills = append(pills, ui.Button{
 			Common: ui.Common{
@@ -1168,7 +1168,7 @@ func queueNode(queue []queuedPrompt, h handlers) tern.Element {
 				Title: "Queued — click to remove",
 				OnClick: func(*tern.Action) {
 					if h.dequeue != nil {
-						h.dequeue(idx)
+						h.dequeue(ref)
 					}
 				},
 			},

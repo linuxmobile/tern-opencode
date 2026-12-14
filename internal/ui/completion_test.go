@@ -134,7 +134,7 @@ func TestDequeuePrompt(t *testing.T) {
 	app.model.AddUser("a", nil)
 	app.model.Entries[len(app.model.Entries)-1].ID = "queued-1"
 	app.mu.Unlock()
-	app.dequeuePrompt(0)
+	app.dequeuePrompt("queued-1")
 	if len(app.queue) != 1 || app.queue[0].text != "b" {
 		t.Fatalf("queue = %+v", app.queue)
 	}
