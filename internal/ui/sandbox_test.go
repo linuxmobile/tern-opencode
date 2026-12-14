@@ -48,3 +48,17 @@ func TestAllowedAcceptsResolvedInside(t *testing.T) {
 		t.Fatal("symlink resolving inside the root must be allowed")
 	}
 }
+
+func TestAllowedIncludesLiveCwd(t *testing.T) {
+	root := t.TempDir()
+	next := t.TempDir()
+	a := sandboxApp(root)
+	a.cwd = next
+	path := filepath.Join(next, "f.txt")
+	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !a.allowed(path) {
+		t.Fatal("the pane's current directory must be a sandbox root")
+	}
+}

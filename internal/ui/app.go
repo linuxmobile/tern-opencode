@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,17 +77,17 @@ type Options struct {
 
 // App owns the surface, the ACP client and the chat model.
 type App struct {
-	opts         Options
-	sess         *tern.Session
-	surface      *tern.Surface
-	client       *acp.Client
-	started      chan *acp.Client
-	startErr     chan error
-	session      string
-	cwd          string
-	pending      []stagedAttachment
-	pasteSeq     int
-	filesSeq     int
+	opts     Options
+	sess     *tern.Session
+	surface  *tern.Surface
+	client   *acp.Client
+	started  chan *acp.Client
+	startErr chan error
+	session  string
+	cwd      string
+	pending  []stagedAttachment
+	pasteSeq int
+	filesSeq int
 
 	mu              sync.Mutex
 	clientMu        sync.Mutex
@@ -1782,6 +1783,9 @@ func (a *App) onReverse(method string, params json.RawMessage) (any, error) {
 		if !a.allowed(req.Path) {
 			return nil, errors.New("outside workspace")
 		}
+		if len(req.Content) > maxReverseFile {
+			return nil, errors.New("file too large")
+		}
 		if info, err := os.Lstat(req.Path); err == nil && !info.Mode().IsRegular() {
 			return nil, errors.New("not a regular file")
 		}
@@ -1819,9 +1823,21 @@ func resolvePath(path string) string {
 	}
 }
 
+// sandboxRoots is the launch directory plus the pane's live one (/cd).
+func (a *App) sandboxRoots() []string {
+	var roots []string
+	if a.opts.SandboxRoots != nil {
+		roots = a.opts.SandboxRoots()
+	}
+	if cwd := a.workDir(); cwd != "" && !slices.Contains(roots, cwd) {
+		roots = append(roots, cwd)
+	}
+	return roots
+}
+
 func (a *App) allowed(path string) bool {
 	resolved := resolvePath(path)
-	for _, root := range a.opts.SandboxRoots() {
+	for _, root := range a.sandboxRoots() {
 		if rel, err := filepath.Rel(resolvePath(root), resolved); err == nil && rel != ".." && !filepath.IsAbs(rel) && !hasDotDot(rel) {
 			return true
 		}
