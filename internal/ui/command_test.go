@@ -698,3 +698,18 @@ func TestClearAndNew(t *testing.T) {
 		t.Fatal("new kept entries or session")
 	}
 }
+
+func TestTailBufferKeepsTail(t *testing.T) {
+	b := &tailBuffer{max: 8}
+	_, _ = b.Write([]byte("0123456789"))
+	_, _ = b.Write([]byte("abcdef"))
+	s, trunc := b.tail()
+	if !trunc || s != "89abcdef" {
+		t.Fatalf("tail = %q trunc=%v", s, trunc)
+	}
+	_, _ = b.Write([]byte(strings.Repeat("x", 100)))
+	s, _ = b.tail()
+	if len(s) != 8 {
+		t.Fatalf("tail len = %d", len(s))
+	}
+}

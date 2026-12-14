@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/linuxmobile/tern-opencode/internal/acp"
@@ -64,6 +65,37 @@ const shellTimeout = 30 * time.Second
 
 // maxShellOutput caps a !shell card, keeping the tail.
 const maxShellOutput = 64 << 10
+
+// tailBuffer keeps only the last max bytes written, so a runaway
+// command's output never accumulates in memory.
+type tailBuffer struct {
+	mu        sync.Mutex
+	buf       []byte
+	max       int
+	truncated bool
+}
+
+func (b *tailBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.buf = append(b.buf, p...)
+	if len(b.buf) > 2*b.max {
+		b.buf = append([]byte{}, b.buf[len(b.buf)-b.max:]...)
+		b.truncated = true
+	}
+	return len(p), nil
+}
+
+func (b *tailBuffer) tail() (string, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	s := string(b.buf)
+	if len(s) > b.max {
+		s = tailBytes(s, b.max)
+		b.truncated = true
+	}
+	return s, b.truncated
+}
 
 // commandHint is one completion candidate for the composer.
 type commandHint struct {
@@ -993,6 +1025,7 @@ func (a *App) runShell(cmdline string) {
 		return
 	}
 	a.mu.Lock()
+	cwd := a.cwd
 	a.shellSeq++
 	id := fmt.Sprintf("shell-%d", a.shellSeq)
 	a.model.touchEntries()
@@ -1003,11 +1036,16 @@ func (a *App) runShell(cmdline string) {
 		ctx, cancel := context.WithTimeout(context.Background(), shellTimeout)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "/bin/sh", "-c", cmdline)
-		cmd.Dir = a.cwd
-		out, err := cmd.CombinedOutput()
-		text := string(out)
-		if len(text) > maxShellOutput {
-			text = "[… earlier output omitted]\n" + tailBytes(text, maxShellOutput)
+		shellProcessGroup(cmd)
+		cmd.WaitDelay = 5 * time.Second
+		cmd.Dir = cwd
+		out := &tailBuffer{max: maxShellOutput}
+		cmd.Stdout = out
+		cmd.Stderr = out
+		err := cmd.Run()
+		text, truncated := out.tail()
+		if truncated {
+			text = "[… earlier output omitted]\n" + text
 		}
 		if text == "" {
 			text = "(no output)"
