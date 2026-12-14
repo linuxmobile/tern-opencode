@@ -123,12 +123,16 @@ func (c *Client) Subscribe(ctx context.Context, onEvent func(Event)) {
 		if ctx.Err() != nil {
 			return
 		}
+		start := time.Now()
 		err := c.subscribeOnce(ctx, onEvent)
 		if ctx.Err() != nil {
 			return
 		}
 		if err != nil {
 			onEvent(Event{Type: "client.error", Data: json.RawMessage(fmt.Sprintf("%q", err.Error()))})
+		}
+		if time.Since(start) > 10*time.Second {
+			backoff = time.Second
 		}
 		select {
 		case <-ctx.Done():
@@ -165,6 +169,9 @@ func (c *Client) subscribeOnce(ctx context.Context, onEvent func(Event)) error {
 	return scanSSE(resp.Body, onEvent)
 }
 
+// maxSSEFrame bounds one SSE payload; larger frames are dropped.
+const maxSSEFrame = 32 << 20
+
 // scanSSE reads SSE frames (data: lines until a blank line) and
 // delivers each JSON payload to onEvent. Comments (heartbeats) are
 // dropped.
@@ -189,6 +196,10 @@ func scanSSE(r io.Reader, onEvent func(Event)) error {
 			continue
 		}
 		if strings.HasPrefix(line, "data:") {
+			if data.Len() > maxSSEFrame {
+				flush()
+				continue
+			}
 			if data.Len() > 0 {
 				data.WriteString("\n")
 			}
