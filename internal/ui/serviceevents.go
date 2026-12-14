@@ -77,6 +77,7 @@ func (a *App) applyServiceEvent(ev server.Event) {
 		finishLocal   bool
 		usageNotice   string
 		changedReport bool
+		skipRender    bool
 		finishedTool  *Tool
 	)
 	switch ev.Type {
@@ -107,6 +108,9 @@ func (a *App) applyServiceEvent(ev server.Event) {
 			}
 			a.toolInputs[d.ID] += d.Delta
 		}
+		skipRender = true
+	case "session.tool.input.started", "session.tool.input.ended":
+		skipRender = true
 	case "session.tool.called":
 		var d struct {
 			ID    string          `json:"id"`
@@ -299,6 +303,9 @@ func (a *App) applyServiceEvent(ev server.Event) {
 	}
 	if changedReport {
 		a.reportComputed()
+	}
+	if skipRender {
+		return
 	}
 	a.render()
 }
