@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -18,7 +19,7 @@ import (
 // localCommands are the slash commands the surface handles itself.
 var localCommands = []string{
 	"help", "usage", "context", "compact", "diff", "export", "copy", "link",
-	"clear", "new", "fork", "rename", "undo", "resume", "continue", "model", "effort", "mode", "agent", "reload", "exit", "quit",
+	"clear", "new", "fork", "rename", "undo", "btw", "resume", "continue", "model", "effort", "mode", "agent", "reload", "exit", "quit",
 }
 
 // builtinServerCommands are server-defined command templates the
@@ -32,7 +33,7 @@ var commandHelp = map[string]string{
 	"context":  "context window usage",
 	"compact":  "summarize older context to free space",
 	"diff":     "file changes from this session",
-	"export":   "write the transcript to a markdown file",
+	"export":   "write the transcript to a markdown file (or .json)",
 	"copy":     "copy the last reply to the clipboard",
 	"link":     "copy a link that reopens this session",
 	"clear":    "clear the transcript",
@@ -40,6 +41,7 @@ var commandHelp = map[string]string{
 	"fork":     "create a new session from this one and switch to it",
 	"rename":   "rename the session (or generate a title)",
 	"undo":     "undo the last message",
+	"btw":      "ask a one-shot question outside the conversation",
 	"resume":   "pick a session to resume",
 	"continue": "resume the latest session here",
 	"model":    "show or set the model",
@@ -224,6 +226,8 @@ func (a *App) runLocal(name, args string) error {
 		a.renameSession(args)
 	case "undo":
 		a.undoLastMessage()
+	case "btw":
+		a.btw(args)
 	case "resume":
 		a.openPicker()
 	case "continue":
@@ -329,12 +333,17 @@ func (a *App) showDiff() {
 	a.render()
 }
 
-// exportTranscript writes the transcript as markdown inside the workspace.
+// exportTranscript writes the transcript as markdown inside the
+// workspace, or as JSON when the target ends in .json (or is "json").
 func (a *App) exportTranscript(args string) {
 	fields := strings.Fields(args)
 	name := "opencode-export.md"
 	if len(fields) > 0 {
 		name = fields[0]
+	}
+	jsonOut := name == "json" || strings.HasSuffix(strings.ToLower(name), ".json")
+	if name == "json" {
+		name = "opencode-export.json"
 	}
 	path := name
 	if !filepath.IsAbs(path) {
@@ -343,6 +352,10 @@ func (a *App) exportTranscript(args string) {
 	path = filepath.Clean(path)
 	if !withinDir(a.cwd, path) {
 		a.notice("/export path must stay inside the workspace: " + name)
+		return
+	}
+	if jsonOut {
+		a.exportJSON(path)
 		return
 	}
 	a.mu.Lock()
@@ -362,6 +375,34 @@ func withinDir(root, path string) bool {
 		return false
 	}
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+// exportJSON writes the session messages as JSON to path.
+func (a *App) exportJSON(path string) {
+	sid := a.getSession()
+	if sid == "" || !a.svcMode || a.svc == nil {
+		a.notice("/export json needs an active service session")
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		msgs, err := a.svc.Messages(ctx, sid)
+		if err != nil {
+			a.notice("/export failed: " + err.Error())
+			return
+		}
+		data, err := json.MarshalIndent(msgs, "", "  ")
+		if err != nil {
+			a.notice("/export failed: " + err.Error())
+			return
+		}
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			a.notice("/export failed: " + err.Error())
+			return
+		}
+		a.commandCard("/export", "wrote "+path)
+	}()
 }
 
 // exportMarkdownLocked renders the transcript as markdown. Caller holds mu.
@@ -639,6 +680,34 @@ func (a *App) undoLastMessage() {
 		}
 		a.loadSessionByID(sid)
 		a.notice("Undid the last message.")
+	}()
+}
+
+// btw answers a one-shot question without adding it to the conversation.
+func (a *App) btw(args string) {
+	question := strings.TrimSpace(args)
+	if question == "" {
+		a.notice("/btw needs a question, e.g. /btw what changed?")
+		return
+	}
+	sid := a.getSession()
+	if sid == "" {
+		a.notice("/btw: no session yet — send a message first")
+		return
+	}
+	if !a.svcMode || a.svc == nil {
+		a.notice("/btw: unavailable without the service")
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		text, err := a.svc.GenerateText(ctx, sid, question)
+		if err != nil {
+			a.notice("/btw failed: " + err.Error())
+			return
+		}
+		a.commandCard("/btw", truncateRunes(strings.TrimSpace(text), 8000))
 	}()
 }
 

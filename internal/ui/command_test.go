@@ -246,17 +246,19 @@ func TestReloadCommand(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		found := false
+		app.mu.Lock()
 		for _, e := range app.model.Entries {
 			if e.Kind == EntryNotice && strings.Contains(e.Text, "Reloading") {
 				found = true
 			}
 		}
+		app.mu.Unlock()
 		if found {
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatalf("entries = %+v", app.model.Entries)
+	t.Fatal("reload notice never appeared")
 }
 
 func TestRenameCommand(t *testing.T) {
@@ -382,6 +384,80 @@ func TestUndoCommand(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	t.Fatalf("requests = %v", paths)
+}
+
+func TestBtwCommand(t *testing.T) {
+	promptHit := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		select {
+		case promptHit <- string(body):
+		default:
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":{"text":"PLUM"}}`)
+	}))
+	defer srv.Close()
+
+	app := testApp()
+	app.svcMode = true
+	app.svc = &server.Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	app.setSession("ses_1")
+	if err := app.runLocal("btw", "say the word"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-promptHit:
+		if !strings.Contains(got, "say the word") {
+			t.Fatalf("generate prompt = %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("generate request never arrived")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		found := false
+		app.mu.Lock()
+		for _, e := range app.model.Entries {
+			if e.Kind == EntryCommand && e.Title == "/btw" && e.Text == "PLUM" {
+				found = true
+			}
+		}
+		app.mu.Unlock()
+		if found {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("btw card never appeared")
+}
+
+func TestExportJSON(t *testing.T) {
+	dir := t.TempDir()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":[{"id":"m1","type":"user","time":{"created":100},"text":"hello"}]}`)
+	}))
+	defer srv.Close()
+
+	app := testApp()
+	app.cwd = dir
+	app.svcMode = true
+	app.svc = &server.Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	app.setSession("ses_1")
+	if err := app.runLocal("export", "out.json"); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "out.json")
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(path)
+		if err == nil && strings.Contains(string(data), `"hello"`) {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("export json not written to %s", path)
 }
 
 func TestUsageText(t *testing.T) {

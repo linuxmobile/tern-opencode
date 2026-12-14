@@ -989,6 +989,25 @@ superseded ones get a strike-through note pointing at the replacement.
   pane switch, and a local `opencode serve` probe against
   a mock provider (title sticks, fork copies history).
 
+## D51. /btw rides session/generate; /export gains JSON
+
+- **Decision:** `/btw <question>` POSTs `session/generate`
+  and shows the answer as a command card. Generate is
+  transient by contract — session context in, no history
+  mutation (tokens still count toward session totals) —
+  which is exactly the one-shot side question. `/export`
+  keeps markdown by default and writes the session
+  messages as JSON when the target is `json` or ends in
+  `.json`, inside the same workspace path rules.
+- **Why:** A side question sent as a prompt would enter
+  the conversation forever; generate exists precisely for
+  context-aware one-shots. JSON export is the stock
+  export shape, added beside the existing markdown.
+- **Verified:** command tests for the btw card round-trip
+  and the JSON file contents, and a local `opencode serve`
+  probe: generate returns text with the message count
+  unchanged.
+
 ## D50. /undo commits a staged revert immediately
 
 - **Decision:** `/undo` finds the last user message via
