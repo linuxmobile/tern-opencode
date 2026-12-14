@@ -598,6 +598,7 @@ func galleryNode(idx int, media []entryAttachment) tern.Element {
 
 func transcript(m *Model, h handlers) []tern.Element {
 	if len(m.Entries) == 0 {
+		m.dirtyFrom = 0
 		return []tern.Element{welcomeNode(m, h)}
 	}
 	if m.transcriptCache != nil && m.transcriptSeq == m.entriesSeq {
@@ -674,6 +675,7 @@ func transcript(m *Model, h handlers) []tern.Element {
 	m.tailRun = tailRun
 	m.tailGallery = tailGallery
 	m.tailSeen = tailSeen
+	m.dirtyFrom = len(m.Entries)
 	return nodes
 }
 
@@ -704,6 +706,7 @@ func freezeNode(el tern.Element) tern.Element {
 // frozenTranscript returns the transcript as frozen nodes, rebuilt only
 // when the transcript cache is, and only from the first dirty entry on.
 func frozenTranscript(m *Model, h handlers) []tern.Element {
+	dirty := m.dirtyFrom
 	nodes := transcript(m, h)
 	if len(m.Entries) == 0 {
 		return nodes
@@ -712,7 +715,7 @@ func frozenTranscript(m *Model, h handlers) []tern.Element {
 		return m.frozenCache
 	}
 	from := 0
-	if m.dirtyFrom > 0 && m.dirtyFrom == len(m.Entries)-1 && m.tailLen == len(m.Entries) &&
+	if dirty > 0 && dirty == len(m.Entries)-1 && m.tailLen == len(m.Entries) &&
 		m.frozenCache != nil && m.tailAt <= len(m.frozenCache) {
 		from = m.tailAt
 	}
@@ -729,7 +732,6 @@ func frozenTranscript(m *Model, h handlers) []tern.Element {
 	}
 	m.frozenCache = frozen
 	m.frozenSeq = m.transcriptSeq
-	m.dirtyFrom = len(m.Entries)
 	return frozen
 }
 
