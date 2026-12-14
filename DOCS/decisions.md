@@ -892,6 +892,8 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Verified:** harness — prompt sent while busy shows the
   pill, clears the draft, and auto-sends at turn end
   (second reply received with no further input).
+- **Amended by D54:** the user bubble is now appended at
+  queue time, not at drain time.
 
 ## D46. Clipboard pastes are stock pasted-image-N mentions
 
@@ -1097,3 +1099,19 @@ superseded ones get a strike-through note pointing at the replacement.
   dominated that compile; freezing once and rebuilding only
   the streaming tail removes both from the hot path without
   changing the view the user sees.
+
+## D54. Queued prompts show in the transcript at queue time
+
+- **Decision:** Amends D45: submitting while a turn runs still
+  captures the prompt into the local queue (removable dock
+  pills) but also appends its user bubble immediately, tagged
+  with a `queued-N` entry id; draining the queue sends it
+  without adding a second bubble, and removing a pill removes
+  its bubble. A drained command with no attachments now runs
+  (the old `next != nil` guard skipped nil block lists).
+- **Why:** The prompt was accepted but invisible for the whole
+  turn (only a dock pill), which reads as "my message was
+  lost"; the user retyped it elsewhere. A queued command with
+  no files was silently never sent.
+- **Verified:** unit tests (bubble shown at queue time, no
+  duplicate after drain, pill removal drops the bubble).

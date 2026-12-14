@@ -101,10 +101,10 @@ func TestSubmitQueuesWhilePrompting(t *testing.T) {
 	qlen, drafting := len(app.queue), app.model.Draft
 	entries := len(app.model.Entries)
 	app.mu.Unlock()
-	if qlen != 1 || drafting != "" || entries != 0 {
-		t.Fatalf("queue=%d draft=%q entries=%d, want queued+cleared+no entry yet", qlen, drafting, entries)
+	if qlen != 1 || drafting != "" || entries != 1 {
+		t.Fatalf("queue=%d draft=%q entries=%d, want queued+cleared+shown bubble", qlen, drafting, entries)
 	}
-	// Turn finishes: queue drains, user bubble appears, still prompting.
+	// Turn finishes: queue drains, bubble stays as is, still prompting.
 	app.finishPrompt("")
 	app.mu.Lock()
 	qlen = len(app.queue)
@@ -116,17 +116,30 @@ func TestSubmitQueuesWhilePrompting(t *testing.T) {
 		}
 	}
 	app.mu.Unlock()
-	if qlen != 0 || !prompting || lastText != "second message" {
-		t.Fatalf("after drain queue=%d prompting=%v lastUser=%q", qlen, prompting, lastText)
+	users := 0
+	for _, e := range app.model.Entries {
+		if e.Kind == EntryUser {
+			users++
+		}
+	}
+	if qlen != 0 || !prompting || lastText != "second message" || users != 1 {
+		t.Fatalf("after drain queue=%d prompting=%v lastUser=%q users=%d", qlen, prompting, lastText, users)
 	}
 }
 
 func TestDequeuePrompt(t *testing.T) {
 	app := testApp()
-	app.queue = []queuedPrompt{{text: "a"}, {text: "b"}}
+	app.mu.Lock()
+	app.queue = []queuedPrompt{{text: "a", entryID: "queued-1"}, {text: "b", entryID: "queued-2"}}
+	app.model.AddUser("a", nil)
+	app.model.Entries[len(app.model.Entries)-1].ID = "queued-1"
+	app.mu.Unlock()
 	app.dequeuePrompt(0)
 	if len(app.queue) != 1 || app.queue[0].text != "b" {
 		t.Fatalf("queue = %+v", app.queue)
+	}
+	if hasEntryID(app.model.Entries, "queued-1") || len(app.model.Entries) != 0 {
+		t.Fatalf("entries = %+v", app.model.Entries)
 	}
 }
 

@@ -129,6 +129,7 @@ type App struct {
 	compSel       string
 	compDismiss   string
 	queue         []queuedPrompt
+	queueSeq      int
 	compMounted   bool
 	compKind      string
 	sentDraft     string
@@ -2363,7 +2364,11 @@ func (a *App) submit() error {
 			blocks = append(blocks, acp.TextBlock(text))
 		}
 		a.mu.Lock()
-		a.queue = append(a.queue, queuedPrompt{text: text, blocks: blocks, atts: atts, command: cmdName, args: cmdArgs})
+		a.queueSeq++
+		q := queuedPrompt{text: text, blocks: blocks, atts: atts, command: cmdName, args: cmdArgs, entryID: fmt.Sprintf("queued-%d", a.queueSeq)}
+		a.queue = append(a.queue, q)
+		a.model.AddUser(text, atts)
+		a.model.Entries[len(a.model.Entries)-1].ID = q.entryID
 		a.mu.Unlock()
 		a.render()
 		return nil
@@ -2634,13 +2639,36 @@ type queuedPrompt struct {
 	atts    []entryAttachment
 	command string
 	args    string
+	entryID string
 }
 
-// dequeuePrompt drops the i-th queued prompt (pill click).
+// hasEntryID reports whether entries still holds the entry with id.
+func hasEntryID(entries []Entry, id string) bool {
+	if id == "" {
+		return false
+	}
+	for i := range entries {
+		if entries[i].ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// dequeuePrompt drops the i-th queued prompt (pill click) and its
+// already-shown transcript bubble.
 func (a *App) dequeuePrompt(i int) {
 	a.mu.Lock()
 	if i >= 0 && i < len(a.queue) {
+		qid := a.queue[i].entryID
 		a.queue = append(a.queue[:i], a.queue[i+1:]...)
+		for j := range a.model.Entries {
+			if qid != "" && a.model.Entries[j].ID == qid {
+				a.model.Entries = append(a.model.Entries[:j], a.model.Entries[j+1:]...)
+				a.model.touchEntries()
+				break
+			}
+		}
 	}
 	a.mu.Unlock()
 	a.render()
@@ -2660,14 +2688,18 @@ func (a *App) finishPrompt(notice string) {
 	}
 	var next []acp.Block
 	var nextCmd, nextCmdArgs string
+	hasNext := false
 	if len(a.queue) > 0 {
 		q := a.queue[0]
 		a.queue = a.queue[1:]
-		a.model.AddUser(q.text, q.atts)
+		if !hasEntryID(a.model.Entries, q.entryID) {
+			a.model.AddUser(q.text, q.atts)
+		}
 		a.model.Working = true
 		a.prompting = true
 		next = q.blocks
 		nextCmd, nextCmdArgs = q.command, q.args
+		hasNext = true
 	}
 	a.mu.Unlock()
 	if isErrorNotice(notice) {
@@ -2678,7 +2710,7 @@ func (a *App) finishPrompt(notice string) {
 	a.render()
 	a.refreshBaseline()
 	go a.loadFiles()
-	if next != nil {
+	if hasNext {
 		if nextCmd != "" {
 			go a.runCommandSvc(nextCmd, nextCmdArgs, next)
 		} else {
