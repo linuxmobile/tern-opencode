@@ -60,9 +60,7 @@ local function focusedCwd(cx: WindowCx): string
 end
 
 local function nativeAvailable(): boolean
-	local st = refreshBuildState()
-	local built = (st ~= nil and (st.state == "ready" or st.state == "building")) or fileExistsSafe(COMPANION)
-	return built and not IS_WINDOWS
+	return fileExistsSafe(COMPANION) and not IS_WINDOWS
 end
 
 type LaunchResult = { pane: number?, cwd: string, native: boolean }
