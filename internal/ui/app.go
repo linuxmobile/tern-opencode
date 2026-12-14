@@ -981,6 +981,14 @@ func (a *App) chunkAttachments(blk *acp.Block) []entryAttachment {
 }
 
 func (a *App) findToolLocked(id string) *Tool {
+	if a.viewingChild != "" {
+		for i := len(a.childModel.Entries) - 1; i >= 0; i-- {
+			e := a.childModel.Entries[i]
+			if e.Kind == EntryTool && e.Tool != nil && e.Tool.ID == id {
+				return e.Tool
+			}
+		}
+	}
 	for i := len(a.model.Entries) - 1; i >= 0; i-- {
 		e := a.model.Entries[i]
 		if e.Kind == EntryTool && e.Tool != nil && e.Tool.ID == id {

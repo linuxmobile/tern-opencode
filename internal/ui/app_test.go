@@ -195,3 +195,16 @@ func TestBusyNewKeepsDraft(t *testing.T) {
 		t.Fatalf("undo stack = %d", len(app.undoStack))
 	}
 }
+
+func TestFindToolLooksInViewedChild(t *testing.T) {
+	app := testApp()
+	app.model.Entries = []Entry{{Kind: EntryTool, Tool: &Tool{ID: "parent"}}}
+	app.childModel.Entries = []Entry{{Kind: EntryTool, Tool: &Tool{ID: "child"}}}
+	app.viewingChild = "ses_c"
+	if tool := app.findToolLocked("child"); tool == nil || tool.ID != "child" {
+		t.Fatalf("child tool = %+v", tool)
+	}
+	if tool := app.findToolLocked("parent"); tool == nil || tool.ID != "parent" {
+		t.Fatalf("parent tool = %+v", tool)
+	}
+}
