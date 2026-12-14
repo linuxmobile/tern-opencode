@@ -1073,3 +1073,27 @@ superseded ones get a strike-through note pointing at the replacement.
   tray shows both cards running (by description) while the
   parent turn is done, flips to checkmarks on completion,
   then hides when quiet.
+
+## D53. Transcript nodes freeze once; streaming rebuilds only the tail
+
+- **Decision:** `transcript()` keeps its typed node cache
+  (D37) and now also snapshots the loop state at the last
+  entry boundary (pending gallery media, gallery index,
+  seen-key counts), so a mutation of only the last entry
+  replays that one entry over the cached prefix.
+  `AppendChunk` marks only the tail dirty (`touchEntriesFrom`);
+  every other mutation still invalidates from the start.
+  `frozenTranscript()` resolves the cached nodes once into
+  plain `tern.Node`s with generic props, so the SDK's
+  `ui.Build` JSON roundtrip per node runs only when a node is
+  rebuilt, not on every frame. Measured on a synthetic
+  3000-entry transcript (Ryzen 7 5700U): steady `Render`
+  compile+diff 73ms → 20.5ms, per-delta streaming frame
+  ~80ms → 20.8ms (of which our rebuild+freeze is ~0.3ms).
+  A regression test diffs the incremental view against a
+  full rebuild after each streamed chunk.
+- **Why:** Every delta recompiled the whole tree, and the
+  SDK's per-node JSON marshal/decode plus prop normalization
+  dominated that compile; freezing once and rebuilding only
+  the streaming tail removes both from the hot path without
+  changing the view the user sees.

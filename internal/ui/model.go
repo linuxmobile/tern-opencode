@@ -148,6 +148,14 @@ type Model struct {
 	entriesSeq      uint64
 	transcriptCache []tern.Element
 	transcriptSeq   uint64
+	frozenCache     []tern.Element
+	frozenSeq       uint64
+	dirtyFrom       int
+	tailLen         int
+	tailAt          int
+	tailRun         []entryAttachment
+	tailGallery     int
+	tailSeen        map[string]int
 	Mode            string
 	Model           string
 	Effort          string
@@ -170,6 +178,16 @@ const MaxDraftLines = 8
 // touchEntries marks the transcript dirty (render cache rebuild).
 func (m *Model) touchEntries() {
 	m.entriesSeq++
+	m.dirtyFrom = 0
+}
+
+// touchEntriesFrom marks the transcript dirty from entry i on, so the
+// render caches can keep their prefix.
+func (m *Model) touchEntriesFrom(i int) {
+	m.entriesSeq++
+	if i < m.dirtyFrom {
+		m.dirtyFrom = i
+	}
 }
 
 func (m *Model) finishStreamingTail() {
@@ -192,8 +210,8 @@ func (m *Model) finishStreamingTail() {
 // AppendChunk adds streamed text to the last entry of kind, starting one if
 // the last entry is not that kind.
 func (m *Model) AppendChunk(kind, id, text string) {
-	m.touchEntries()
 	if n := len(m.Entries); n > 0 && m.Entries[n-1].Kind == kind && m.Entries[n-1].ID == id {
+		m.touchEntriesFrom(n - 1)
 		m.Entries[n-1].Text += text
 		m.Entries[n-1].Streaming = true
 		return

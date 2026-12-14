@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"strings"
 	"time"
@@ -606,6 +607,22 @@ func transcript(m *Model, h handlers) []tern.Element {
 	var runMedia []entryAttachment
 	galleryIdx := 0
 	seenKeys := map[string]int{}
+	from := 0
+	if m.dirtyFrom > 0 && m.dirtyFrom == len(m.Entries)-1 && m.tailLen == len(m.Entries) &&
+		m.transcriptCache != nil && m.tailAt <= len(m.transcriptCache) {
+		from = m.dirtyFrom
+		nodes = append(nodes, m.transcriptCache[:m.tailAt]...)
+		runMedia = append(runMedia, m.tailRun...)
+		galleryIdx = m.tailGallery
+		seenKeys = maps.Clone(m.tailSeen)
+		if seenKeys == nil {
+			seenKeys = map[string]int{}
+		}
+	}
+	tailAt := len(nodes)
+	var tailRun []entryAttachment
+	tailGallery := galleryIdx
+	var tailSeen map[string]int
 	flushSibling := func() {
 		if len(runMedia) == 0 {
 			return
@@ -614,7 +631,14 @@ func transcript(m *Model, h handlers) []tern.Element {
 		galleryIdx++
 		runMedia = nil
 	}
-	for i, e := range m.Entries {
+	for i := from; i < len(m.Entries); i++ {
+		e := m.Entries[i]
+		if i == len(m.Entries)-1 {
+			tailAt = len(nodes)
+			tailRun = append([]entryAttachment(nil), runMedia...)
+			tailGallery = galleryIdx
+			tailSeen = maps.Clone(seenKeys)
+		}
 		if e.Kind == EntryTool && e.Tool != nil {
 			runMedia = append(runMedia, e.Tool.Media...)
 		}
@@ -645,7 +669,65 @@ func transcript(m *Model, h handlers) []tern.Element {
 	flushSibling()
 	m.transcriptCache = nodes
 	m.transcriptSeq = m.entriesSeq
+	m.tailLen = len(m.Entries)
+	m.tailAt = tailAt
+	m.tailRun = tailRun
+	m.tailGallery = tailGallery
+	m.tailSeen = tailSeen
 	return nodes
+}
+
+// freezeNode resolves el into a plain tern.Node with generic props, so the
+// SDK's compile skips the per-node JSON marshal/decode on every render.
+func freezeNode(el tern.Element) tern.Element {
+	if el == nil {
+		return nil
+	}
+	n := el.Node()
+	if len(n.Children) > 0 {
+		children := make([]tern.Element, len(n.Children))
+		for i, c := range n.Children {
+			children[i] = freezeNode(c)
+		}
+		n.Children = children
+	}
+	if len(n.Slots) > 0 {
+		slots := make(map[string]tern.Element, len(n.Slots))
+		for k, v := range n.Slots {
+			slots[k] = freezeNode(v)
+		}
+		n.Slots = slots
+	}
+	return n
+}
+
+// frozenTranscript returns the transcript as frozen nodes, rebuilt only
+// when the transcript cache is, and only from the first dirty entry on.
+func frozenTranscript(m *Model, h handlers) []tern.Element {
+	nodes := transcript(m, h)
+	if m.frozenCache != nil && m.frozenSeq == m.transcriptSeq {
+		return m.frozenCache
+	}
+	from := 0
+	if m.dirtyFrom > 0 && m.dirtyFrom == len(m.Entries)-1 && m.tailLen == len(m.Entries) &&
+		m.frozenCache != nil && m.tailAt <= len(m.frozenCache) {
+		from = m.tailAt
+	}
+	if from > len(nodes) {
+		from = len(nodes)
+	}
+	if from > len(m.frozenCache) {
+		from = len(m.frozenCache)
+	}
+	frozen := make([]tern.Element, 0, len(nodes))
+	frozen = append(frozen, m.frozenCache[:from]...)
+	for i := from; i < len(nodes); i++ {
+		frozen = append(frozen, freezeNode(nodes[i]))
+	}
+	m.frozenCache = frozen
+	m.frozenSeq = m.transcriptSeq
+	m.dirtyFrom = len(m.Entries)
+	return frozen
 }
 
 // renderChild builds the drill-in view: back bar plus the child transcript.
@@ -1537,7 +1619,7 @@ func trayNode(cards []trayCard, m *Model, h handlers) tern.Element {
 }
 
 func render(m *Model, q *questionView, rv *resumeView, mv *modelPickerView, sendable bool, h handlers, pending []stagedAttachment) tern.View {
-	main := ui.Nodes(transcript(m, h)...)
+	main := ui.Nodes(frozenTranscript(m, h)...)
 	dock := []tern.Element{}
 	var layer tern.Element
 	switch {
