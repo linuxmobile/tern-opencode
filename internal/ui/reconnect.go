@@ -118,6 +118,8 @@ func (a *App) onClientClosed(client *acp.Client) {
 	debugf("client: closed")
 	a.reportState("error", "", "ACP process ended")
 	a.showReconnectCard("")
+	a.cancelApprovals()
+	a.cancelQuestions()
 }
 
 // reconnect restarts the ACP process and reattaches the session.
