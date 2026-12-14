@@ -48,6 +48,7 @@ type textEventData struct {
 	MessageID string           `json:"assistantMessageID"`
 	Ordinal   int              `json:"ordinal"`
 	Delta     string           `json:"delta"`
+	Text      string           `json:"text"`
 	Assistant string           `json:"agent"`
 	Model     *server.ModelRef `json:"model"`
 }
@@ -126,7 +127,7 @@ func (a *App) applyServiceEvent(ev server.Event) {
 		}
 		key := fmt.Sprintf("%s#%d", d.MessageID, d.Ordinal)
 		if strings.HasSuffix(ev.Type, ".ended") {
-			target.FinishStreaming()
+			target.FinishStreamingKey(kind, key, d.Text)
 		} else {
 			target.AppendChunk(kind, key, d.Delta)
 		}

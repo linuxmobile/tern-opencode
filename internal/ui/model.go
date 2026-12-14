@@ -328,6 +328,32 @@ func (m *Model) FinishStreaming() {
 	}
 }
 
+// FinishStreamingKey settles the entry of kind and id, taking text as its
+// final content when non-empty. Later entries are untouched.
+func (m *Model) FinishStreamingKey(kind, id, text string) {
+	for i := len(m.Entries) - 1; i >= 0; i-- {
+		e := &m.Entries[i]
+		if e.Kind != kind || e.ID != id {
+			continue
+		}
+		changed := text != "" && text != e.Text
+		if changed {
+			e.Text = text
+		}
+		if e.Streaming {
+			e.Streaming = false
+			if e.StartedMs > 0 && e.FinishedMs == 0 {
+				e.FinishedMs = time.Now().UnixMilli()
+			}
+			changed = true
+		}
+		if changed {
+			m.touchEntriesFrom(i)
+		}
+		return
+	}
+}
+
 // ApplyTool folds one tool_call or tool_call_update into its tool.
 func (m *Model) ApplyTool(b acp.UpdateBody) {
 	m.finishStreamingTail()

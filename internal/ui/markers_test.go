@@ -221,3 +221,20 @@ func TestQueuedPromptDoesNotEndStreamingReply(t *testing.T) {
 		t.Fatalf("user = %+v", m.Entries[1])
 	}
 }
+
+func TestFinishStreamingKeyLeavesOtherEntries(t *testing.T) {
+	m := &Model{Entries: []Entry{
+		{Kind: EntryThought, ID: "th1", Text: "think", Streaming: true},
+		{Kind: EntryReply, ID: "r1", Text: "partial", Streaming: true},
+	}}
+	m.FinishStreamingKey(EntryReply, "r1", "partial done")
+	if len(m.Entries) != 2 {
+		t.Fatalf("entries = %+v", m.Entries)
+	}
+	if m.Entries[0].Text != "think" || !m.Entries[0].Streaming {
+		t.Fatalf("thought = %+v", m.Entries[0])
+	}
+	if m.Entries[1].Text != "partial done" || m.Entries[1].Streaming {
+		t.Fatalf("reply = %+v", m.Entries[1])
+	}
+}
