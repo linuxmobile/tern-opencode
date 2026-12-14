@@ -942,3 +942,30 @@ superseded ones get a strike-through note pointing at the replacement.
   provider: POST returns the steer compaction message and
   the summarization calls follow, while prompt text
   `/compact` reaches the model verbatim.
+
+## D48. Server commands run via the command endpoint
+
+- **Decision:** A non-local `/name` draft whose name is a
+  known server command (catalog `/api/command` names plus
+  the builtin templates `init`, `review`, `goal`,
+  `automation`, which the list endpoint does not report)
+  submits to `POST /api/session/{id}/command` with the rest
+  of the draft as argument text; staged/@ attachments ride
+  as command files and skills exactly like a prompt.
+  Unknown slash text still goes to the agent verbatim.
+  Queued-while-busy commands keep their name/args and drain
+  through the same endpoint. The catalog folds command
+  names into `model.Commands`, so `/` completion lists
+  them in service mode too.
+- **Why:** Server commands sent as prompt text reached the
+  model literally (verified: `/init` arrives as-is; the
+  command endpoint expands the template). This silently
+  broke every builtin and user-defined command in service
+  mode, and without the catalog fetch they never completed
+  either.
+- **Verified:** unit tests (detector, name merging, wire
+  shape with mention-carrying files, end-to-end submit
+  with a staged paste) and a local `opencode serve` probe
+  against a mock provider: `/command` expands `init`,
+  accepts `review`/`automation`, validates `/goal` args,
+  and 404s unknown names.

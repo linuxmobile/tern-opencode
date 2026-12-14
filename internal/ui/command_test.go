@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -102,6 +103,102 @@ func TestCompactCommand(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("entries = %+v", fresh.model.Entries)
+	}
+}
+
+func TestServerCommand(t *testing.T) {
+	app := testApp()
+	app.svcMode = true
+	app.model.Commands = []string{"init", "deploy"}
+	cases := []struct {
+		text string
+		name string
+		args string
+		ok   bool
+	}{
+		{"/init do it", "init", "do it", true},
+		{"/INIT", "init", "", true},
+		{"/deploy now please", "deploy", "now please", true},
+		{"/unknown x", "", "", false},
+		{"/path/to/file", "", "", false},
+		{"hello", "", "", false},
+	}
+	for _, tc := range cases {
+		name, args, ok := app.serverCommand(tc.text)
+		if name != tc.name || args != tc.args || ok != tc.ok {
+			t.Errorf("serverCommand(%q) = %q,%q,%v want %q,%q,%v", tc.text, name, args, ok, tc.name, tc.args, tc.ok)
+		}
+	}
+	app.svcMode = false
+	if _, _, ok := app.serverCommand("/init"); ok {
+		t.Error("serverCommand matched outside service mode")
+	}
+}
+
+func TestMergeCommandNames(t *testing.T) {
+	got := mergeCommandNames([]catalogCommand{{Name: "deploy"}, {Name: "/init"}, {Name: ""}, {Name: "DEPLOY"}})
+	want := []string{"init", "review", "goal", "automation", "deploy"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("mergeCommandNames = %v want %v", got, want)
+	}
+}
+
+func TestSubmitServerCommand(t *testing.T) {
+	hit := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/command"):
+			body, _ := io.ReadAll(r.Body)
+			select {
+			case hit <- string(body):
+			default:
+			}
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/session/status":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"data":{}}`)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"data":{}}`)
+		}
+	}))
+	defer srv.Close()
+
+	app := testApp()
+	app.svcMode = true
+	app.svc = &server.Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	app.setSession("ses_1")
+	app.sendable = true
+	app.model.Commands = []string{"init"}
+	app.pending = []stagedAttachment{{Name: "pasted-image-1.png", Mime: "image/png", Data: []byte{1}}}
+	app.model.SetDraft("/init @pasted-image-1.png")
+	if err := app.submit(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-hit:
+		var body struct {
+			Name  string `json:"name"`
+			Text  string `json:"text"`
+			Files []struct {
+				URI  string `json:"uri"`
+				Name string `json:"name"`
+			} `json:"files"`
+		}
+		if err := json.Unmarshal([]byte(got), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.Name != "init" || body.Text != "@pasted-image-1.png" {
+			t.Fatalf("command body name/text = %q %q", body.Name, body.Text)
+		}
+		if len(body.Files) != 1 || body.Files[0].Name != "pasted-image-1.png" || body.Files[0].URI != "data:image/png;base64,AQ==" {
+			t.Fatalf("files = %+v", body.Files)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("command request never arrived")
+	}
+	if len(app.pending) != 0 {
+		t.Fatalf("pending not drained: %+v", app.pending)
 	}
 }
 

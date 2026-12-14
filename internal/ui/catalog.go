@@ -58,6 +58,11 @@ type catalogSkill struct {
 	Path        string `json:"path"`
 }
 
+type catalogCommand struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
 // catalogData is the session-less config snapshot from the server API.
 type catalogData struct {
 	Models    []catalogModel
@@ -65,6 +70,7 @@ type catalogData struct {
 	Modes     []catalogAgent
 	Providers []catalogProvider
 	Skills    []catalogSkill
+	Commands  []catalogCommand
 }
 
 // fetchCatalog starts a private `opencode serve` on an ephemeral port,
@@ -153,6 +159,11 @@ func readCatalog(ctx context.Context, get func(path string, out any) error) (*ca
 	}
 	_ = get("/api/skill", &skillResp)
 
+	var cmdResp struct {
+		Data []catalogCommand `json:"data"`
+	}
+	_ = get("/api/command", &cmdResp)
+
 	var preferred *catalogModel
 	defDeadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(defDeadline) {
@@ -175,7 +186,7 @@ func readCatalog(ctx context.Context, get func(path string, out any) error) (*ca
 	} else if found := findCatalogModel(models, def.ProviderID, def.ID); found != nil {
 		def = found
 	}
-	return &catalogData{Models: models, Default: def, Modes: agents, Providers: providerResp.Data, Skills: skillResp.Data}, nil
+	return &catalogData{Models: models, Default: def, Modes: agents, Providers: providerResp.Data, Skills: skillResp.Data, Commands: cmdResp.Data}, nil
 }
 
 func enabledModels(models []catalogModel) []catalogModel {

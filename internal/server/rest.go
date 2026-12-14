@@ -271,39 +271,61 @@ func promptMention(text, needle string, from int) (map[string]any, int) {
 	return nil, from
 }
 
+func promptAttachments(text string, files []PromptFile) []map[string]any {
+	attachments := make([]map[string]any, 0, len(files))
+	mentionFrom := 0
+	for _, f := range files {
+		entry := map[string]any{}
+		if f.Data != "" {
+			entry["uri"] = "data:" + f.Mime + ";base64," + f.Data
+			entry["mime"] = f.Mime
+		} else {
+			entry["uri"] = f.URI
+		}
+		if f.Name != "" {
+			entry["name"] = f.Name
+		}
+		if mention, next := promptMention(text, f.MentionText, mentionFrom); mention != nil {
+			entry["mention"] = mention
+			mentionFrom = next
+		}
+		attachments = append(attachments, entry)
+	}
+	return attachments
+}
+
+func promptSkills(skills []string) []map[string]string {
+	sk := make([]map[string]string, 0, len(skills))
+	for _, s := range skills {
+		sk = append(sk, map[string]string{"id": s})
+	}
+	return sk
+}
+
 // Prompt sends a prompt turn (enqueue; completion arrives via SSE).
 func (c *Client) Prompt(ctx context.Context, id, text string, files []PromptFile, skills []string) error {
 	body := map[string]any{"text": text}
 	if len(files) > 0 {
-		attachments := make([]map[string]any, 0, len(files))
-		mentionFrom := 0
-		for _, f := range files {
-			entry := map[string]any{}
-			if f.Data != "" {
-				entry["uri"] = "data:" + f.Mime + ";base64," + f.Data
-				entry["mime"] = f.Mime
-			} else {
-				entry["uri"] = f.URI
-			}
-			if f.Name != "" {
-				entry["name"] = f.Name
-			}
-			if mention, next := promptMention(text, f.MentionText, mentionFrom); mention != nil {
-				entry["mention"] = mention
-				mentionFrom = next
-			}
-			attachments = append(attachments, entry)
-		}
-		body["files"] = attachments
+		body["files"] = promptAttachments(text, files)
 	}
 	if len(skills) > 0 {
-		sk := make([]map[string]string, 0, len(skills))
-		for _, s := range skills {
-			sk = append(sk, map[string]string{"id": s})
-		}
-		body["skills"] = sk
+		body["skills"] = promptSkills(skills)
 	}
 	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/prompt", body, nil)
+}
+
+// Command runs a named server command in the session; most
+// commands send a prompt, so this returns before the agent
+// finishes (completion arrives via SSE like Prompt).
+func (c *Client) Command(ctx context.Context, id, name, text string, files []PromptFile, skills []string) error {
+	body := map[string]any{"name": name, "text": text}
+	if len(files) > 0 {
+		body["files"] = promptAttachments(text, files)
+	}
+	if len(skills) > 0 {
+		body["skills"] = promptSkills(skills)
+	}
+	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/command", body, nil)
 }
 
 // SessionStatuses returns per-session busy flags from

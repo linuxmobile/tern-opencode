@@ -134,6 +134,57 @@ func TestRestRoundTrip(t *testing.T) {
 	}
 }
 
+func TestCommand(t *testing.T) {
+	var gotPath, gotMethod, gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotMethod = r.URL.Path, r.Method
+		body, _ := io.ReadAll(r.Body)
+		gotBody = string(body)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	c := &Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	files := []PromptFile{{Data: "QQ==", Mime: "image/png", Name: "pasted-image-1.png", MentionText: "@pasted-image-1.png"}}
+	if err := c.Command(context.Background(), "ses_1", "init", "@pasted-image-1.png focus", files, []string{"sk1"}); err != nil {
+		t.Fatal(err)
+	}
+	if gotMethod != http.MethodPost || gotPath != "/api/session/ses_1/command" {
+		t.Fatalf("command request = %s %s", gotMethod, gotPath)
+	}
+	var body struct {
+		Name  string `json:"name"`
+		Text  string `json:"text"`
+		Files []struct {
+			URI     string `json:"uri"`
+			Name    string `json:"name"`
+			Mention *struct {
+				Start int    `json:"start"`
+				End   int    `json:"end"`
+				Text  string `json:"text"`
+			} `json:"mention"`
+		} `json:"files"`
+		Skills []struct {
+			ID string `json:"id"`
+		} `json:"skills"`
+	}
+	if err := json.Unmarshal([]byte(gotBody), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Name != "init" || body.Text != "@pasted-image-1.png focus" {
+		t.Fatalf("body name/text = %q %q", body.Name, body.Text)
+	}
+	if len(body.Files) != 1 || body.Files[0].URI != "data:image/png;base64,QQ==" || body.Files[0].Name != "pasted-image-1.png" {
+		t.Fatalf("files = %+v", body.Files)
+	}
+	if m := body.Files[0].Mention; m == nil || m.Start != 0 || m.End != 19 || m.Text != "@pasted-image-1.png" {
+		t.Fatalf("mention = %+v", body.Files[0].Mention)
+	}
+	if len(body.Skills) != 1 || body.Skills[0].ID != "sk1" {
+		t.Fatalf("skills = %+v", body.Skills)
+	}
+}
+
 func TestCompact(t *testing.T) {
 	var gotPath, gotMethod, gotBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

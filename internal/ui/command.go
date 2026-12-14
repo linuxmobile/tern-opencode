@@ -21,6 +21,10 @@ var localCommands = []string{
 	"clear", "new", "resume", "continue", "model", "effort", "mode", "exit", "quit",
 }
 
+// builtinServerCommands are server-defined command templates the
+// command endpoint executes but the command list does not report.
+var builtinServerCommands = []string{"init", "review", "goal", "automation"}
+
 // commandHelp describes each local command for /help and completion.
 var commandHelp = map[string]string{
 	"help":     "show this list",
@@ -82,6 +86,52 @@ func parseCommand(text string) (name, args string, ok bool) {
 		return "", "", false
 	}
 	return name, args, true
+}
+
+// mergeCommandNames folds builtin and catalog command names into
+// the known server-command list, deduplicated case-insensitively.
+func mergeCommandNames(cmds []catalogCommand) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	add := func(name string) {
+		name = strings.TrimSpace(strings.TrimPrefix(name, "/"))
+		if name == "" || seen[strings.ToLower(name)] {
+			return
+		}
+		seen[strings.ToLower(name)] = true
+		out = append(out, name)
+	}
+	for _, n := range builtinServerCommands {
+		add(n)
+	}
+	for _, c := range cmds {
+		add(c.Name)
+	}
+	return out
+}
+
+// serverCommand reports whether text invokes a known server
+// command, with its argument text. Caller holds a.mu.
+func (a *App) serverCommand(text string) (name, args string, ok bool) {
+	if !a.svcMode || !strings.HasPrefix(text, "/") {
+		return "", "", false
+	}
+	rest := text[1:]
+	word := rest
+	if i := strings.IndexAny(rest, " \t\n"); i >= 0 {
+		word = rest[:i]
+		args = strings.TrimSpace(rest[i:])
+	}
+	if word == "" || strings.Contains(word, "/") {
+		return "", "", false
+	}
+	name = strings.ToLower(word)
+	for _, known := range a.model.Commands {
+		if strings.EqualFold(known, name) {
+			return name, args, true
+		}
+	}
+	return "", "", false
 }
 
 // commandCompletions lists local commands, then server commands, matching

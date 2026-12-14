@@ -1484,6 +1484,9 @@ func (a *App) applyCatalog(cat *catalogData) {
 		}
 	}
 	a.model.Skills = mergeSkills(a.model.Skills, catalogSkills)
+	if names := mergeCommandNames(cat.Commands); len(names) > 0 {
+		a.model.Commands = names
+	}
 	for _, o := range opts {
 		switch o.ID {
 		case "model":
@@ -2349,14 +2352,17 @@ func (a *App) submit() error {
 		return nil
 	}
 	name, args, local := parseCommand(text)
+	cmdName, cmdArgs, isCmd := a.serverCommand(text)
 	if !local && a.prompting {
 		a.pushUndoLocked()
 		a.model.SetDraft("")
 		a.mu.Unlock()
 		blocks, atts := a.collectAttachments(text)
-		blocks = append(blocks, acp.TextBlock(text))
+		if !isCmd {
+			blocks = append(blocks, acp.TextBlock(text))
+		}
 		a.mu.Lock()
-		a.queue = append(a.queue, queuedPrompt{text: text, blocks: blocks, atts: atts})
+		a.queue = append(a.queue, queuedPrompt{text: text, blocks: blocks, atts: atts, command: cmdName, args: cmdArgs})
 		a.mu.Unlock()
 		a.render()
 		return nil
@@ -2378,7 +2384,9 @@ func (a *App) submit() error {
 	}
 	a.mu.Unlock()
 	blocks, atts := a.collectAttachments(text)
-	blocks = append(blocks, acp.TextBlock(text))
+	if !isCmd {
+		blocks = append(blocks, acp.TextBlock(text))
+	}
 	a.mu.Lock()
 	a.model.AddUser(text, atts)
 	a.model.Working = true
@@ -2386,7 +2394,11 @@ func (a *App) submit() error {
 	a.mu.Unlock()
 	a.reportComputed()
 	a.render()
-	go a.runPrompt(blocks)
+	if isCmd {
+		go a.runCommandSvc(cmdName, cmdArgs, blocks)
+	} else {
+		go a.runPrompt(blocks)
+	}
 	return nil
 }
 
@@ -2455,6 +2467,27 @@ func convertPromptBlocks(blocks []acp.Block, skills []skillEntry) (string, []ops
 		}
 	}
 	return text, files, skillIDs
+}
+
+func (a *App) runCommandSvc(name, args string, blocks []acp.Block) {
+	if !a.svcMode {
+		a.runPrompt(append(blocks, acp.TextBlock("/"+name+" "+args)))
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sid, err := a.ensureSession(ctx, nil)
+	if err != nil {
+		a.finishPrompt("session error: " + err.Error())
+		return
+	}
+	_, files, skills := convertPromptBlocks(blocks, a.model.Skills)
+	debugf("command: service send %s %d files %d skills", name, len(files), len(skills))
+	if err := a.svc.Command(ctx, sid, name, args, files, skills); err != nil {
+		a.finishPrompt("command error: " + err.Error())
+		return
+	}
+	go a.watchPromptDone(ctx, sid)
 }
 
 func (a *App) runPromptSvc(blocks []acp.Block) {
@@ -2537,9 +2570,11 @@ func (a *App) runPrompt(blocks []acp.Block) {
 // queuedPrompt is a prompt captured while a turn was running,
 // sent when the current turn finishes.
 type queuedPrompt struct {
-	text   string
-	blocks []acp.Block
-	atts   []entryAttachment
+	text    string
+	blocks  []acp.Block
+	atts    []entryAttachment
+	command string
+	args    string
 }
 
 // dequeuePrompt drops the i-th queued prompt (pill click).
@@ -2565,6 +2600,7 @@ func (a *App) finishPrompt(notice string) {
 		a.model.AddNotice(notice)
 	}
 	var next []acp.Block
+	var nextCmd, nextCmdArgs string
 	if len(a.queue) > 0 {
 		q := a.queue[0]
 		a.queue = a.queue[1:]
@@ -2572,6 +2608,7 @@ func (a *App) finishPrompt(notice string) {
 		a.model.Working = true
 		a.prompting = true
 		next = q.blocks
+		nextCmd, nextCmdArgs = q.command, q.args
 	}
 	a.mu.Unlock()
 	if isErrorNotice(notice) {
@@ -2583,7 +2620,11 @@ func (a *App) finishPrompt(notice string) {
 	a.refreshBaseline()
 	go a.loadFiles()
 	if next != nil {
-		go a.runPrompt(next)
+		if nextCmd != "" {
+			go a.runCommandSvc(nextCmd, nextCmdArgs, next)
+		} else {
+			go a.runPrompt(next)
+		}
 	}
 }
 
