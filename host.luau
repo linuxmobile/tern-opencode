@@ -135,7 +135,10 @@ local function goToolchainVersion(): string
 	if goBin == nil then
 		return "no-go"
 	end
-	local goroot = string.match(goBin, "^(.*)[/\\]bin[/\\]go$") or ""
+	local goroot = tern.getenv("GOROOT") or ""
+	if goroot == "" then
+		goroot = string.match(goBin, "^(.*)[/\\]bin[/\\]go$") or ""
+	end
 	if goroot == "" then
 		return "unknown"
 	end
@@ -307,7 +310,7 @@ if not IS_IOS then
 		return spec
 	end)
 
-	tern.on("reopen", function(ev: ReopenEvent): string?
+	pcall(tern.on, "reopen", function(ev: ReopenEvent): string?
 		if IS_WINDOWS then
 			return nil
 		end
