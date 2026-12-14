@@ -1124,3 +1124,17 @@ superseded ones get a strike-through note pointing at the replacement.
   tray shows both cards running (by description) while the
   parent turn is done, flips to checkmarks on completion,
   then hides when quiet.
+
+## D56. Per-cwd prompt history recalled with Up/Down
+
+- **Decision:** Submitted non-local drafts append to a per-cwd
+  list in `prompt-history.json` (plugin data dir, cap 100,
+  adjacent duplicates skipped, written atomically off the lock).
+  Up/Down in the composer walk the list, saving the draft being
+  edited and restoring it past the newest entry; entering a
+  picker, completion, `/cd`, `/clear` or `/new` ends the walk.
+- **Why:** The state contract promised per-cwd history and the
+  composer had no line-up/down bindings, so recall was free to add
+  without disturbing multi-line editing.
+- **Verified:** unit tests (walk forward/back with draft restore,
+  cap and dedupe, file round-trip).

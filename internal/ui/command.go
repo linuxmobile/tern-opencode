@@ -244,6 +244,7 @@ func (a *App) runLocal(name, args string) error {
 		a.mu.Lock()
 		a.model.Entries = nil
 		a.model.touchEntries()
+		a.historyActive = false
 		a.mu.Unlock()
 		a.render()
 	case "new":
@@ -253,6 +254,7 @@ func (a *App) runLocal(name, args string) error {
 		a.sessionConfig = false
 		a.model.Entries = nil
 		a.model.touchEntries()
+		a.historyActive = false
 		a.model.Title = ""
 		a.model.ContextUsed = 0
 		a.model.ContextSize = 0
@@ -852,6 +854,8 @@ func (a *App) changeDir(args string) {
 	a.model.Cost = 0
 	a.model.Skills = nil
 	a.catalogDone = false
+	a.historyActive = false
+	a.historyIdx = 0
 	a.mu.Unlock()
 	a.reportCwd()
 	go a.loadCatalog()

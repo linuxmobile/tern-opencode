@@ -113,58 +113,63 @@ type App struct {
 	histRecent      []string
 	histFavorites   []string
 
-	childSurface  *tern.Surface
-	childModel    Model
-	replay        *Model
-	viewingChild  string
-	resolving     map[string]bool
-	reconnecting  bool
-	appDead       bool
-	lastRetry     string
-	lastCompact   string
-	checkoutShown bool
-	sendable      bool
-	prompting     bool
-	connLost      bool
-	modeCycling   bool
-	shellSeq      int
-	undoStack     []draftState
-	compSel       string
-	compDismiss   string
-	queue         []queuedPrompt
-	queueSeq      int
-	turnSeq       int
-	pumping       bool
-	loadMu        sync.Mutex
-	compMounted   bool
-	compKind      string
-	sentDraft     string
-	sentCursor16  int
-	fastDirty     bool
-	lastTitle     string
-	logoBlob      string
-	catalogModels []catalogModel
-	catalogDone   bool
-	sessionConfig bool
-	booted        chan struct{}
-	bootOnce      sync.Once
-	watchBaseline string
-	lastWatchLoad time.Time
-	svc           *opserver.Client
-	svcMode       bool
-	ownServe      *exec.Cmd
-	toolInputs    map[string]string
-	toolNames     map[string]string
-	catalogReload bool
-	lastUsage     opserver.TokenUsage
-	lastStepUsage opserver.TokenUsage
-	haveUsage     bool
-	compactionBuf string
-	pendingModel  string
-	pendingMode   string
-	pendingEffort string
-	focusPending  bool
-	plusOpen      bool
+	childSurface       *tern.Surface
+	childModel         Model
+	replay             *Model
+	viewingChild       string
+	resolving          map[string]bool
+	reconnecting       bool
+	appDead            bool
+	lastRetry          string
+	lastCompact        string
+	checkoutShown      bool
+	sendable           bool
+	prompting          bool
+	connLost           bool
+	modeCycling        bool
+	shellSeq           int
+	undoStack          []draftState
+	compSel            string
+	compDismiss        string
+	queue              []queuedPrompt
+	queueSeq           int
+	historyAll         map[string][]string
+	historyIdx         int
+	historySaved       string
+	historySavedCursor int
+	historyActive      bool
+	turnSeq            int
+	pumping            bool
+	loadMu             sync.Mutex
+	compMounted        bool
+	compKind           string
+	sentDraft          string
+	sentCursor16       int
+	fastDirty          bool
+	lastTitle          string
+	logoBlob           string
+	catalogModels      []catalogModel
+	catalogDone        bool
+	sessionConfig      bool
+	booted             chan struct{}
+	bootOnce           sync.Once
+	watchBaseline      string
+	lastWatchLoad      time.Time
+	svc                *opserver.Client
+	svcMode            bool
+	ownServe           *exec.Cmd
+	toolInputs         map[string]string
+	toolNames          map[string]string
+	catalogReload      bool
+	lastUsage          opserver.TokenUsage
+	lastStepUsage      opserver.TokenUsage
+	haveUsage          bool
+	compactionBuf      string
+	pendingModel       string
+	pendingMode        string
+	pendingEffort      string
+	focusPending       bool
+	plusOpen           bool
 }
 
 type pendingQuestion struct {
@@ -231,6 +236,7 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 	app.model.Dir = app.cwd
 	app.loadPaneConfig()
 	app.loadModelHistory()
+	app.historyAll = loadPromptHistory(opts.DataDir)
 	app.captureResumeToken()
 	if exe, err := os.Executable(); err == nil {
 		app.exePath = exe
@@ -2405,6 +2411,12 @@ func (a *App) onKey(k tern.Key) error {
 		a.mu.Unlock()
 		a.renderDraft()
 		return nil
+	case "up":
+		a.historyStep(-1)
+		return nil
+	case "down":
+		a.historyStep(1)
+		return nil
 	case "left":
 		a.mu.Lock()
 		a.model.Move(-1)
@@ -2560,6 +2572,9 @@ func (a *App) submit() error {
 	}
 	name, args, local := parseCommand(text)
 	cmdName, cmdArgs, isCmd := a.serverCommand(text)
+	if !local {
+		a.recordHistoryLocked(text)
+	}
 	if !local && a.prompting {
 		a.pushUndoLocked()
 		a.model.SetDraft("")
