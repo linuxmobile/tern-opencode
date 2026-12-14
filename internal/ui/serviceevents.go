@@ -120,6 +120,7 @@ func (a *App) applyServiceEvent(ev server.Event) {
 		changedReport bool
 		skipRender    bool
 		finishedTool  *Tool
+		finishedID    string
 	)
 	switch ev.Type {
 	case "session.text.started", "session.text.delta", "session.text.ended",
@@ -238,6 +239,7 @@ func (a *App) applyServiceEvent(ev server.Event) {
 				_ = json.Unmarshal(d.Metadata, &meta)
 			}
 			finishedTool = target.FinishToolEvent(d.ID, status, out.String(), media, meta.Exit, meta.Exit != 0)
+			finishedID = d.ID
 			delete(a.toolInputs, d.ID)
 			delete(a.toolNames, d.ID)
 			if finishedTool != nil && meta.SessionID != "" {
@@ -408,7 +410,7 @@ func (a *App) applyServiceEvent(ev server.Event) {
 	}
 	a.mu.Unlock()
 	if finishedTool != nil {
-		a.registerToolBlobs(finishedTool)
+		a.registerToolBlobsOffLock(target, finishedID)
 		a.mu.Lock()
 		target.touchEntries()
 		a.mu.Unlock()

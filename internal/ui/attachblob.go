@@ -32,10 +32,11 @@ func decodeAttachmentData(b64 string, maxBytes int) ([]byte, bool) {
 	return data, true
 }
 
-// registerAttBlob turns inline image data into a Tern blob so the
-// attachment renders as a tile. Data is dropped once registered.
-func (a *App) registerAttBlob(att *entryAttachment) {
-	if att == nil || att.Blob != "" || att.Data == "" || a.sess == nil {
+// blobFor computes a Tern blob for one attachment's inline image data.
+// It does the decoding and the surface write, so callers keep it off
+// the model lock.
+func (a *App) blobFor(att entryAttachment) (blob string, size int64, w, h int, ok bool) {
+	if att.Blob != "" || att.Data == "" || a.sess == nil {
 		return
 	}
 	if !strings.HasPrefix(att.Mime, "image/") {
@@ -45,15 +46,35 @@ func (a *App) registerAttBlob(att *entryAttachment) {
 	if !ok {
 		return
 	}
-	if att.W == 0 {
+	w, h = att.W, att.H
+	if w == 0 {
 		if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
-			att.W, att.H = cfg.Width, cfg.Height
+			w, h = cfg.Width, cfg.Height
 		}
 	}
-	if id, err := a.sess.Blob(data, att.Mime); err == nil && id != "" {
-		att.Blob = id
-		att.Size = int64(len(data))
-		att.Data = ""
+	id, err := a.sess.Blob(data, att.Mime)
+	if err != nil || id == "" {
+		return
+	}
+	return id, int64(len(data)), w, h, true
+}
+
+// applyBlob stores a computed blob in att; caller holds the lock.
+func applyBlob(att *entryAttachment, blob string, size int64, w, h int) {
+	att.Blob = blob
+	att.Size = size
+	att.W, att.H = w, h
+	att.Data = ""
+}
+
+// registerAttBlob turns inline image data into a Tern blob so the
+// attachment renders as a tile. Data is dropped once registered.
+func (a *App) registerAttBlob(att *entryAttachment) {
+	if att == nil {
+		return
+	}
+	if blob, size, w, h, ok := a.blobFor(*att); ok {
+		applyBlob(att, blob, size, w, h)
 	}
 }
 
@@ -95,4 +116,34 @@ func mediaFromURI(name, uri, mime string) (entryAttachment, bool) {
 		return entryAttachment{Name: name, Mime: mime, Path: strings.TrimPrefix(uri, "file://")}, true
 	}
 	return entryAttachment{}, false
+}
+
+// registerToolBlobsOffLock computes a tool's remaining media blobs
+// without holding the model lock, then applies them under it.
+func (a *App) registerToolBlobsOffLock(m *Model, toolID string) {
+	type slot struct {
+		index int
+		att   entryAttachment
+	}
+	a.mu.Lock()
+	var pending []slot
+	if tool := findToolIn(m, toolID); tool != nil {
+		for i, att := range tool.Media {
+			if att.Blob == "" && att.Data != "" && strings.HasPrefix(att.Mime, "image/") {
+				pending = append(pending, slot{i, att})
+			}
+		}
+	}
+	a.mu.Unlock()
+	for _, p := range pending {
+		blob, size, w, h, ok := a.blobFor(p.att)
+		if !ok {
+			continue
+		}
+		a.mu.Lock()
+		if tool := findToolIn(m, toolID); tool != nil && p.index < len(tool.Media) && tool.Media[p.index].Data == p.att.Data {
+			applyBlob(&tool.Media[p.index], blob, size, w, h)
+		}
+		a.mu.Unlock()
+	}
 }

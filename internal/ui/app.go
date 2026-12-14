@@ -866,6 +866,8 @@ func (a *App) onUpdate(u acp.Update) {
 		m = a.replay
 	}
 	resolveTool := ""
+	var blobModel *Model
+	var blobToolID string
 	switch b.Kind {
 	case "agent_message_chunk":
 		if !isChild {
@@ -885,7 +887,7 @@ func (a *App) onUpdate(u acp.Update) {
 		}
 	case "tool_call", "tool_call_update":
 		m.ApplyTool(b)
-		a.registerToolBlobs(findToolIn(m, b.ToolCallID))
+		blobModel, blobToolID = m, b.ToolCallID
 		if meta := u.ChildSession(); meta != nil && b.ToolCallID != "" {
 			if tool := findToolIn(m, b.ToolCallID); tool != nil {
 				tool.ChildID = meta.ID
@@ -961,6 +963,9 @@ func (a *App) onUpdate(u acp.Update) {
 		}
 	}
 	a.mu.Unlock()
+	if blobToolID != "" {
+		a.registerToolBlobsOffLock(blobModel, blobToolID)
+	}
 	if resolveTool != "" {
 		a.maybeResolveChild(resolveTool)
 	}

@@ -57,3 +57,13 @@ func TestConvertPromptBlocksCarriesNameAndMention(t *testing.T) {
 		t.Fatalf("annotations leaked into ACP wire: %s", wire)
 	}
 }
+
+func TestRegisterToolBlobsOffLockWithoutSession(t *testing.T) {
+	app := testApp()
+	m := &Model{Entries: []Entry{{Kind: EntryTool, Tool: &Tool{ID: "t1", Media: []entryAttachment{{Name: "x.png", Mime: "image/png", Data: "aGVsbG8="}}}}}}
+	app.registerToolBlobsOffLock(m, "t1")
+	att := m.Entries[0].Tool.Media[0]
+	if att.Blob != "" || att.Data != "aGVsbG8=" {
+		t.Fatalf("att = %+v, want untouched without a session", att)
+	}
+}
