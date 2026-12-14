@@ -3084,7 +3084,9 @@ func (a *App) subscribeService(ctx context.Context) {
 // mode they only trigger merge-reloads.
 func (a *App) subscribeEvents(ctx context.Context, client *opserver.Client) {
 	client.Subscribe(ctx, func(ev opserver.Event) {
-		debugf("sse: %s sid=%s", ev.Type, ev.SessionID())
+		if debugFile != nil {
+			debugf("sse: %s sid=%s", ev.Type, ev.SessionID())
+		}
 		if a.svcMode {
 			if ev.Type == "server.connected" {
 				// (Re)connect may have missed events: resync the

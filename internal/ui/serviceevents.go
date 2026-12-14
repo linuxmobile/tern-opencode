@@ -85,9 +85,52 @@ func catalogEvent(typ string) bool {
 	return false
 }
 
+// textEvent reports whether typ streams reply or reasoning text.
+func textEvent(typ string) bool {
+	switch typ {
+	case "session.text.started", "session.text.delta", "session.text.ended",
+		"session.reasoning.started", "session.reasoning.delta", "session.reasoning.ended":
+		return true
+	}
+	return false
+}
+
+// applyTextEvent decodes the delta before locking and folds it into the
+// matching transcript under a short lock; it is the per-token path.
+func (a *App) applyTextEvent(ev server.Event) {
+	var d textEventData
+	if err := json.Unmarshal(ev.Data, &d); err != nil {
+		return
+	}
+	kind := EntryReply
+	if strings.Contains(ev.Type, "reasoning") {
+		kind = EntryThought
+	}
+	key := fmt.Sprintf("%s#%d", d.MessageID, d.Ordinal)
+	a.mu.Lock()
+	target := &a.model
+	if a.viewingChild != "" && d.SessionID == a.viewingChild {
+		target = &a.childModel
+	} else if d.SessionID == "" || d.SessionID != a.getSession() {
+		a.mu.Unlock()
+		return
+	}
+	if strings.HasSuffix(ev.Type, ".ended") {
+		target.FinishStreamingKey(kind, key, d.Text)
+	} else {
+		target.AppendChunk(kind, key, d.Delta)
+	}
+	a.mu.Unlock()
+	a.render()
+}
+
 func (a *App) applyServiceEvent(ev server.Event) {
 	if catalogEvent(ev.Type) {
 		a.reloadCatalogSoon()
+		return
+	}
+	if textEvent(ev.Type) {
+		a.applyTextEvent(ev)
 		return
 	}
 	sid := ev.SessionID()
@@ -123,22 +166,6 @@ func (a *App) applyServiceEvent(ev server.Event) {
 		finishedID    string
 	)
 	switch ev.Type {
-	case "session.text.started", "session.text.delta", "session.text.ended",
-		"session.reasoning.started", "session.reasoning.delta", "session.reasoning.ended":
-		var d textEventData
-		if err := json.Unmarshal(ev.Data, &d); err != nil {
-			break
-		}
-		kind := EntryReply
-		if strings.Contains(ev.Type, "reasoning") {
-			kind = EntryThought
-		}
-		key := fmt.Sprintf("%s#%d", d.MessageID, d.Ordinal)
-		if strings.HasSuffix(ev.Type, ".ended") {
-			target.FinishStreamingKey(kind, key, d.Text)
-		} else {
-			target.AppendChunk(kind, key, d.Delta)
-		}
 	case "session.tool.input.delta":
 		var d struct {
 			ID    string `json:"id"`
