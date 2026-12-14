@@ -11,12 +11,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/linuxmobile/tern-opencode/internal/acp"
 	"github.com/stencil-hq/tern-sdk/go/tern"
 )
 
 // localCommands are the slash commands the surface handles itself.
 var localCommands = []string{
-	"help", "usage", "context", "diff", "export", "copy", "link",
+	"help", "usage", "context", "compact", "diff", "export", "copy", "link",
 	"clear", "new", "resume", "continue", "model", "effort", "mode", "exit", "quit",
 }
 
@@ -25,6 +26,7 @@ var commandHelp = map[string]string{
 	"help":     "show this list",
 	"usage":    "session, model and context usage",
 	"context":  "context window usage",
+	"compact":  "summarize older context to free space",
 	"diff":     "file changes from this session",
 	"export":   "write the transcript to a markdown file",
 	"copy":     "copy the last reply to the clipboard",
@@ -134,6 +136,8 @@ func (a *App) runLocal(name, args string) error {
 		a.commandCard("/usage", a.usageText(true))
 	case "context":
 		a.commandCard("/context", a.usageText(false))
+	case "compact":
+		a.compactContext()
 	case "diff":
 		a.showDiff()
 	case "export":
@@ -386,6 +390,37 @@ func (a *App) copyLastReply() {
 	}
 	a.writeClipboard(text)
 	a.commandCard("/copy", fmt.Sprintf("copied last reply (%d chars)", len([]rune(text))))
+}
+
+// compactContext queues a compaction of the current session.
+func (a *App) compactContext() {
+	sid := a.getSession()
+	if sid == "" {
+		a.notice("/compact: no session yet — send a message first")
+		return
+	}
+	if a.svcMode && a.svc != nil {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := a.svc.Compact(ctx, sid); err != nil {
+				a.notice("/compact failed: " + err.Error())
+			}
+		}()
+		return
+	}
+	a.mu.Lock()
+	if a.prompting {
+		a.mu.Unlock()
+		a.notice("/compact: wait for the current turn to finish")
+		return
+	}
+	a.model.Working = true
+	a.prompting = true
+	a.mu.Unlock()
+	a.reportComputed()
+	a.render()
+	go a.runPrompt([]acp.Block{acp.TextBlock("/compact")})
 }
 
 // setConfigArg shows the current value or sets it when args are given.

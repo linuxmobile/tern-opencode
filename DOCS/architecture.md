@@ -116,8 +116,8 @@ One binary, two personalities selected by `argv[0]` basename:
 - Prompt blocks: images first (base64), then embedded file resources
   (text ≤128 KiB), then the text block last. Client-side slash handling
   intercepts `/new /resume /continue /fork /model /effort /mode /usage
-  /context /skills /mcp /diff /export /copy /clear /login /exit` locally;
-  everything else (`/compact`, skills, unknown commands) goes to the agent
+  /context /compact /skills /mcp /diff /export /copy /clear /login /exit`
+  locally; everything else (skills, unknown commands) goes to the agent
   verbatim — OpenCode itself treats unknown `/…` as prompt text.
 
 **Update → view mapping**

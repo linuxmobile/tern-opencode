@@ -133,3 +133,26 @@ func TestRestRoundTrip(t *testing.T) {
 		t.Fatalf("reply body = %s", gotBody)
 	}
 }
+
+func TestCompact(t *testing.T) {
+	var gotPath, gotMethod, gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotMethod = r.URL.Path, r.Method
+		body, _ := io.ReadAll(r.Body)
+		gotBody = string(body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":{"id":"msg_c1","type":"compaction","delivery":"steer"}}`)
+	}))
+	defer srv.Close()
+
+	c := &Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	if err := c.Compact(context.Background(), "ses_1"); err != nil {
+		t.Fatal(err)
+	}
+	if gotMethod != http.MethodPost || gotPath != "/api/session/ses_1/compact" {
+		t.Fatalf("compact request = %s %s", gotMethod, gotPath)
+	}
+	if gotBody != "{}" {
+		t.Fatalf("compact body = %q", gotBody)
+	}
+}

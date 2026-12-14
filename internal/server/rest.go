@@ -330,6 +330,12 @@ func (c *Client) Interrupt(ctx context.Context, id string) error {
 	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/interrupt", map[string]any{}, nil)
 }
 
+// Compact queues a steer summary of the session's history; it
+// runs before the next model call, ahead of queued messages.
+func (c *Client) Compact(ctx context.Context, id string) error {
+	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/compact", map[string]any{}, nil)
+}
+
 // SetModel switches the session model (variant carries effort).
 func (c *Client) SetModel(ctx context.Context, id string, ref ModelRef) error {
 	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/model", map[string]any{"model": ref}, nil)

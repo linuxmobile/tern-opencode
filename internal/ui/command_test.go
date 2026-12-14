@@ -1,11 +1,16 @@
 package ui
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	server "github.com/linuxmobile/tern-opencode/internal/server"
 )
 
 func TestParseCommand(t *testing.T) {
@@ -20,7 +25,7 @@ func TestParseCommand(t *testing.T) {
 		{"/EXIT", "exit", "", true},
 		{"/usage extra words", "usage", "extra words", true},
 		{"!ls -la", "shell", "ls -la", true},
-		{"/compact", "", "", false},
+		{"/compact", "compact", "", true},
 		{"/resume", "resume", "", true},
 		{"/link", "link", "", true},
 		{"hello world", "", "", false},
@@ -53,6 +58,50 @@ func TestCommandCompletions(t *testing.T) {
 	}
 	if got := commandCompletions("/usage now", nil); got != nil {
 		t.Fatalf("draft with args completions = %v", got)
+	}
+}
+
+func TestCompactCommand(t *testing.T) {
+	done := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":{"id":"msg_c1","type":"compaction","delivery":"steer"}}`)
+		select {
+		case done <- r.Method + " " + r.URL.Path:
+		default:
+		}
+	}))
+	defer srv.Close()
+
+	app := testApp()
+	app.svcMode = true
+	app.svc = &server.Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	app.setSession("ses_1")
+	if err := app.runLocal("compact", ""); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-done:
+		if got != "POST /api/session/ses_1/compact" {
+			t.Fatalf("compact request = %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("compact request never arrived")
+	}
+
+	fresh := testApp()
+	if err := fresh.runLocal("compact", ""); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, e := range fresh.model.Entries {
+		if e.Kind == EntryNotice && strings.Contains(e.Text, "/compact: no session yet") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("entries = %+v", fresh.model.Entries)
 	}
 }
 

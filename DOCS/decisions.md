@@ -919,3 +919,26 @@ superseded ones get a strike-through note pointing at the replacement.
   `opencode serve` probe against a mock provider: the old
   shape arrives as two bare images, the new shape as
   labelled attachments, both images intact.
+
+## D47. /compact is a local command on the service endpoint
+
+- **Decision:** `/compact` joins the local commands. In
+  service mode it POSTs `/api/session/{id}/compact` (empty
+  body; the server defaults to steer delivery, running the
+  summary before the next model call, ahead of queued
+  messages) and lets the existing SSE compaction notices
+  report progress. No session yet is a notice, not a silent
+  prompt. The ACP fallback (unused in practice) reuses the
+  prompt cycle with the literal `/compact` text, which the
+  ACP server itself intercepts.
+- **Why:** `/compact` used to pass through as prompt text:
+  the service prompt endpoint does not intercept it, so the
+  model received the literal string "/compact" and no
+  compaction ever ran — despite the context meter
+  advertising `/compact to free context`. The endpoint is
+  the stock TUI's own trigger.
+- **Verified:** unit tests (parse, wire shape, no-session
+  notice) and a local `opencode serve` probe against a mock
+  provider: POST returns the steer compaction message and
+  the summarization calls follow, while prompt text
+  `/compact` reaches the model verbatim.
