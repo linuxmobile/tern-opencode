@@ -102,6 +102,10 @@ func (a *App) applyServiceEvent(ev server.Event) {
 		case "permission.replied", "form.replied", "form.cancelled":
 			// Done-events may carry no session id; they match by
 			// request/form id against the pending lists instead.
+		case "permission.asked", "form.created":
+			// A subagent's request: surface it in the parent so it
+			// can be answered at all.
+			target = &a.model
 		default:
 			a.mu.Unlock()
 			return
@@ -370,6 +374,13 @@ func (a *App) applyServiceEvent(ev server.Event) {
 				a.lastRetry = text
 				target.AddNotice(text)
 			}
+		}
+	case "session.deleted":
+		if !isChild && sid == a.getSession() {
+			target.AddNotice("This session was deleted.")
+			target.Working = false
+			a.prompting = false
+			a.queue = nil
 		}
 	case "session.title.updated", "session.renamed":
 		var d struct {

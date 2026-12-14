@@ -181,3 +181,36 @@ func TestServiceRetryUsesStructuredError(t *testing.T) {
 		t.Fatalf("notice = %+v", e)
 	}
 }
+
+func TestServiceChildPermissionSurfacesInParent(t *testing.T) {
+	app := testApp()
+	app.setSession("ses_1")
+	app.svcMode = true
+	app.applyServiceEvent(svcEvent("permission.asked", `{"id":"per_1","sessionID":"ses_child","action":"bash","resources":["rm -rf /tmp/x"],"source":{"id":"call_9"}}`))
+	if len(app.approvals) != 1 || app.approvals[0].sessionID != "ses_child" {
+		t.Fatalf("approvals = %+v", app.approvals)
+	}
+	if tool := findToolIn(&app.model, "call_9"); tool == nil || !tool.Awaiting {
+		t.Fatalf("tool = %+v", tool)
+	}
+}
+
+func TestServiceDeletedSessionStopsTurn(t *testing.T) {
+	app := testApp()
+	app.setSession("ses_1")
+	app.svcMode = true
+	app.mu.Lock()
+	app.prompting = true
+	app.model.Working = true
+	app.queue = []queuedPrompt{{text: "later"}}
+	app.mu.Unlock()
+	app.applyServiceEvent(svcEvent("session.deleted", `{"sessionID":"ses_1"}`))
+	app.mu.Lock()
+	defer app.mu.Unlock()
+	if app.prompting || app.model.Working || len(app.queue) != 0 {
+		t.Fatalf("prompting=%v working=%v queue=%d", app.prompting, app.model.Working, len(app.queue))
+	}
+	if e := lastEntry(&app.model, EntryNotice); e == nil {
+		t.Fatal("no notice for the deleted session")
+	}
+}
