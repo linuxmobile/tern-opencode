@@ -613,6 +613,7 @@ func (a *App) applyPermissionRepliedLocked(m *Model, data json.RawMessage) {
 				case "reject":
 					tool.Approved = "denied"
 				}
+				m.touchEntries()
 			}
 			return
 		}

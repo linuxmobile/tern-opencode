@@ -1042,6 +1042,7 @@ func (a *App) resolveApproval(toolCallID, act, scope string) {
 		default:
 			tool.Approved = "once"
 		}
+		a.model.touchEntries()
 	}
 	a.mu.Unlock()
 	if ap.serverID != "" {
@@ -1313,6 +1314,7 @@ func (a *App) cancelApprovals() {
 	for _, p := range pending {
 		if tool := a.findToolLocked(p.toolCallID); tool != nil {
 			tool.Awaiting = false
+			a.model.touchEntries()
 		}
 	}
 	a.mu.Unlock()
@@ -1323,6 +1325,7 @@ func (a *App) cancelApprovals() {
 		}
 	}
 	a.reportComputed()
+	a.render()
 }
 
 // optionChoices converts one config option's items to picker choices.

@@ -88,6 +88,7 @@ func (a *App) resolveChild(toolID string) {
 			if tool.ChildTitle == "" {
 				tool.ChildTitle = s.Title
 			}
+			a.model.touchEntries()
 		}
 		a.mu.Unlock()
 		a.render()

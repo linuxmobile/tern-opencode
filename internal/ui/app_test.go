@@ -1,6 +1,11 @@
 package ui
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stencil-hq/tern-sdk/go/tern"
+	"github.com/stencil-hq/tern-sdk/go/tern/ui"
+)
 
 func testApp() *App {
 	return &App{renderCh: make(chan struct{}, 1)}
@@ -152,5 +157,24 @@ func TestCancelApprovals(t *testing.T) {
 		}
 	default:
 		t.Fatal("no cancel delivered")
+	}
+}
+
+func TestApprovalReplyInvalidatesTranscript(t *testing.T) {
+	app := testApp()
+	app.model.Entries = []Entry{{Kind: EntryTool, ID: "t1", Tool: &Tool{ID: "t1", Name: "bash", Awaiting: true}}}
+	app.approvals = []*pendingApproval{{
+		toolCallID: "t1",
+		options:    []ApprovalOption{{ID: "o1", Kind: "allow_once"}},
+		answer:     make(chan approvalAnswer, 1),
+	}}
+	if nodes := frozenTranscript(&app.model, handlers{}); len(nodes) != 1 {
+		t.Fatalf("warm nodes = %d", len(nodes))
+	}
+	app.resolveApproval("t1", "allow", "")
+	nodes := frozenTranscript(&app.model, handlers{})
+	node, ok := nodes[0].(tern.Node)
+	if !ok || node.Props["approved"] != string(ui.ApprovedOnce) || node.Props["status"] == string(ui.Asking) {
+		t.Fatalf("tool node = %+v", nodes[0])
 	}
 }
