@@ -125,6 +125,7 @@ type App struct {
 	sendable      bool
 	prompting     bool
 	connLost      bool
+	modeCycling   bool
 	shellSeq      int
 	undoStack     []draftState
 	compSel       string
@@ -2362,11 +2363,16 @@ func (a *App) cancelPrompt() {
 	a.mu.Unlock()
 	a.render()
 	if a.svcMode {
-		if sid := a.getSession(); sid != "" {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			_ = a.svc.Interrupt(ctx, sid)
-			cancel()
+		sid := a.getSession()
+		if sid == "" || a.svc == nil {
+			return
 		}
+		svc := a.svc
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = svc.Interrupt(ctx, sid)
+		}()
 		return
 	}
 	client := a.getClient()
@@ -2389,42 +2395,52 @@ func nextMode(current string, opts []configChoice) string {
 }
 
 func (a *App) cycleMode() {
-	if a.getSession() == "" {
-		a.mu.Lock()
-		next := nextMode(a.model.Mode, a.model.ModeOpts)
+	sid := a.getSession()
+	a.mu.Lock()
+	next := nextMode(a.model.Mode, a.model.ModeOpts)
+	if sid == "" {
 		a.model.Mode = next
 		a.pendingMode = next
 		a.mu.Unlock()
 		a.render()
 		return
 	}
-	sid := a.getSession()
-	if sid == "" {
+	if a.modeCycling {
+		a.mu.Unlock()
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	a.mu.Lock()
-	next := nextMode(a.model.Mode, a.model.ModeOpts)
+	a.modeCycling = true
 	a.mu.Unlock()
-	if a.svcMode {
-		if err := a.svc.SetAgent(ctx, sid, next); err != nil {
-			return
+	go func() {
+		defer func() {
+			a.mu.Lock()
+			a.modeCycling = false
+			a.mu.Unlock()
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if a.svcMode {
+			if a.svc == nil {
+				return
+			}
+			if err := a.svc.SetAgent(ctx, sid, next); err != nil {
+				return
+			}
+		} else {
+			client := a.getClient()
+			if client == nil {
+				return
+			}
+			if err := client.SetMode(ctx, sid, next); err != nil {
+				return
+			}
 		}
-	} else {
-		client := a.getClient()
-		if client == nil {
-			return
-		}
-		if err := client.SetMode(ctx, sid, next); err != nil {
-			return
-		}
-	}
-	a.mu.Lock()
-	a.model.Mode = next
-	a.pendingMode = ""
-	a.mu.Unlock()
-	a.render()
+		a.mu.Lock()
+		a.model.Mode = next
+		a.pendingMode = ""
+		a.mu.Unlock()
+		a.render()
+	}()
 }
 
 func (a *App) submit() error {

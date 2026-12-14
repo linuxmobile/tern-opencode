@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -232,3 +233,43 @@ func TestCycleModeWithoutSession(t *testing.T) {
 	}
 }
 
+
+func TestCycleModeWithSessionDoesNotBlock(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":{}}`)
+	}))
+	defer srv.Close()
+
+	app := testApp()
+	app.svcMode = true
+	app.svc = &opserver.Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	app.setSession("ses_1")
+	app.model.Mode = "build"
+	app.model.ModeOpts = []configChoice{{Value: "build"}, {Value: "plan"}}
+
+	done := make(chan struct{})
+	go func() {
+		app.cycleMode()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("cycleMode blocked on the network call")
+	}
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		app.mu.Lock()
+		mode := app.model.Mode
+		app.mu.Unlock()
+		if mode == "plan" {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("mode never applied")
+}
