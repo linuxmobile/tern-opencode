@@ -258,6 +258,77 @@ func TestReloadCommand(t *testing.T) {
 	t.Fatalf("entries = %+v", app.model.Entries)
 }
 
+func TestRenameCommand(t *testing.T) {
+	hit := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		select {
+		case hit <- r.Method + " " + r.URL.Path + " " + string(body):
+		default:
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	app := testApp()
+	app.svcMode = true
+	app.svc = &server.Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	app.setSession("ses_1")
+	if err := app.runLocal("rename", "New Name"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-hit:
+		if got != `PATCH /api/session/ses_1 {"title":"New Name"}` {
+			t.Fatalf("rename request = %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("rename request never arrived")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		app.mu.Lock()
+		title := app.model.Title
+		app.mu.Unlock()
+		if title == "New Name" {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("model title = %q", app.model.Title)
+}
+
+func TestForkCommand(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/fork"):
+			_, _ = io.WriteString(w, `{"data":{"id":"ses_2"}}`)
+		case strings.HasSuffix(r.URL.Path, "/message"):
+			_, _ = io.WriteString(w, `{"data":[{"id":"m1","type":"user","time":{"created":100},"text":"hi"}]}`)
+		default:
+			_, _ = io.WriteString(w, `{"data":{"id":"ses_2","time":{"created":1},"tokens":{}}}`)
+		}
+	}))
+	defer srv.Close()
+
+	app := testApp()
+	app.svcMode = true
+	app.svc = &server.Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	app.setSession("ses_1")
+	if err := app.runLocal("fork", ""); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if app.getSession() == "ses_2" {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("session after fork = %q", app.getSession())
+}
+
 func TestUsageText(t *testing.T) {
 	app := testApp()
 	app.cwd = "/tmp/ws"

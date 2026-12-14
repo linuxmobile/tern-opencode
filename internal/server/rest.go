@@ -363,6 +363,39 @@ func (c *Client) SetModel(ctx context.Context, id string, ref ModelRef) error {
 	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/model", map[string]any{"model": ref}, nil)
 }
 
+// RenameSession sets the session title.
+func (c *Client) RenameSession(ctx context.Context, id, title string) error {
+	return c.sendJSON(ctx, http.MethodPatch, "/api/session/"+id, map[string]any{"title": title}, nil)
+}
+
+// ForkSession creates a child session with this session's
+// history; before bounds the copied history to that message.
+func (c *Client) ForkSession(ctx context.Context, id, before string) (*Session, error) {
+	body := map[string]any{}
+	if before != "" {
+		body["before"] = before
+	}
+	var resp oneResponse[Session]
+	if err := c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/fork", body, &resp); err != nil {
+		return nil, err
+	}
+	return &resp.Data, nil
+}
+
+// GenerateText generates transient text from the session
+// context without mutating session history.
+func (c *Client) GenerateText(ctx context.Context, id, prompt string) (string, error) {
+	var resp struct {
+		Data struct {
+			Text string `json:"text"`
+		} `json:"data"`
+	}
+	if err := c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/generate", map[string]any{"prompt": prompt}, &resp); err != nil {
+		return "", err
+	}
+	return resp.Data.Text, nil
+}
+
 // SetAgent switches the session agent (mode).
 func (c *Client) SetAgent(ctx context.Context, id, agent string) error {
 	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/agent", map[string]any{"agent": agent}, nil)

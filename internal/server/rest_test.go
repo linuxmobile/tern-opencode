@@ -185,6 +185,40 @@ func TestCommand(t *testing.T) {
 	}
 }
 
+func TestRenameAndFork(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got = append(got, r.Method+" "+r.URL.Path+" "+string(body))
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPatch:
+			w.WriteHeader(http.StatusNoContent)
+		case strings.HasSuffix(r.URL.Path, "/fork"):
+			_, _ = io.WriteString(w, `{"data":{"id":"ses_2"}}`)
+		default:
+			_, _ = io.WriteString(w, `{"data":{}}`)
+		}
+	}))
+	defer srv.Close()
+
+	c := &Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	ctx := context.Background()
+	if err := c.RenameSession(ctx, "ses_1", "New Title"); err != nil {
+		t.Fatal(err)
+	}
+	sess, err := c.ForkSession(ctx, "ses_1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.ID != "ses_2" {
+		t.Fatalf("fork session = %+v", sess)
+	}
+	if len(got) != 2 || got[0] != `PATCH /api/session/ses_1 {"title":"New Title"}` || got[1] != `POST /api/session/ses_1/fork {}` {
+		t.Fatalf("requests = %v", got)
+	}
+}
+
 func TestCompact(t *testing.T) {
 	var gotPath, gotMethod, gotBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

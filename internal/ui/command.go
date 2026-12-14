@@ -18,7 +18,7 @@ import (
 // localCommands are the slash commands the surface handles itself.
 var localCommands = []string{
 	"help", "usage", "context", "compact", "diff", "export", "copy", "link",
-	"clear", "new", "resume", "continue", "model", "effort", "mode", "agent", "reload", "exit", "quit",
+	"clear", "new", "fork", "rename", "resume", "continue", "model", "effort", "mode", "agent", "reload", "exit", "quit",
 }
 
 // builtinServerCommands are server-defined command templates the
@@ -37,6 +37,8 @@ var commandHelp = map[string]string{
 	"link":     "copy a link that reopens this session",
 	"clear":    "clear the transcript",
 	"new":      "start a new session",
+	"fork":     "create a new session from this one and switch to it",
+	"rename":   "rename the session (or generate a title)",
 	"resume":   "pick a session to resume",
 	"continue": "resume the latest session here",
 	"model":    "show or set the model",
@@ -215,6 +217,10 @@ func (a *App) runLocal(name, args string) error {
 		a.model.Cost = 0
 		a.mu.Unlock()
 		a.render()
+	case "fork":
+		a.forkSession()
+	case "rename":
+		a.renameSession(args)
 	case "resume":
 		a.openPicker()
 	case "continue":
@@ -497,6 +503,122 @@ func (a *App) reloadConfig() {
 	go a.loadCatalog()
 	go a.loadFiles()
 	a.notice("Reloading agents, commands, skills and files…")
+}
+
+// forkSession forks the current session and switches to the fork.
+func (a *App) forkSession() {
+	sid := a.getSession()
+	if sid == "" {
+		a.notice("/fork: no session yet — send a message first")
+		return
+	}
+	if a.isPrompting() {
+		a.notice("/fork: wait for the current turn to finish")
+		return
+	}
+	if !a.svcMode || a.svc == nil {
+		a.notice("/fork: unavailable without the service")
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		sess, err := a.svc.ForkSession(ctx, sid, "")
+		if err != nil {
+			a.notice("/fork failed: " + err.Error())
+			return
+		}
+		a.loadSessionByID(sess.ID)
+		a.notice("Forked session " + sess.ID)
+	}()
+}
+
+// renameSession sets the session title, generating one when
+// no title argument is given.
+func (a *App) renameSession(args string) {
+	sid := a.getSession()
+	if sid == "" {
+		a.notice("/rename: no session yet — send a message first")
+		return
+	}
+	if !a.svcMode || a.svc == nil {
+		a.notice("/rename: unavailable without the service")
+		return
+	}
+	apply := func(title string) {
+		a.mu.Lock()
+		a.model.Title = title
+		a.mu.Unlock()
+		a.savePaneState()
+		a.render()
+		a.notice("Session renamed to " + title)
+	}
+	title := strings.TrimSpace(args)
+	if title != "" {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			if err := a.svc.RenameSession(ctx, sid, title); err != nil {
+				a.notice("/rename failed: " + err.Error())
+				return
+			}
+			apply(title)
+		}()
+		return
+	}
+	excerpt := a.transcriptExcerpt(4000)
+	if excerpt == "" {
+		a.notice("/rename: nothing to generate a title from yet")
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		prompt := "Give this conversation a short title (at most six words, no quotes, no trailing period):\n\n" + excerpt
+		text, err := a.svc.GenerateText(ctx, sid, prompt)
+		if err != nil {
+			a.notice("/rename failed: " + err.Error())
+			return
+		}
+		title := cleanGeneratedTitle(text)
+		if title == "" {
+			a.notice("/rename: could not generate a title")
+			return
+		}
+		if err := a.svc.RenameSession(ctx, sid, title); err != nil {
+			a.notice("/rename failed: " + err.Error())
+			return
+		}
+		apply(title)
+	}()
+}
+
+// transcriptExcerpt joins user and reply texts, capped at max runes.
+func (a *App) transcriptExcerpt(max int) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var b strings.Builder
+	for _, e := range a.model.Entries {
+		if e.Kind != EntryUser && e.Kind != EntryReply {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(e.Text)
+		if len([]rune(b.String())) >= max {
+			break
+		}
+	}
+	return truncateRunes(b.String(), max)
+}
+
+// cleanGeneratedTitle normalizes a generated title to one line.
+func cleanGeneratedTitle(text string) string {
+	line := strings.TrimSpace(strings.SplitN(text, "\n", 2)[0])
+	line = strings.Trim(line, " \t\"'`")
+	line = strings.TrimSuffix(line, ".")
+	return truncateRunes(line, 80)
 }
 
 // setConfigArg shows the current value or sets it when args are given.

@@ -969,3 +969,22 @@ superseded ones get a strike-through note pointing at the replacement.
   against a mock provider: `/command` expands `init`,
   accepts `review`/`automation`, validates `/goal` args,
   and 404s unknown names.
+
+## D49. /rename and /fork are service session operations
+
+- **Decision:** `/rename [title]` PATCHes the session title;
+  bare `/rename` generates one transiently via
+  `session/generate` (session context in, history
+  untouched) from a transcript excerpt, cleans it to one
+  line, and PATCHes it. `/fork` POSTs `/fork` with the full
+  history and switches the pane to the fork via the normal
+  session load. Both refuse while prompting or without a
+  session, and notice as unavailable without the service.
+- **Why:** These are plain session mutations stock clients
+  expose as slash commands; the v2 API has exact endpoints
+  for both (title PATCH verified; location PATCH is
+  silently ignored, so `/cd` cannot reuse it).
+- **Verified:** wire tests for PATCH and fork bodies, a
+  command test for the rename round-trip and the fork
+  pane switch, and a local `opencode serve` probe against
+  a mock provider (title sticks, fork copies history).
