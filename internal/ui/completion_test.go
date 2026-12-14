@@ -178,3 +178,22 @@ func TestCompletionTabPicksSelected(t *testing.T) {
 		t.Fatalf("draft = %q, want first file picked with trailing space", draft)
 	}
 }
+
+func TestEditUnderCompletionMapsToDraft(t *testing.T) {
+	app := testApp()
+	app.model.Files = []string{"src/main.go"}
+	app.model.SetDraft("see @src/ma")
+	if err := app.handle(&tern.Edit{Len: 5, From: 0, To: 3, Text: "Look", Cursor: 4}); err != nil {
+		t.Fatal(err)
+	}
+	if app.model.Draft != "Look @src/ma" {
+		t.Fatalf("before-token edit draft = %q", app.model.Draft)
+	}
+	app.model.SetDraft(app.model.Draft)
+	if err := app.handle(&tern.Edit{Len: 6, From: 6, To: 6, Text: "x", Cursor: 7}); err != nil {
+		t.Fatal(err)
+	}
+	if app.model.Draft != "Look @src/max" {
+		t.Fatalf("after-token edit draft = %q", app.model.Draft)
+	}
+}
