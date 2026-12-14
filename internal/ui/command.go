@@ -173,9 +173,6 @@ func commandCompletions(draft string, server []string) []commandHint {
 			seen[strings.ToLower(name)] = true
 		}
 	}
-	if len(out) > 8 {
-		out = out[:8]
-	}
 	return out
 }
 

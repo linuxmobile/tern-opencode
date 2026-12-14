@@ -72,6 +72,16 @@ func TestCommandCompletions(t *testing.T) {
 	if got := commandCompletions("/usage now", nil); got != nil {
 		t.Fatalf("draft with args completions = %v", got)
 	}
+	all := commandCompletions("/", []string{"init", "poster-redesign"})
+	found := false
+	for _, h := range all {
+		if h.Name == "poster-redesign" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("server command missing from bare-slash completions: %v", all)
+	}
 }
 
 func TestCompactCommand(t *testing.T) {
