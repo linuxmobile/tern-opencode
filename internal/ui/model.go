@@ -171,10 +171,6 @@ type Model struct {
 // MaxDraftLines caps the composer height.
 const MaxDraftLines = 8
 
-// finishStreamingTail clears the streaming flag of the newest
-// streaming entry, recording its finish time. Called whenever a new
-// kind of entry begins, so an earlier reply segment never stays live
-// after tools or thoughts take over.
 // touchEntries marks the transcript dirty (render cache rebuild).
 func (m *Model) touchEntries() {
 	m.entriesSeq++
@@ -190,6 +186,10 @@ func (m *Model) touchEntriesFrom(i int) {
 	}
 }
 
+// finishStreamingTail clears the streaming flag of the newest
+// streaming entry, recording its finish time. Called whenever a new
+// kind of entry begins, so an earlier reply segment never stays live
+// after tools or thoughts take over.
 func (m *Model) finishStreamingTail() {
 	m.touchEntries()
 	for i := len(m.Entries) - 1; i >= 0; i-- {

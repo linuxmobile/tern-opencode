@@ -71,8 +71,10 @@ go vet ./...
   binary; it never imitates it.
 - The `spawn` filter answers from cache only. It never runs processes,
   network, or disk scans: Tern gives it 50 ms per plugin.
-- The companion never reads OpenCode credentials and never writes user's
-  OpenCode config. It talks to `opencode acp`; auth stays OpenCode's.
+- The companion never reads `auth.json` and never writes the user's
+  OpenCode config. It talks to the running service (REST+SSE) with the
+  loopback service password from `service.json` (D19), or to `opencode
+  acp`; auth stays OpenCode's.
 - File access through ACP reverse requests stays inside the workspace roots.
 - Platform scope until further notice: Linux and macOS. Windows falls back
   to the stock TUI.

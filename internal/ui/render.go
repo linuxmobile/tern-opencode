@@ -460,7 +460,7 @@ func toolElement(t *Tool, h handlers, collapsed bool) tern.Element {
 	return tool
 }
 
-// welcomeNode renders the empty-transcript hero: lockup, mode line, starters.
+// welcomeNode renders the empty-transcript hero: lockup and starters.
 func welcomeNode(m *Model, h handlers) tern.Element {
 	version := ""
 	if h.version != "" {

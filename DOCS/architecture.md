@@ -155,8 +155,8 @@ before that Tern retains pending prompts. The empty transcript is a bare
 lockup, meta row, suggestions; see D11). Styling is the manifest
 `styles.css` scoped to `[data-surface='topencode.chat']` plus the small
 program sheet sent at open; no runtime injection beyond that. OSC 7501 reports `working`, `blocked` (with
-`kind=permission|question`), `done`, `error`, `idle`, is probed before
-use, and is cleared on exit. Features declared at connect: `edit`,
+`kind=permission|question`), `done`, `error`, `idle`, and is cleared on
+exit. Features declared at connect: `edit`,
 `undo`, `send`.
 
 **State** (plugin data dir, never user config): per-pane last session id
@@ -197,9 +197,11 @@ hello reply advertises those features.
 
 ## Security
 
-- The companion never reads `auth.json`, never writes OpenCode config, and
-  holds no credentials; `opencode acp` authenticates with the user's own
-  stored login, and sign-in happens through OpenCode's own flow.
+- The companion never reads `auth.json` and never writes OpenCode config.
+  Against the running service it authenticates with the loopback service
+  password from `service.json` (D19) and holds no other credentials;
+  `opencode acp` authenticates with the user's own stored login, and
+  sign-in happens through OpenCode's own flow.
 - Reverse `fs/read_text_file` / `fs/write_text_file` are confined to the
   session cwd and additional directories (canonicalized, symlink-resolved),
   regular files only, size-capped. Everything else returns method-not-found.

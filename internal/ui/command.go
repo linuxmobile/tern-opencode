@@ -20,7 +20,7 @@ import (
 // localCommands are the slash commands the surface handles itself.
 var localCommands = []string{
 	"help", "usage", "context", "compact", "diff", "export", "copy", "link",
-	"clear", "new", "fork", "rename", "undo", "btw", "cd", "open", "mcp", "connect", "login", "feedback", "terminal", "resume", "continue", "model", "effort", "mode", "agent", "reload", "exit", "quit",
+	"clear", "new", "fork", "rename", "undo", "btw", "cd", "open", "mcp", "connect", "login", "feedback", "terminal", "resume", "continue", "model", "effort", "mode", "agent", "reload", "skills", "exit", "quit",
 }
 
 // builtinServerCommands are server-defined command templates the
@@ -57,6 +57,7 @@ var commandHelp = map[string]string{
 	"mode":     "show or set the mode (build/plan)",
 	"agent":    "switch to the next agent (or name one)",
 	"reload":   "reload agents, commands, skills and files",
+	"skills":   "list the skills available here",
 	"exit":     "quit",
 	"quit":     "quit",
 }
@@ -302,10 +303,28 @@ func (a *App) runLocal(name, args string) error {
 		}
 	case "reload":
 		a.reloadConfig()
+	case "skills":
+		a.showSkills()
 	case "shell":
 		a.runShell(args)
 	}
 	return nil
+}
+
+// showSkills lists the skills discoverable in this workspace.
+func (a *App) showSkills() {
+	a.mu.Lock()
+	skills := append([]skillEntry{}, a.model.Skills...)
+	a.mu.Unlock()
+	if len(skills) == 0 {
+		a.notice("No skills found in this workspace.")
+		return
+	}
+	var b strings.Builder
+	for _, sk := range skills {
+		fmt.Fprintf(&b, "/%s  %s\n", sk.ID, sk.Desc)
+	}
+	a.commandCard("/skills", strings.TrimRight(b.String(), "\n"))
 }
 
 func (a *App) commandCard(title, text string) {

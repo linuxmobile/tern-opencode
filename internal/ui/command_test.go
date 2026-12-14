@@ -808,3 +808,21 @@ func TestReconnectResyncIgnoresBusySession(t *testing.T) {
 		t.Fatal("a busy session must stay prompting")
 	}
 }
+
+func TestSkillsCommandListsSkills(t *testing.T) {
+	app := testApp()
+	app.model.Skills = []skillEntry{{ID: "react", Desc: "React best practices"}}
+	if err := app.runLocal("skills", ""); err != nil {
+		t.Fatal(err)
+	}
+	var card *Entry
+	for i := len(app.model.Entries) - 1; i >= 0; i-- {
+		if app.model.Entries[i].Kind == EntryCommand {
+			card = &app.model.Entries[i]
+			break
+		}
+	}
+	if card == nil || !strings.Contains(card.Text, "/react") || !strings.Contains(card.Text, "React best practices") {
+		t.Fatalf("card = %+v", card)
+	}
+}

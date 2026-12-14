@@ -2874,6 +2874,7 @@ func (a *App) finishPrompt(notice string) {
 	if isErrorNotice(notice) {
 		a.reportState("error", "", notice)
 	} else {
+		a.reportState("done", "", "")
 		a.reportComputed()
 	}
 	a.render()
