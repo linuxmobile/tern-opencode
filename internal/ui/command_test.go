@@ -826,3 +826,54 @@ func TestSkillsCommandListsSkills(t *testing.T) {
 		t.Fatalf("card = %+v", card)
 	}
 }
+
+func TestPumpQueueWaitsForIdle(t *testing.T) {
+	var mu sync.Mutex
+	polls := 0
+	posted := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/session/"):
+			mu.Lock()
+			polls++
+			n := polls
+			mu.Unlock()
+			if n <= 3 {
+				_, _ = io.WriteString(w, `{"data":{"id":"ses_1","time":{"busy":30,"idle":20}}}`)
+			} else {
+				_, _ = io.WriteString(w, `{"data":{"id":"ses_1","time":{"busy":10,"idle":20}}}`)
+			}
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/prompt"):
+			select {
+			case posted <- r.URL.Path:
+			default:
+			}
+			_, _ = io.WriteString(w, `{"data":{}}`)
+		default:
+			_, _ = io.WriteString(w, `{"data":{}}`)
+		}
+	}))
+	defer srv.Close()
+
+	app := testApp()
+	app.svcMode = true
+	app.svc = &server.Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	app.setSession("ses_1")
+	app.queue = []queuedPrompt{{text: "next", entryID: "queued-1"}}
+	app.pumpQueue("ses_1")
+
+	select {
+	case p := <-posted:
+		t.Fatalf("prompt sent while busy: %s", p)
+	case <-time.After(100 * time.Millisecond):
+	}
+	select {
+	case p := <-posted:
+		if p != "/api/session/ses_1/prompt" {
+			t.Fatalf("posted %s", p)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("queued prompt never sent after the session went idle")
+	}
+}

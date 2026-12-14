@@ -133,6 +133,7 @@ type App struct {
 	compDismiss   string
 	queue         []queuedPrompt
 	queueSeq      int
+	pumping       bool
 	loadMu        sync.Mutex
 	compMounted   bool
 	compKind      string
@@ -2878,21 +2879,7 @@ func (a *App) finishPrompt(notice string) {
 	if notice != "" {
 		a.model.AddNotice(notice)
 	}
-	var next []acp.Block
-	var nextCmd, nextCmdArgs string
-	hasNext := false
-	if len(a.queue) > 0 {
-		q := a.queue[0]
-		a.queue = a.queue[1:]
-		if !hasEntryID(a.model.Entries, q.entryID) {
-			a.model.AddUser(q.text, q.atts)
-		}
-		a.model.Working = true
-		a.prompting = true
-		next = q.blocks
-		nextCmd, nextCmdArgs = q.command, q.args
-		hasNext = true
-	}
+	sid := a.getSession()
 	a.mu.Unlock()
 	if isErrorNotice(notice) {
 		a.reportState("error", "", notice)
@@ -2903,13 +2890,72 @@ func (a *App) finishPrompt(notice string) {
 	a.render()
 	a.refreshBaseline()
 	go a.loadFiles()
-	if hasNext {
-		if nextCmd != "" {
-			go a.runCommandSvc(nextCmd, nextCmdArgs, next)
-		} else {
-			go a.runPrompt(next)
-		}
+	a.pumpQueue(sid)
+}
+
+// pumpQueue sends the next queued prompt once the session is idle. It
+// runs off the event goroutine and never re-arms prompting until it
+// actually sends, so a duplicate terminal event cannot drain two.
+func (a *App) pumpQueue(sid string) {
+	a.mu.Lock()
+	if a.pumping || len(a.queue) == 0 || a.prompting {
+		a.mu.Unlock()
+		return
 	}
+	svc := a.svc
+	a.pumping = true
+	a.mu.Unlock()
+	send := func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if len(a.queue) == 0 || a.prompting {
+			return false
+		}
+		q := a.queue[0]
+		a.queue = a.queue[1:]
+		if !hasEntryID(a.model.Entries, q.entryID) {
+			a.model.AddUser(q.text, q.atts)
+		}
+		a.model.Working = true
+		a.prompting = true
+		go func() {
+			if q.command != "" {
+				a.runCommandSvc(q.command, q.args, q.blocks)
+			} else {
+				a.runPrompt(q.blocks)
+			}
+		}()
+		return true
+	}
+	if sid == "" || svc == nil {
+		sent := send()
+		a.mu.Lock()
+		a.pumping = false
+		a.mu.Unlock()
+		if sent {
+			a.render()
+		}
+		return
+	}
+	go func() {
+		defer func() {
+			a.mu.Lock()
+			a.pumping = false
+			a.mu.Unlock()
+		}()
+		for i := 0; i < 20; i++ {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			sess, err := svc.GetSession(ctx, sid)
+			cancel()
+			if err != nil || !sess.Busy() {
+				break
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+		if send() {
+			a.render()
+		}
+	}()
 }
 
 // sessionDBPath locates OpenCode's session database file.
