@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -910,4 +911,44 @@ func TestReconnectRefetchesPendingRequests(t *testing.T) {
 	app.mu.Lock()
 	defer app.mu.Unlock()
 	t.Fatalf("approvals=%d questions=%d after resync", len(app.approvals), len(app.questions))
+}
+
+func TestEnsureSessionCreatesOnce(t *testing.T) {
+	var mu sync.Mutex
+	creates := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/session" {
+			mu.Lock()
+			creates++
+			mu.Unlock()
+			time.Sleep(50 * time.Millisecond)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":{"id":"ses_1"}}`)
+	}))
+	defer srv.Close()
+
+	app := testApp()
+	app.svcMode = true
+	app.svc = &server.Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	app.cwd = t.TempDir()
+
+	var wg sync.WaitGroup
+	ids := make([]string, 2)
+	for i := range ids {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			ids[i], _ = app.ensureSession(context.Background(), nil)
+		}(i)
+	}
+	wg.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	if creates != 1 {
+		t.Fatalf("session created %d times", creates)
+	}
+	if ids[0] != "ses_1" || ids[1] != "ses_1" {
+		t.Fatalf("ids = %v", ids)
+	}
 }

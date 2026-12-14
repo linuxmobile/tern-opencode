@@ -91,7 +91,7 @@ type App struct {
 
 	mu              sync.Mutex
 	clientMu        sync.Mutex
-	sessionMu       sync.Mutex
+	sessionBoot     *sessionBoot
 	writerMu        sync.Mutex
 	reportMu        sync.Mutex
 	lastReport      string
@@ -623,7 +623,7 @@ func (a *App) skillsCopy() []skillEntry {
 }
 
 // ensureSessionSvc creates the pane's session on the service.
-// Caller holds sessionMu.
+// Caller owns the session boot.
 func (a *App) ensureSessionSvc(ctx context.Context) (string, error) {
 	sess, err := a.svc.CreateSession(ctx, a.cwd)
 	if err != nil {
@@ -706,14 +706,46 @@ func (a *App) attachService(ctx context.Context) {
 
 // ensureSession returns the current session, creating one when absent.
 func (a *App) ensureSession(ctx context.Context, client *acp.Client) (string, error) {
-	a.sessionMu.Lock()
-	defer a.sessionMu.Unlock()
+	a.mu.Lock()
 	if sid := a.getSession(); sid != "" {
+		a.mu.Unlock()
 		return sid, nil
 	}
-	if a.svcMode {
-		return a.ensureSessionSvc(ctx)
+	if boot := a.sessionBoot; boot != nil {
+		a.mu.Unlock()
+		select {
+		case <-boot.done:
+			return boot.id, boot.err
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
 	}
+	boot := &sessionBoot{done: make(chan struct{})}
+	a.sessionBoot = boot
+	a.mu.Unlock()
+	var sid string
+	var err error
+	if a.svcMode {
+		sid, err = a.ensureSessionSvc(ctx)
+	} else {
+		sid, err = a.ensureSessionACP(ctx, client)
+	}
+	a.mu.Lock()
+	boot.id, boot.err = sid, err
+	a.sessionBoot = nil
+	close(boot.done)
+	a.mu.Unlock()
+	return sid, err
+}
+
+// sessionBoot is one in-flight session creation other callers wait on.
+type sessionBoot struct {
+	done chan struct{}
+	id   string
+	err  error
+}
+
+func (a *App) ensureSessionACP(ctx context.Context, client *acp.Client) (string, error) {
 	debugf("prompt: session/new")
 	sid, opts, err := client.NewSession(ctx, a.cwd, nil)
 	if err != nil {
