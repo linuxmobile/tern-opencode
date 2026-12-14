@@ -207,13 +207,19 @@ func (m *Model) finishStreamingTail() {
 	}
 }
 
-// AppendChunk adds streamed text to the last entry of kind, starting one if
-// the last entry is not that kind.
+// AppendChunk adds streamed text to the entry of kind and id, starting
+// one if none exists. Entries appended since (notices, queued prompts,
+// shell cards) stay after it, so one reply never splits in two.
 func (m *Model) AppendChunk(kind, id, text string) {
-	if n := len(m.Entries); n > 0 && m.Entries[n-1].Kind == kind && m.Entries[n-1].ID == id {
-		m.touchEntriesFrom(n - 1)
-		m.Entries[n-1].Text += text
-		m.Entries[n-1].Streaming = true
+	for i := len(m.Entries) - 1; i >= 0; i-- {
+		e := &m.Entries[i]
+		if e.Kind != kind || e.ID != id {
+			continue
+		}
+		m.touchEntriesFrom(i)
+		e.Text += text
+		e.Streaming = true
+		e.FinishedMs = 0
 		return
 	}
 	m.finishStreamingTail()
@@ -225,6 +231,13 @@ func (m *Model) AddUser(text string, atts []entryAttachment) {
 	m.touchEntries()
 	m.finishStreamingTail()
 	m.Entries = append(m.Entries, Entry{Kind: EntryUser, Text: text, Attachments: atts})
+}
+
+// AddQueuedUser adds the bubble of a prompt queued behind a running turn
+// without ending the reply it was queued behind.
+func (m *Model) AddQueuedUser(text string, atts []entryAttachment, id string) {
+	m.touchEntries()
+	m.Entries = append(m.Entries, Entry{Kind: EntryUser, ID: id, Text: text, Attachments: atts})
 }
 
 // AddNotice adds a notice line.

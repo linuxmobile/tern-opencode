@@ -205,3 +205,19 @@ func TestComposerPartMarkers(t *testing.T) {
 		t.Fatalf("ask composer props = %v", asking.Props)
 	}
 }
+
+func TestQueuedPromptDoesNotEndStreamingReply(t *testing.T) {
+	m := &Model{}
+	m.AppendChunk(EntryReply, "r1", "one ")
+	m.AddQueuedUser("next", nil, "queued-1")
+	m.AppendChunk(EntryReply, "r1", "two")
+	if len(m.Entries) != 2 {
+		t.Fatalf("entries = %+v", m.Entries)
+	}
+	if m.Entries[0].Text != "one two" || !m.Entries[0].Streaming {
+		t.Fatalf("reply = %+v", m.Entries[0])
+	}
+	if m.Entries[1].Kind != EntryUser || m.Entries[1].ID != "queued-1" {
+		t.Fatalf("user = %+v", m.Entries[1])
+	}
+}

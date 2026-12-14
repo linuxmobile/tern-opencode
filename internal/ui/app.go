@@ -2436,8 +2436,7 @@ func (a *App) submit() error {
 		a.queueSeq++
 		q := queuedPrompt{text: text, blocks: blocks, atts: atts, command: cmdName, args: cmdArgs, entryID: fmt.Sprintf("queued-%d", a.queueSeq)}
 		a.queue = append(a.queue, q)
-		a.model.AddUser(text, atts)
-		a.model.Entries[len(a.model.Entries)-1].ID = q.entryID
+		a.model.AddQueuedUser(text, atts, q.entryID)
 		a.mu.Unlock()
 		a.render()
 		return nil
