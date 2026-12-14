@@ -292,6 +292,9 @@ if not IS_IOS then
 				spec.env[k] = nil
 			end
 		end
+		if basePath == "" then
+			basePath = INHERITED_PATH
+		end
 		if basePath ~= "" then
 			local already = false
 			for _, entry in splitPath(basePath) do

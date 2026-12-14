@@ -39,9 +39,11 @@ Luau host half (daemon)          Luau window half (per window)
 - **Spawn filter (≤50 ms, cache only).** When the build is ready and
   `TOPENCODE_NO_SHIM` is not `1`, prepend `shims/` (and `bin/`) to the
   pane's `PATH` env and inject `TOPENCODE_DATA_DIR`, `TOPENCODE_BIN`,
-  `TOPENCODE_OPENCODE_BIN`. On POSIX only mutate `PATH` when Tern passed
-  one explicitly; never clobber what a login shell builds. The filter does
-  no process, network, or disk work — all lookups happen in timers.
+  `TOPENCODE_OPENCODE_BIN`. The spawn env carries no `PATH` (the pane's
+  base environment is the login environment, which a plugin cannot see),
+  so the shim is prepended to the daemon's `PATH` as the only reachable
+  base; without it the shim never runs. The filter does no process,
+  network, or disk work — all lookups happen in timers.
 - **Reopen filter.** When Tern reopens a pane whose line was our shim,
   return the relaunch command so the restored pane resumes its session
   (`topencode --session <id>` from the companion's per-pane state file).
