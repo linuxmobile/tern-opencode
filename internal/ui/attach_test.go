@@ -411,3 +411,20 @@ func TestCollectAttachmentsConfinesTokens(t *testing.T) {
 		t.Fatalf("inside file: blocks=%d atts=%d", len(blocks), len(atts))
 	}
 }
+
+func TestPickFilePushesUndo(t *testing.T) {
+	app := testApp()
+	app.model.Files = []string{"a.go"}
+	app.model.SetDraft("@a")
+	before := app.model.Draft
+	app.pickFile("a.go")
+	if len(app.undoStack) != 1 {
+		t.Fatalf("undo stack = %d, want 1", len(app.undoStack))
+	}
+	if app.model.Draft != "@a.go " {
+		t.Fatalf("draft = %q", app.model.Draft)
+	}
+	if app.undoStack[0].text != before {
+		t.Fatalf("undo draft = %q, want %q", app.undoStack[0].text, before)
+	}
+}

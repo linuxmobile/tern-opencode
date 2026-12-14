@@ -367,6 +367,7 @@ func (a *App) pickFile(path string) {
 		return
 	}
 	a.plusOpen = false
+	a.pushUndoLocked()
 	runes := []rune(a.model.Draft)
 	cursor := a.model.Cursor
 	if cursor > len(runes) {
