@@ -108,28 +108,30 @@ func listWorkspaceFiles(cwd string) []string {
 }
 
 // loadFiles refreshes the @ completion file list in the background.
+// The newest call wins: a scan for an older cwd is discarded.
 func (a *App) loadFiles() {
 	a.mu.Lock()
-	if a.filesLoading {
+	a.filesSeq++
+	seq := a.filesSeq
+	cwd := a.cwd
+	a.mu.Unlock()
+	files := listWorkspaceFiles(cwd)
+	a.mu.Lock()
+	if seq != a.filesSeq {
 		a.mu.Unlock()
 		return
 	}
-	a.filesLoading = true
-	a.mu.Unlock()
-	files := listWorkspaceFiles(a.cwd)
-	a.mu.Lock()
 	a.model.Files = files
 	known := map[string]bool{}
 	for _, sk := range a.model.Skills {
 		known[sk.ID] = true
 	}
-	for _, sk := range scanSkills(files, a.cwd) {
+	for _, sk := range scanSkills(files, cwd) {
 		if !known[sk.ID] {
 			a.model.Skills = append(a.model.Skills, sk)
 			known[sk.ID] = true
 		}
 	}
-	a.filesLoading = false
 	a.mu.Unlock()
 	a.render()
 	debugf("files: %d listed", len(files))

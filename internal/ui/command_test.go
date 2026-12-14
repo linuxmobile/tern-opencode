@@ -713,3 +713,28 @@ func TestTailBufferKeepsTail(t *testing.T) {
 		t.Fatalf("tail len = %d", len(s))
 	}
 }
+
+func TestChangeDirResetsWorkspaceState(t *testing.T) {
+	app := testApp()
+	app.cwd = t.TempDir()
+	next := t.TempDir()
+	app.model.Entries = []Entry{{Kind: EntryUser, Text: "x"}}
+	app.model.Skills = []skillEntry{{ID: "s"}}
+	app.catalogDone = true
+	if err := app.runLocal("cd", next); err != nil {
+		t.Fatal(err)
+	}
+	app.mu.Lock()
+	gotCwd, done := app.cwd, app.catalogDone
+	users := 0
+	for _, e := range app.model.Entries {
+		if e.Kind == EntryUser {
+			users++
+		}
+	}
+	skills := len(app.model.Skills)
+	app.mu.Unlock()
+	if gotCwd != next || done || users != 0 || skills != 0 {
+		t.Fatalf("cwd=%s catalogDone=%v users=%d skills=%d", gotCwd, done, users, skills)
+	}
+}

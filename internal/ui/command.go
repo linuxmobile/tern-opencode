@@ -831,8 +831,11 @@ func (a *App) changeDir(args string) {
 	a.model.ContextUsed = 0
 	a.model.ContextSize = 0
 	a.model.Cost = 0
+	a.model.Skills = nil
+	a.catalogDone = false
 	a.mu.Unlock()
 	a.reportCwd()
+	go a.loadCatalog()
 	go a.loadFiles()
 	a.render()
 	a.notice("Switched to " + path + " — fresh session there; the old one stays resumable via /resume.")

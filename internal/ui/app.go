@@ -86,7 +86,7 @@ type App struct {
 	cwd          string
 	pending      []stagedAttachment
 	pasteSeq     int
-	filesLoading bool
+	filesSeq     int
 
 	mu              sync.Mutex
 	clientMu        sync.Mutex
