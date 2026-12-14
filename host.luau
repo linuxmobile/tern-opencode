@@ -123,8 +123,24 @@ local function publish(state: string, text: string)
 	pcall(tern.chrome.refresh)
 end
 
+local function goToolchainVersion(): string
+	local goBin = locateGo()
+	if goBin == nil then
+		return "no-go"
+	end
+	local goroot = string.match(goBin, "^(.*)[/\\]bin[/\\]go$") or ""
+	if goroot == "" then
+		return "unknown"
+	end
+	local ok, raw = pcall(tern.fs.read, goroot .. "/VERSION", 4096)
+	if ok and type(raw) == "string" then
+		return (string.match(raw, "^([^\r\n]+)") or raw)
+	end
+	return "unknown"
+end
+
 local function sourceStamp(): string
-	local parts: { string } = { tern.runtime.os, pluginVersion() }
+	local parts: { string } = { tern.runtime.os, pluginVersion(), goToolchainVersion() }
 	local files = { "plugin.toml", "go.mod", "go.sum" }
 	local ok, names = pcall(tern.fs.list, tern.plugin.dir .. "/cmd/topencode")
 	if ok then

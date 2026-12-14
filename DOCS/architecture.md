@@ -26,8 +26,9 @@ Luau host half (daemon)          Luau window half (per window)
   `tern.plugin.data/bin/topencode` (`go build -trimpath`, version injected
   from `plugin.toml`), then installs `shims/opencode` as a symlink to it
   (POSIX) and records a stamp: SHA-256 over `plugin.toml`, `go.mod`,
-  `go.sum`, all non-test `.go` files, OS/arch, and the Go toolchain version
-  (tagy's stamp omits the toolchain; ours includes it). Stamp match and
+  `go.sum`, all non-test `.go` files, the OS, and the Go toolchain version
+  read from `GOROOT/VERSION` (tagy's stamp omits the toolchain; ours
+  includes it; the SDK exposes no CPU architecture). Stamp match and
   both files present means ready, no build. Build state is published to
   `tern.kv` key `build_state` for the window half.
 - **Locate binaries without scanning in the hot path.** The real `opencode`
