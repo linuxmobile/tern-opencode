@@ -705,6 +705,9 @@ func freezeNode(el tern.Element) tern.Element {
 // when the transcript cache is, and only from the first dirty entry on.
 func frozenTranscript(m *Model, h handlers) []tern.Element {
 	nodes := transcript(m, h)
+	if len(m.Entries) == 0 {
+		return nodes
+	}
 	if m.frozenCache != nil && m.frozenSeq == m.transcriptSeq {
 		return m.frozenCache
 	}

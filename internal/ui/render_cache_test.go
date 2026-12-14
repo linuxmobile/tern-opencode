@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stencil-hq/tern-sdk/go/tern"
+	"github.com/stencil-hq/tern-sdk/go/tern/ui"
 )
 
 func renderOps(t *testing.T, m *Model) []tern.Op {
@@ -60,5 +61,23 @@ func TestIncrementalTranscriptMatchesFull(t *testing.T) {
 	m.FinishStreaming()
 	if got, want := renderOps(t, m), renderOps(t, freshModel(m)); !reflect.DeepEqual(got, want) {
 		t.Fatal("after finish incremental diverges")
+	}
+}
+
+func TestClearDropsTranscript(t *testing.T) {
+	app := testApp()
+	app.model.AddUser("hi", nil)
+	if nodes := frozenTranscript(&app.model, handlers{}); len(nodes) != 1 {
+		t.Fatalf("warm nodes = %d", len(nodes))
+	}
+	if err := app.runLocal("clear", ""); err != nil {
+		t.Fatal(err)
+	}
+	nodes := frozenTranscript(&app.model, handlers{})
+	if len(nodes) != 1 {
+		t.Fatalf("after /clear nodes = %d, want the welcome node only", len(nodes))
+	}
+	if _, ok := nodes[0].(ui.Card); !ok {
+		t.Fatalf("after /clear first node = %T, want the welcome card", nodes[0])
 	}
 }

@@ -210,6 +210,7 @@ func (a *App) runLocal(name, args string) error {
 	case "clear":
 		a.mu.Lock()
 		a.model.Entries = nil
+		a.model.touchEntries()
 		a.mu.Unlock()
 		a.render()
 	case "new":
@@ -218,6 +219,7 @@ func (a *App) runLocal(name, args string) error {
 		a.pendingModel, a.pendingMode, a.pendingEffort = a.model.Model, a.model.Mode, a.model.Effort
 		a.sessionConfig = false
 		a.model.Entries = nil
+		a.model.touchEntries()
 		a.model.Title = ""
 		a.model.ContextUsed = 0
 		a.model.ContextSize = 0
@@ -792,6 +794,7 @@ func (a *App) changeDir(args string) {
 	a.pendingModel, a.pendingMode, a.pendingEffort = a.model.Model, a.model.Mode, a.model.Effort
 	a.sessionConfig = false
 	a.model.Entries = nil
+	a.model.touchEntries()
 	a.model.Title = ""
 	a.model.ContextUsed = 0
 	a.model.ContextSize = 0
