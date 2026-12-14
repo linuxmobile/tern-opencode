@@ -466,6 +466,7 @@ func (a *App) joinService(c *opserver.Client, own *exec.Cmd) {
 func (a *App) startServiceLoops(ctx context.Context) {
 	a.attachService(ctx)
 	go a.subscribeEvents(ctx, a.svc)
+	go a.watchChildSessions(ctx)
 	a.render()
 }
 
@@ -2507,6 +2508,64 @@ func (a *App) runPromptSvc(blocks []acp.Block) {
 	go a.watchPromptDone(ctx, sid)
 }
 
+// watchChildSessions reconciles ChildRunning flags against live
+// session statuses while any subagent child is still running. A
+// subagent tool completes in the parent as soon as its child is
+// backgrounded (metadata status "running"); the child session
+// keeps working after that, which is what the tray must show.
+func (a *App) watchChildSessions(ctx context.Context) {
+	if a.svc == nil {
+		return
+	}
+	ticker := time.NewTicker(3 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		a.mu.Lock()
+		running := false
+		for _, e := range a.model.Entries {
+			if e.Kind == EntryTool && e.Tool != nil && e.Tool.ChildRunning {
+				running = true
+				break
+			}
+		}
+		a.mu.Unlock()
+		if !running {
+			continue
+		}
+		ids := []string{}
+		a.mu.Lock()
+		for _, e := range a.model.Entries {
+			if e.Kind == EntryTool && e.Tool != nil && e.Tool.ChildRunning && e.Tool.ChildID != "" {
+				ids = append(ids, e.Tool.ChildID)
+			}
+		}
+		a.mu.Unlock()
+		idle := map[string]bool{}
+		for _, id := range ids {
+			if sess, err := a.svc.GetSession(ctx, id); err == nil && !sess.Busy() {
+				idle[id] = true
+			}
+		}
+		changed := false
+		a.mu.Lock()
+		for _, e := range a.model.Entries {
+			if e.Kind == EntryTool && e.Tool != nil && e.Tool.ChildRunning && idle[e.Tool.ChildID] {
+				e.Tool.ChildRunning = false
+				changed = true
+			}
+		}
+		a.mu.Unlock()
+		if changed {
+			a.render()
+		}
+	}
+}
+
 // watchPromptDone finishes a local turn if its completion event was
 // missed (SSE drop): poll session status until not busy.
 func (a *App) watchPromptDone(ctx context.Context, sid string) {
@@ -2521,11 +2580,11 @@ func (a *App) watchPromptDone(ctx context.Context, sid string) {
 		if !a.isPrompting() {
 			return
 		}
-		statuses, err := a.svc.SessionStatuses(ctx)
+		sess, err := a.svc.GetSession(ctx, sid)
 		if err != nil {
 			continue
 		}
-		if !statuses[sid] {
+		if !sess.Busy() {
 			a.mu.Lock()
 			notice := a.svcUsageNoticeLocked()
 			a.mu.Unlock()

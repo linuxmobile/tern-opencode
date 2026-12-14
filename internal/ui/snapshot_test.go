@@ -60,6 +60,30 @@ func TestBuildSnapshot(t *testing.T) {
 	}
 }
 
+func TestBuildSnapshotSubagentChildRunning(t *testing.T) {
+	raw := `[
+	 {"id":"msg_u1","time":{"created":100},"type":"user","text":"Audit both halves."},
+	 {"id":"msg_a1","time":{"created":200,"completed":300},"type":"assistant","agent":"build","model":{"id":"m1","providerID":"p1"},"content":[
+	   {"type":"tool","id":"call_s","name":"subagent","state":{"status":"completed","input":{"agent":"explore","description":"Audit app/render","prompt":"audit"},"metadata":{"sessionID":"ses_kid","status":"running"}},"time":{"created":210,"completed":250}}
+	 ]}
+	]`
+	var msgs []server.Message
+	if err := json.Unmarshal([]byte(raw), &msgs); err != nil {
+		t.Fatal(err)
+	}
+	m := &Model{Dir: "/ws"}
+	buildSnapshot(m, msgs)
+	var tool *Tool
+	for _, e := range m.Entries {
+		if e.Tool != nil {
+			tool = e.Tool
+		}
+	}
+	if tool == nil || tool.ChildID != "ses_kid" || !tool.ChildRunning {
+		t.Fatalf("tool = %+v, want child ses_kid still running", tool)
+	}
+}
+
 func TestBuildSnapshotUserFiles(t *testing.T) {
 	raw := `[
 	 {"id":"msg_u1","time":{"created":100},"type":"user","text":"@pasted-image-1.png hi","files":[

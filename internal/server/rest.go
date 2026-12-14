@@ -46,7 +46,15 @@ type Session struct {
 	Time struct {
 		Created int64 `json:"created"`
 		Updated int64 `json:"updated"`
+		Busy    int64 `json:"busy"`
+		Idle    int64 `json:"idle"`
 	} `json:"time"`
+}
+
+// Busy reports whether the session currently has a running turn:
+// its last busy timestamp is newer than its last idle one.
+func (s *Session) Busy() bool {
+	return s.Time.Busy > 0 && s.Time.Busy > s.Time.Idle
 }
 
 // TokenUsage is a session's cumulative token accounting.
@@ -326,25 +334,6 @@ func (c *Client) Command(ctx context.Context, id, name, text string, files []Pro
 		body["skills"] = promptSkills(skills)
 	}
 	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/command", body, nil)
-}
-
-// SessionStatuses returns per-session busy flags from
-// /api/session/status (absent or idle means not busy).
-func (c *Client) SessionStatuses(ctx context.Context) (map[string]bool, error) {
-	var resp struct {
-		Data map[string]struct {
-			Type   string `json:"type"`
-			Status string `json:"status"`
-		} `json:"data"`
-	}
-	if err := c.getJSON(ctx, "/api/session/status", &resp); err != nil {
-		return nil, err
-	}
-	out := make(map[string]bool, len(resp.Data))
-	for id, st := range resp.Data {
-		out[id] = st.Type == "busy" || st.Status == "busy"
-	}
-	return out, nil
 }
 
 // Interrupt aborts the session's running turn.

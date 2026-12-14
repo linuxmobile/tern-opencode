@@ -32,6 +32,30 @@ func TestTrayCards(t *testing.T) {
 	}
 }
 
+func TestTrayCardChildRunning(t *testing.T) {
+	// A subagent tool completes in the parent the moment its child
+	// is backgrounded; while the child session runs, the card must
+	// stay running (and the tray unquiet) instead of reading done.
+	m := &Model{Entries: []Entry{
+		{Kind: EntryTool, Tool: &Tool{ID: "c1", Name: "subagent", Status: "completed", ChildID: "ses_kid", ChildRunning: true, Intent: "Audit app/render", Output: "To send it follow-ups or change its instructions while it runs, use agent steer."}},
+	}}
+	cards := trayCards(m)
+	if len(cards) != 1 || cards[0].Status != "running" || cards[0].Ref != "ses_kid" {
+		t.Fatalf("cards = %+v, want one running card for ses_kid", cards)
+	}
+	if cards[0].Name != "Audit app/render" || cards[0].Line != "" {
+		t.Fatalf("card face = %+v, want description as name and no boilerplate line", cards[0])
+	}
+	if trayQuiet(cards) {
+		t.Fatal("tray quiet while a child session is running")
+	}
+	m.Entries[0].Tool.ChildRunning = false
+	cards = trayCards(m)
+	if cards[0].Status != "done" || !trayQuiet(cards) {
+		t.Fatalf("after child idle: cards = %+v, want done+quiet", cards)
+	}
+}
+
 func TestTrayOpenUnknownRef(t *testing.T) {
 	app := testApp()
 	app.trayOpen("ses_nope")

@@ -46,6 +46,9 @@ func trayCards(m *Model) []trayCard {
 		case "failed":
 			status = "failed"
 		}
+		if t.ChildRunning && status != "failed" {
+			status = "running"
+		}
 		ref := t.ChildID
 		if ref == "" {
 			ref = t.ID
@@ -55,9 +58,12 @@ func trayCards(m *Model) []trayCard {
 			name = t.Title
 		}
 		if name == "" {
+			name = t.Intent
+		}
+		if name == "" {
 			name = t.Name
 		}
-		line := lastNonEmptyLine(t.Output)
+		line := toolOutputLine(t.Output)
 		if line == "" {
 			line = t.Title
 		}
@@ -72,14 +78,36 @@ func trayCards(m *Model) []trayCard {
 	return out
 }
 
-func lastNonEmptyLine(s string) string {
+// toolOutputLine returns the last meaningful output line,
+// skipping the background notice upstream sends as a subagent
+// tool's result — instructions to the parent model, not work
+// the subagent did.
+func toolOutputLine(s string) string {
 	lines := strings.Split(s, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
-		if strings.TrimSpace(lines[i]) != "" {
-			return strings.TrimSpace(lines[i])
+		line := strings.TrimSpace(lines[i])
+		if line == "" || isBackgroundNotice(line) {
+			continue
 		}
+		return line
 	}
 	return ""
+}
+
+// isBackgroundNotice reports whether a line belongs to the
+// background-subagent notice appended to subagent tool results.
+func isBackgroundNotice(line string) bool {
+	for _, prefix := range []string{
+		"The subagent is working in the background",
+		"DO NOT sleep, poll",
+		"Work on non-overlapping tasks",
+		"To send it follow-ups",
+	} {
+		if strings.HasPrefix(line, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // trayQuiet reports whether no card is queued, running or failed.

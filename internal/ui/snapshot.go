@@ -172,6 +172,7 @@ func (m *Model) addSnapshotTool(msg server.Message, part server.Part) {
 	var meta struct {
 		Exit      int    `json:"exit"`
 		SessionID string `json:"sessionID"`
+		Status    string `json:"status"`
 		Title     string `json:"title"`
 		Files     []struct {
 			File   string `json:"file"`
@@ -188,6 +189,7 @@ func (m *Model) addSnapshotTool(msg server.Message, part server.Part) {
 	}
 	if meta.SessionID != "" {
 		tool.ChildID = meta.SessionID
+		tool.ChildRunning = meta.Status == "running"
 	}
 	if meta.Title != "" {
 		tool.Title = meta.Title

@@ -273,3 +273,23 @@ func TestCompact(t *testing.T) {
 		t.Fatalf("compact body = %q", gotBody)
 	}
 }
+
+func TestSessionBusy(t *testing.T) {
+	cases := []struct {
+		busy, idle int64
+		want       bool
+	}{
+		{0, 0, false},
+		{100, 0, true},
+		{100, 50, true},
+		{100, 200, false},
+		{100, 100, false},
+	}
+	for _, tc := range cases {
+		s := &Session{}
+		s.Time.Busy, s.Time.Idle = tc.busy, tc.idle
+		if got := s.Busy(); got != tc.want {
+			t.Fatalf("Busy(busy=%d idle=%d) = %v, want %v", tc.busy, tc.idle, got, tc.want)
+		}
+	}
+}

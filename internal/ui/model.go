@@ -54,16 +54,17 @@ type Tool struct {
 	// InputContent is a write tool's full new content, kept so a
 	// created file can render its added-lines diff without disk.
 	InputContent string
-	Exit       int
-	HasExit    bool
-	Awaiting   bool
-	AskOptions []ApprovalOption
-	Approved   string
-	ChildID    string
-	ChildTitle string
-	StartedMs  int64
-	TookMs     int64
-	sawOpen    bool
+	Exit         int
+	HasExit      bool
+	Awaiting     bool
+	AskOptions   []ApprovalOption
+	Approved     string
+	ChildID      string
+	ChildTitle   string
+	ChildRunning bool
+	StartedMs    int64
+	TookMs       int64
+	sawOpen      bool
 }
 
 // Choice is one option of a question.
@@ -134,29 +135,29 @@ type skillEntry struct {
 
 // Model is the whole chat state the surface renders.
 type Model struct {
-	Dir         string
-	Title       string
-	ModelOpts   []configChoice
-	ModeOpts    []configChoice
-	EffortOpts  []configChoice
-	Draft       string
-	Cursor      int
-	Entries     []Entry
+	Dir        string
+	Title      string
+	ModelOpts  []configChoice
+	ModeOpts   []configChoice
+	EffortOpts []configChoice
+	Draft      string
+	Cursor     int
+	Entries    []Entry
 	// entriesSeq bumps on every transcript mutation; the render
 	// cache keys on it so keystroke frames skip rebuilding nodes.
 	entriesSeq      uint64
 	transcriptCache []tern.Element
 	transcriptSeq   uint64
-	Mode        string
-	Model       string
-	Effort      string
-	ContextUsed int
-	ContextSize int
-	Cost        float64
-	Working     bool
-	Commands    []string
-	Files       []string
-	Skills      []skillEntry
+	Mode            string
+	Model           string
+	Effort          string
+	ContextUsed     int
+	ContextSize     int
+	Cost            float64
+	Working         bool
+	Commands        []string
+	Files           []string
+	Skills          []skillEntry
 }
 
 // MaxDraftLines caps the composer height.

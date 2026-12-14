@@ -163,8 +163,10 @@ func (a *App) applyServiceEvent(ev server.Event) {
 				out.WriteString(d.Error)
 			}
 			var meta struct {
-				Exit  int `json:"exit"`
-				Files []struct {
+				Exit      int    `json:"exit"`
+				SessionID string `json:"sessionID"`
+				Status    string `json:"status"`
+				Files     []struct {
 					File  string `json:"file"`
 					Patch string `json:"patch"`
 				} `json:"files"`
@@ -173,6 +175,10 @@ func (a *App) applyServiceEvent(ev server.Event) {
 				_ = json.Unmarshal(d.Metadata, &meta)
 			}
 			finishedTool = target.FinishToolEvent(d.ID, status, out.String(), media, meta.Exit, meta.Exit != 0)
+			if finishedTool != nil && meta.SessionID != "" {
+				finishedTool.ChildID = meta.SessionID
+				finishedTool.ChildRunning = meta.Status == "running"
+			}
 			if finishedTool != nil {
 				for _, f := range meta.Files {
 					if f.Patch != "" {
