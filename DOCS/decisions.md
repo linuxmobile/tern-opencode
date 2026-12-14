@@ -535,6 +535,9 @@ superseded ones get a strike-through note pointing at the replacement.
   next reply or prompt, so pictures a session showed are
   visible without expanding anything. Replay merges enrich
   matched entries' media instead of rebuilding.
+> The v2 API snapshot this companion reads exposes media as
+> `state.content` file items; `state.attachments[]` is a field
+> of the stored DB record, which it does not read.
 - **Why:** Assistant `read` results held only the text
   `"Image read successfully"` on screen because ingest bound
   `url` instead of `uri` and kept only text — pictures the
