@@ -22,6 +22,13 @@ local function posixQuote(s: string): string
 	return "'" .. string.gsub(s, "'", "'\\''") .. "'"
 end
 
+local SHELLS = { sh = true, bash = true, zsh = true, fish = true, dash = true, ksh = true }
+
+local function isShell(program: string): boolean
+	local base = string.match(program, "([^/\\]+)$") or program
+	return SHELLS[base] == true
+end
+
 local function fileExistsSafe(p: string): boolean
 	if IS_IOS then
 		return false
@@ -267,7 +274,7 @@ if not IS_IOS then
 			return spec
 		end
 		local noAgent = spec.env["TOPENCODE_NO_AGENT"] == "1" or tern.getenv("TOPENCODE_NO_AGENT") == "1"
-		if not noAgent and spec.args ~= nil then
+		if not noAgent and spec.args ~= nil and not IS_WINDOWS and isShell(spec.program) then
 			for i = 1, #spec.args - 1 do
 				if spec.args[i] == "-c" and spec.args[i + 1] == "omp" then
 					spec.args[i + 1] = posixQuote(COMPANION) .. " --agent-block"
