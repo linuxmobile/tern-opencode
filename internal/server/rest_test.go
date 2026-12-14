@@ -293,3 +293,20 @@ func TestSessionBusy(t *testing.T) {
 		}
 	}
 }
+
+func TestPromptAttachmentsMentionsIndependentOfOrder(t *testing.T) {
+	text := "@main.go and an emoji 😀 then @shot.png"
+	files := []PromptFile{
+		{Data: "QQ==", Mime: "image/png", Name: "shot.png", MentionText: "@shot.png"},
+		{Data: "Qg==", Mime: "text/plain", Name: "main.go", MentionText: "@main.go"},
+	}
+	atts := promptAttachments(text, files)
+	shot, _ := atts[0]["mention"].(map[string]any)
+	main, _ := atts[1]["mention"].(map[string]any)
+	if main == nil || main["start"] != 0 || main["end"] != 8 {
+		t.Fatalf("main mention = %+v", main)
+	}
+	if shot == nil || shot["start"] != 30 || shot["end"] != 39 {
+		t.Fatalf("shot mention = %+v", shot)
+	}
+}

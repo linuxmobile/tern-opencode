@@ -259,30 +259,43 @@ type PromptFile struct {
 	MentionText string // "@token" as it appears in the prompt text
 }
 
-func promptMention(text, needle string, from int) (map[string]any, int) {
-	if needle == "" {
-		return nil, from
-	}
-	runes := []rune(text)
-	needleRunes := []rune(needle)
-	for i := from; i+len(needleRunes) <= len(runes); i++ {
-		match := true
-		for j, r := range needleRunes {
-			if runes[i+j] != r {
-				match = false
-				break
-			}
-		}
-		if match {
-			return map[string]any{"start": i, "end": i + len(needleRunes), "text": needle}, i + len(needleRunes)
+// utf16Len is s's length in UTF-16 code units, the wire's string unit.
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r > 0xFFFF {
+			n += 2
+		} else {
+			n++
 		}
 	}
-	return nil, from
+	return n
+}
+
+// promptMention is the occurrence-th match of needle in text, as a
+// UTF-16 range; each file is matched independently of the others.
+func promptMention(text, needle string, occurrence int) (map[string]any, bool) {
+	if needle == "" || occurrence < 0 {
+		return nil, false
+	}
+	idx := -1
+	for i := 0; i <= occurrence; i++ {
+		next := strings.Index(text[idx+1:], needle)
+		if next < 0 {
+			return nil, false
+		}
+		idx += next + 1
+	}
+	return map[string]any{
+		"start": utf16Len(text[:idx]),
+		"end":   utf16Len(text[:idx+len(needle)]),
+		"text":  needle,
+	}, true
 }
 
 func promptAttachments(text string, files []PromptFile) []map[string]any {
 	attachments := make([]map[string]any, 0, len(files))
-	mentionFrom := 0
+	used := map[string]int{}
 	for _, f := range files {
 		entry := map[string]any{}
 		if f.Data != "" {
@@ -294,9 +307,9 @@ func promptAttachments(text string, files []PromptFile) []map[string]any {
 		if f.Name != "" {
 			entry["name"] = f.Name
 		}
-		if mention, next := promptMention(text, f.MentionText, mentionFrom); mention != nil {
+		if mention, ok := promptMention(text, f.MentionText, used[f.MentionText]); ok {
 			entry["mention"] = mention
-			mentionFrom = next
+			used[f.MentionText]++
 		}
 		attachments = append(attachments, entry)
 	}
