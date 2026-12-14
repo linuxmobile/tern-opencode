@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -468,6 +469,7 @@ func Spawn(ctx context.Context, bin, dir string) (*Client, *exec.Cmd, error) {
 		_ = cmd.Process.Kill()
 		return nil, nil, err
 	}
+	go func() { _, _ = io.Copy(io.Discard, stdout) }()
 	client := &Client{Base: base, Username: Username(), Password: password, HTTP: &http.Client{Timeout: 30 * time.Second}}
 	return client, cmd, nil
 }

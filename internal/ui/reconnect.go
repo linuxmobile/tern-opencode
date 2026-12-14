@@ -146,6 +146,9 @@ func (a *App) reconnect() {
 			return
 		}
 		debugf("reconnect: start")
+		if old := a.getClient(); old != nil {
+			_ = old.Close()
+		}
 		client, err := acp.Start(context.Background(), a.opts.OpencodeBin, a.opts.Version)
 		if err != nil {
 			a.notice("reconnect failed: " + err.Error())
@@ -161,6 +164,7 @@ func (a *App) reconnect() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		if _, err := client.Initialize(ctx); err != nil {
+			_ = client.Close()
 			a.notice("reconnect failed: " + err.Error())
 			a.showReconnectCard("")
 			return

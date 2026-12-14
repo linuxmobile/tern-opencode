@@ -89,6 +89,8 @@ type Client struct {
 	onClose   func()
 	done      chan struct{}
 	doneOnce  sync.Once
+	closeOnce sync.Once
+	closeErr  error
 }
 
 func newPipeClient(in io.Reader, out io.Writer) *Client {
@@ -207,24 +209,26 @@ func (c *Client) failPending() {
 	}
 }
 
-// Close shuts the client down and fails pending calls.
+// Close shuts the client down and fails pending calls. It reaps the
+// child process even when the read loop already marked the client
+// closed, and is safe to call more than once.
 func (c *Client) Close() error {
 	c.mu.Lock()
 	already := c.closed
 	c.mu.Unlock()
-	if already {
+	if !already {
+		c.failPending()
 		c.signalDone()
-		return nil
 	}
-	c.failPending()
-	c.signalDone()
-	if c.outCloser != nil {
-		_ = c.outCloser.Close()
-	}
-	if c.closer != nil {
-		return c.closer()
-	}
-	return nil
+	c.closeOnce.Do(func() {
+		if c.outCloser != nil {
+			_ = c.outCloser.Close()
+		}
+		if c.closer != nil {
+			c.closeErr = c.closer()
+		}
+	})
+	return c.closeErr
 }
 
 type wireMessage struct {

@@ -203,6 +203,8 @@ type approvalAnswer struct {
 // Run starts the ACP client in the background and runs the surface loop
 // until the user quits or the input ends.
 func Run(ctx context.Context, sess *tern.Session, opts Options) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	openDebugDefault(opts.DataDir)
 	debugf("run: cwd=%s bin=%s pane=%q data=%s", opts.Launch.CWD, opts.OpencodeBin, paneKey(), opts.DataDir)
 	app := &App{
@@ -261,8 +263,13 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 	app.mu.Lock()
 	app.appDead = true
 	app.mu.Unlock()
+	cancel()
+	if client := app.getClient(); client != nil {
+		_ = client.Close()
+	}
 	if app.ownServe != nil && app.ownServe.Process != nil {
 		_ = app.ownServe.Process.Kill()
+		_ = app.ownServe.Wait()
 	}
 	app.reportState("clear", "", "")
 	return err
@@ -495,6 +502,7 @@ func (a *App) startClient(ctx context.Context) {
 	debugf("client: initialize")
 	if _, err := client.Initialize(ctx); err != nil {
 		debugf("client: initialize error: %v", err)
+		_ = client.Close()
 		a.reportState("error", "", err.Error())
 		a.showReconnectCard("OpenCode ACP could not initialize: " + err.Error())
 		a.markBooted()
@@ -2451,13 +2459,19 @@ func (a *App) waitClient() (*acp.Client, error) {
 	}
 	select {
 	case c := <-a.started:
-		a.started <- c
+		select {
+		case a.started <- c:
+		default:
+		}
 		if live := a.getClient(); live != nil {
 			return live, nil
 		}
 		return c, nil
 	case err := <-a.startErr:
-		a.startErr <- err
+		select {
+		case a.startErr <- err:
+		default:
+		}
 		return nil, err
 	case <-time.After(30 * time.Second):
 		return nil, errors.New("ACP start timed out")
