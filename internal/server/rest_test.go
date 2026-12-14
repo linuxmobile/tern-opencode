@@ -219,6 +219,38 @@ func TestRenameAndFork(t *testing.T) {
 	}
 }
 
+func TestRevert(t *testing.T) {
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got = append(got, r.Method+" "+r.URL.Path+" "+string(body))
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/revert/stage"):
+			_, _ = io.WriteString(w, `{"data":{"messageID":"m1","files":[]}}`)
+		case strings.HasSuffix(r.URL.Path, "/revert/commit"):
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			_, _ = io.WriteString(w, `{"data":{}}`)
+		}
+	}))
+	defer srv.Close()
+
+	c := &Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	ctx := context.Background()
+	if err := c.RevertStage(ctx, "ses_1", "m1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RevertCommit(ctx, "ses_1"); err != nil {
+		t.Fatal(err)
+	}
+	want0 := `POST /api/session/ses_1/revert/stage {"messageID":"m1"}`
+	want1 := `POST /api/session/ses_1/revert/commit {}`
+	if len(got) != 2 || got[0] != want0 || got[1] != want1 {
+		t.Fatalf("requests = %v", got)
+	}
+}
+
 func TestCompact(t *testing.T) {
 	var gotPath, gotMethod, gotBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

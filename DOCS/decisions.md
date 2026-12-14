@@ -988,3 +988,22 @@ superseded ones get a strike-through note pointing at the replacement.
   command test for the rename round-trip and the fork
   pane switch, and a local `opencode serve` probe against
   a mock provider (title sticks, fork copies history).
+
+## D50. /undo commits a staged revert immediately
+
+- **Decision:** `/undo` finds the last user message via
+  the message list, stages a revert at it, commits, and
+  reloads the snapshot. No redo state is kept (the server
+  `DELETE /revert` clear path is unused), and file
+  reversion rides the stage response's file list, which
+  the probe showed empty for a plain exchange.
+- **Why:** Revert is the server's own undo-the-last-turn
+  mechanism (stage, then commit); committing
+  immediately matches the one-shot Rune command and
+  avoids a staged-revert limbo in the surface. Draft-text
+  undo (Ctrl+Z) is a separate, editor-level path and is
+  untouched.
+- **Verified:** wire test for stage/commit bodies, a
+  command test asserting stage-before-commit order, and
+  a local `opencode serve` probe: after commit the
+  message list ends before the reverted exchange.

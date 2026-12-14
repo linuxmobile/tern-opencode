@@ -396,6 +396,16 @@ func (c *Client) GenerateText(ctx context.Context, id, prompt string) (string, e
 	return resp.Data.Text, nil
 }
 
+// RevertStage stages reverting the session at a message.
+func (c *Client) RevertStage(ctx context.Context, id, messageID string) error {
+	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/revert/stage", map[string]any{"messageID": messageID}, nil)
+}
+
+// RevertCommit commits a staged revert.
+func (c *Client) RevertCommit(ctx context.Context, id string) error {
+	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/revert/commit", map[string]any{}, nil)
+}
+
 // SetAgent switches the session agent (mode).
 func (c *Client) SetAgent(ctx context.Context, id, agent string) error {
 	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/agent", map[string]any{"agent": agent}, nil)

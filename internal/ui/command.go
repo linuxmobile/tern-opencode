@@ -18,7 +18,7 @@ import (
 // localCommands are the slash commands the surface handles itself.
 var localCommands = []string{
 	"help", "usage", "context", "compact", "diff", "export", "copy", "link",
-	"clear", "new", "fork", "rename", "resume", "continue", "model", "effort", "mode", "agent", "reload", "exit", "quit",
+	"clear", "new", "fork", "rename", "undo", "resume", "continue", "model", "effort", "mode", "agent", "reload", "exit", "quit",
 }
 
 // builtinServerCommands are server-defined command templates the
@@ -39,6 +39,7 @@ var commandHelp = map[string]string{
 	"new":      "start a new session",
 	"fork":     "create a new session from this one and switch to it",
 	"rename":   "rename the session (or generate a title)",
+	"undo":     "undo the last message",
 	"resume":   "pick a session to resume",
 	"continue": "resume the latest session here",
 	"model":    "show or set the model",
@@ -221,6 +222,8 @@ func (a *App) runLocal(name, args string) error {
 		a.forkSession()
 	case "rename":
 		a.renameSession(args)
+	case "undo":
+		a.undoLastMessage()
 	case "resume":
 		a.openPicker()
 	case "continue":
@@ -590,6 +593,52 @@ func (a *App) renameSession(args string) {
 			return
 		}
 		apply(title)
+	}()
+}
+
+// undoLastMessage reverts the session to before its last user message.
+func (a *App) undoLastMessage() {
+	sid := a.getSession()
+	if sid == "" {
+		a.notice("/undo: no session yet — send a message first")
+		return
+	}
+	if a.isPrompting() {
+		a.notice("/undo: wait for the current turn to finish")
+		return
+	}
+	if !a.svcMode || a.svc == nil {
+		a.notice("/undo: unavailable without the service")
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		msgs, err := a.svc.Messages(ctx, sid)
+		if err != nil {
+			a.notice("/undo failed: " + err.Error())
+			return
+		}
+		lastUser := ""
+		for _, m := range msgs {
+			if m.Type == "user" {
+				lastUser = m.ID
+			}
+		}
+		if lastUser == "" {
+			a.notice("/undo: nothing to undo yet")
+			return
+		}
+		if err := a.svc.RevertStage(ctx, sid, lastUser); err != nil {
+			a.notice("/undo failed: " + err.Error())
+			return
+		}
+		if err := a.svc.RevertCommit(ctx, sid); err != nil {
+			a.notice("/undo failed: " + err.Error())
+			return
+		}
+		a.loadSessionByID(sid)
+		a.notice("Undid the last message.")
 	}()
 }
 

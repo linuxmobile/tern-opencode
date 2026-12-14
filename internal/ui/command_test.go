@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -327,6 +328,60 @@ func TestForkCommand(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatalf("session after fork = %q", app.getSession())
+}
+
+func TestUndoCommand(t *testing.T) {
+	var mu sync.Mutex
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/revert/stage"):
+			_, _ = io.Copy(io.Discard, r.Body)
+			_, _ = io.WriteString(w, `{"data":{"messageID":"m1","files":[]}}`)
+		case strings.HasSuffix(r.URL.Path, "/revert/commit"):
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.WriteHeader(http.StatusNoContent)
+		case strings.HasSuffix(r.URL.Path, "/message"):
+			_, _ = io.WriteString(w, `{"data":[{"id":"m1","type":"user","time":{"created":100},"text":"hi"},{"id":"m2","type":"assistant","time":{"created":200}}]}`)
+		default:
+			_, _ = io.WriteString(w, `{"data":{"id":"ses_1","time":{"created":1},"tokens":{}}}`)
+		}
+	}))
+	defer srv.Close()
+
+	app := testApp()
+	app.svcMode = true
+	app.svc = &server.Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	app.setSession("ses_1")
+	if err := app.runLocal("undo", ""); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		seen := append([]string{}, paths...)
+		mu.Unlock()
+		stage, commit := -1, -1
+		for i, p := range seen {
+			if strings.HasSuffix(p, "/revert/stage") {
+				stage = i
+			}
+			if strings.HasSuffix(p, "/revert/commit") {
+				commit = i
+			}
+		}
+		if stage >= 0 && commit > stage {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	t.Fatalf("requests = %v", paths)
 }
 
 func TestUsageText(t *testing.T) {
