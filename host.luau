@@ -187,7 +187,7 @@ local function installShim(done: () -> ())
 		done()
 		return
 	end
-	tern.process.run({ "/bin/ln", "-sf", COMPANION, SHIM }, {}, function(_res: ProcessResult) done() end)
+	tern.process.run({ "/bin/sh", "-c", "ln -sf " .. posixQuote(COMPANION) .. " " .. posixQuote(SHIM) }, {}, function(_res: ProcessResult) done() end)
 end
 
 local function shimSettled()
@@ -241,7 +241,7 @@ local function ensureBuild(force: boolean)
 			fail("Build failed: " .. first)
 			return
 		end
-		tern.process.run({ "/bin/mv", "-f", next, COMPANION }, {}, function(mv: ProcessResult)
+		tern.process.run({ "/bin/sh", "-c", "mv -f " .. posixQuote(next) .. " " .. posixQuote(COMPANION) }, {}, function(mv: ProcessResult)
 			if mv.status ~= 0 then
 				fail("Install failed")
 				return
