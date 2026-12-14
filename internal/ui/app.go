@@ -148,6 +148,8 @@ type App struct {
 	svcMode       bool
 	ownServe      *exec.Cmd
 	toolInputs    map[string]string
+	toolNames     map[string]string
+	catalogReload bool
 	lastUsage     opserver.TokenUsage
 	lastStepUsage opserver.TokenUsage
 	haveUsage     bool
@@ -464,6 +466,7 @@ func (a *App) joinService(c *opserver.Client, own *exec.Cmd) {
 	a.svcMode = true
 	a.ownServe = own
 	a.toolInputs = map[string]string{}
+	a.toolNames = map[string]string{}
 	a.started <- nil
 	a.mu.Lock()
 	a.sendable = true
@@ -1562,6 +1565,25 @@ func (a *App) loadCatalog() {
 		return
 	}
 	a.applyCatalog(cat)
+}
+
+// reloadCatalogSoon debounces catalog refreshes after a server catalog
+// event; the fetch runs off the event goroutine.
+func (a *App) reloadCatalogSoon() {
+	a.mu.Lock()
+	if a.catalogReload {
+		a.mu.Unlock()
+		return
+	}
+	a.catalogReload = true
+	a.catalogDone = false
+	a.mu.Unlock()
+	time.AfterFunc(time.Second, func() {
+		a.mu.Lock()
+		a.catalogReload = false
+		a.mu.Unlock()
+		go a.loadCatalog()
+	})
 }
 
 func (a *App) onReverse(method string, params json.RawMessage) (any, error) {

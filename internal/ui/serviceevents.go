@@ -52,7 +52,40 @@ type textEventData struct {
 	Model     *server.ModelRef `json:"model"`
 }
 
+// structuredError reads the message out of a Session.StructuredError
+// payload (an object on the wire, a bare string in older builds).
+func structuredError(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var obj struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(raw, &obj) == nil && obj.Message != "" {
+		return obj.Message
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	return ""
+}
+
+// catalogEvents are server events that change the model/mode/skill/command
+// catalog; they carry no session id, so they are handled before matching.
+func catalogEvent(typ string) bool {
+	switch typ {
+	case "command.updated", "agent.updated", "skill.updated", "model.updated", "provider.updated", "config.updated":
+		return true
+	}
+	return false
+}
+
 func (a *App) applyServiceEvent(ev server.Event) {
+	if catalogEvent(ev.Type) {
+		a.reloadCatalogSoon()
+		return
+	}
 	sid := ev.SessionID()
 	isChild := false
 	a.mu.Lock()
@@ -109,7 +142,19 @@ func (a *App) applyServiceEvent(ev server.Event) {
 			a.toolInputs[d.ID] += d.Delta
 		}
 		skipRender = true
-	case "session.tool.input.started", "session.tool.input.ended":
+	case "session.tool.input.started":
+		var d struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(ev.Data, &d); err == nil && d.ID != "" && d.Name != "" {
+			if a.toolNames == nil {
+				a.toolNames = map[string]string{}
+			}
+			a.toolNames[d.ID] = d.Name
+		}
+		skipRender = true
+	case "session.tool.input.ended":
 		skipRender = true
 	case "session.tool.called":
 		var d struct {
@@ -121,14 +166,18 @@ func (a *App) applyServiceEvent(ev server.Event) {
 			if len(raw) == 0 && a.toolInputs != nil {
 				raw = json.RawMessage(a.toolInputs[d.ID])
 			}
-			name := "tool"
-			var inputObj map[string]any
-			if len(raw) > 0 {
-				_ = json.Unmarshal(raw, &inputObj)
-				name = inferToolName(inputObj)
+			name := a.toolNames[d.ID]
+			if name == "" {
+				name = "tool"
+				var inputObj map[string]any
+				if len(raw) > 0 {
+					_ = json.Unmarshal(raw, &inputObj)
+					name = inferToolName(inputObj)
+				}
 			}
 			target.ApplyToolEvent(d.ID, name, raw, "in_progress")
 			delete(a.toolInputs, d.ID)
+			delete(a.toolNames, d.ID)
 		}
 	case "session.tool.success", "session.tool.failed":
 		var d struct {
@@ -140,7 +189,7 @@ func (a *App) applyServiceEvent(ev server.Event) {
 				Mime string `json:"mime"`
 				Name string `json:"name"`
 			} `json:"content"`
-			Error    string          `json:"error"`
+			Error    json.RawMessage `json:"error"`
 			Metadata json.RawMessage `json:"metadata"`
 		}
 		if err := json.Unmarshal(ev.Data, &d); err == nil && d.ID != "" {
@@ -160,11 +209,11 @@ func (a *App) applyServiceEvent(ev server.Event) {
 					}
 				}
 			}
-			if d.Error != "" {
+			if msg := structuredError(d.Error); msg != "" {
 				if out.Len() > 0 {
 					out.WriteString("\n")
 				}
-				out.WriteString(d.Error)
+				out.WriteString(msg)
 			}
 			var meta struct {
 				Exit      int    `json:"exit"`
@@ -195,12 +244,52 @@ func (a *App) applyServiceEvent(ev server.Event) {
 		}
 	case "session.execution.started":
 		target.Working = true
-	case "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted", "session.idle":
+	case "session.execution.succeeded", "session.idle":
 		target.FinishStreaming()
 		target.Working = false
 		if !isChild && a.prompting {
 			finishLocal = true
 			usageNotice = a.svcUsageNoticeLocked()
+		}
+	case "session.execution.failed", "session.execution.interrupted":
+		target.FinishStreaming()
+		target.Working = false
+		if !isChild && a.prompting {
+			finishLocal = true
+			var d struct {
+				Error  json.RawMessage `json:"error"`
+				Reason string          `json:"reason"`
+			}
+			_ = json.Unmarshal(ev.Data, &d)
+			msg := structuredError(d.Error)
+			if msg == "" {
+				msg = d.Reason
+			}
+			if msg != "" {
+				usageNotice = "prompt error: " + msg
+			} else {
+				usageNotice = a.svcUsageNoticeLocked()
+			}
+		}
+	case "session.status":
+		var d struct {
+			Status struct {
+				Type    string `json:"type"`
+				Message string `json:"message"`
+			} `json:"status"`
+		}
+		if err := json.Unmarshal(ev.Data, &d); err == nil {
+			switch d.Status.Type {
+			case "busy":
+				target.Working = true
+			case "retry":
+				if d.Status.Message != "" && d.Status.Message != a.lastRetry {
+					a.lastRetry = d.Status.Message
+					target.AddNotice(d.Status.Message)
+				}
+			case "idle":
+				target.Working = false
+			}
 		}
 	case "session.usage.updated":
 		if u, ok := parseUsage(ev.Data); ok {
@@ -253,18 +342,26 @@ func (a *App) applyServiceEvent(ev server.Event) {
 	case "form.replied", "form.cancelled":
 		a.applyFormDoneLocked(ev.Data)
 		changedReport = true
-	case "session.compaction.started", "session.compaction.delta", "session.compaction.ended":
+	case "session.compaction.started", "session.compaction.delta", "session.compaction.ended", "session.compaction.failed":
 		if !isChild {
 			a.applyCompactionLocked(target, ev)
 		}
 	case "session.retry.scheduled":
 		if !isChild {
 			var d struct {
-				Message string `json:"message"`
-				DelayMs int64  `json:"delayMs"`
+				Message string          `json:"message"`
+				DelayMs int64           `json:"delayMs"`
+				Attempt int             `json:"attempt"`
+				Error   json.RawMessage `json:"error"`
 			}
 			_ = json.Unmarshal(ev.Data, &d)
-			text := d.Message
+			text := structuredError(d.Error)
+			if text == "" {
+				text = d.Message
+			}
+			if text != "" && d.Attempt > 1 {
+				text = fmt.Sprintf("%s (attempt %d)", text, d.Attempt)
+			}
 			if text != "" && !strings.HasPrefix(text, "Retrying") {
 				text = "Retrying: " + text
 			}
@@ -377,15 +474,33 @@ func (a *App) applyCompactionLocked(m *Model, ev server.Event) {
 	}
 	if strings.HasSuffix(kind, ".delta") {
 		var d struct {
+			Text  string `json:"text"`
 			Delta string `json:"delta"`
 		}
 		if err := json.Unmarshal(ev.Data, &d); err == nil {
-			a.compactionBuf += d.Delta
+			if d.Text != "" {
+				a.compactionBuf += d.Text
+			} else {
+				a.compactionBuf += d.Delta
+			}
 		}
 		return
 	}
+	if strings.HasSuffix(kind, ".failed") {
+		a.compactionBuf = ""
+		a.lastCompact = ""
+		m.AddNotice("Context compaction failed.")
+		return
+	}
 	if strings.HasSuffix(kind, ".ended") {
-		summary := a.compactionBuf
+		var d struct {
+			Text string `json:"text"`
+		}
+		_ = json.Unmarshal(ev.Data, &d)
+		summary := d.Text
+		if summary == "" {
+			summary = a.compactionBuf
+		}
 		a.compactionBuf = ""
 		if text := compactionNotice(m, kind, summary); text != a.lastCompact {
 			a.lastCompact = text

@@ -123,3 +123,61 @@ func TestServiceEventIgnoresOtherSessions(t *testing.T) {
 		t.Fatalf("entries = %+v", app.model.Entries)
 	}
 }
+
+func lastEntry(m *Model, kind string) *Entry {
+	for i := len(m.Entries) - 1; i >= 0; i-- {
+		if m.Entries[i].Kind == kind {
+			return &m.Entries[i]
+		}
+	}
+	return nil
+}
+
+func TestServiceFailedToolSettlesWithStructuredError(t *testing.T) {
+	app := testApp()
+	app.setSession("ses_1")
+	app.svcMode = true
+	app.applyServiceEvent(svcEvent("session.tool.called", `{"sessionID":"ses_1","id":"call_1","input":{"command":"false"}}`))
+	app.applyServiceEvent(svcEvent("session.tool.failed", `{"sessionID":"ses_1","id":"call_1","error":{"type":"api","message":"exit status 1"},"executed":true}`))
+	tool := findToolIn(&app.model, "call_1")
+	if tool == nil || tool.Status != "failed" || !strings.Contains(tool.Output, "exit status 1") {
+		t.Fatalf("tool = %+v", tool)
+	}
+}
+
+func TestServiceToolNameFromInputStarted(t *testing.T) {
+	app := testApp()
+	app.setSession("ses_1")
+	app.svcMode = true
+	app.applyServiceEvent(svcEvent("session.tool.input.started", `{"sessionID":"ses_1","assistantMessageID":"m","id":"call_1","name":"edit"}`))
+	app.applyServiceEvent(svcEvent("session.tool.called", `{"sessionID":"ses_1","id":"call_1","input":{"filePath":"a.go","oldString":"a","newString":"b"}}`))
+	tool := findToolIn(&app.model, "call_1")
+	if tool == nil || tool.Name != "edit" {
+		t.Fatalf("tool = %+v", tool)
+	}
+}
+
+func TestServiceCompactionSummary(t *testing.T) {
+	app := testApp()
+	app.setSession("ses_1")
+	app.svcMode = true
+	app.applyServiceEvent(svcEvent("session.compaction.started", `{"sessionID":"ses_1"}`))
+	app.applyServiceEvent(svcEvent("session.compaction.delta", `{"sessionID":"ses_1","text":"half "}`))
+	app.applyServiceEvent(svcEvent("session.compaction.delta", `{"sessionID":"ses_1","text":"done"}`))
+	app.applyServiceEvent(svcEvent("session.compaction.ended", `{"sessionID":"ses_1","reason":"manual","text":"half done"}`))
+	e := lastEntry(&app.model, EntryNotice)
+	if e == nil || !strings.Contains(e.Text, "half done") {
+		t.Fatalf("notice = %+v", e)
+	}
+}
+
+func TestServiceRetryUsesStructuredError(t *testing.T) {
+	app := testApp()
+	app.setSession("ses_1")
+	app.svcMode = true
+	app.applyServiceEvent(svcEvent("session.retry.scheduled", `{"sessionID":"ses_1","assistantMessageID":"m","attempt":2,"at":1,"error":{"type":"api","message":"rate limited"}}`))
+	e := lastEntry(&app.model, EntryNotice)
+	if e == nil || !strings.Contains(e.Text, "rate limited") || !strings.Contains(e.Text, "attempt 2") {
+		t.Fatalf("notice = %+v", e)
+	}
+}
