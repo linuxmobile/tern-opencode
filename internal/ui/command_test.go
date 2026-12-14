@@ -31,6 +31,14 @@ func TestParseCommand(t *testing.T) {
 		{"/agent", "agent", "", true},
 		{"/agent plan", "agent", "plan", true},
 		{"/reload", "reload", "", true},
+		{"/btw hi there", "btw", "hi there", true},
+		{"/cd sub", "cd", "sub", true},
+		{"/open", "open", "", true},
+		{"/mcp", "mcp", "", true},
+		{"/connect", "connect", "", true},
+		{"/login", "login", "", true},
+		{"/feedback", "feedback", "", true},
+		{"/terminal", "terminal", "", true},
 		{"/resume", "resume", "", true},
 		{"/link", "link", "", true},
 		{"hello world", "", "", false},
@@ -458,6 +466,112 @@ func TestExportJSON(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatalf("export json not written to %s", path)
+}
+
+func TestMcpCommand(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/mcp" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":[{"name":"fake","status":{"status":"failed","error":"boom"}},{"name":"ok","status":{"status":"connected"}}]}`)
+	}))
+	defer srv.Close()
+
+	app := testApp()
+	app.svcMode = true
+	app.svc = &server.Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	if err := app.runLocal("mcp", ""); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		app.mu.Lock()
+		text := ""
+		for _, e := range app.model.Entries {
+			if e.Kind == EntryCommand && e.Title == "/mcp" {
+				text = e.Text
+			}
+		}
+		app.mu.Unlock()
+		if strings.Contains(text, "fake — failed (boom)") && strings.Contains(text, "ok — connected") {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("mcp card never appeared")
+}
+
+func TestCdCommand(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app := testApp()
+	app.cwd = root
+	app.setSession("ses_1")
+	app.model.Entries = []Entry{{Kind: EntryUser, Text: "x"}}
+
+	if err := app.runLocal("cd", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.runLocal("cd", "missing-dir"); err != nil {
+		t.Fatal(err)
+	}
+	if app.cwd != root {
+		t.Fatalf("cwd after failed cd = %q", app.cwd)
+	}
+	if err := app.runLocal("cd", "sub"); err != nil {
+		t.Fatal(err)
+	}
+	if app.cwd != sub {
+		t.Fatalf("cwd = %q want %q", app.cwd, sub)
+	}
+	if app.getSession() != "" {
+		t.Fatalf("session after cd = %q", app.getSession())
+	}
+	app.mu.Lock()
+	users := 0
+	for _, e := range app.model.Entries {
+		if e.Kind == EntryUser {
+			users++
+		}
+	}
+	app.mu.Unlock()
+	if users != 0 {
+		t.Fatalf("user entries after cd = %d, want cleared", users)
+	}
+}
+
+func TestInfoCommands(t *testing.T) {
+	app := testApp()
+	app.cwd = t.TempDir()
+	cases := []struct{ name, want string }{
+		{"connect", "opencode auth login"},
+		{"login", "opencode auth login"},
+		{"feedback", "github.com/anomalyco/opencode/issues"},
+	}
+	for _, tc := range cases {
+		if err := app.runLocal(tc.name, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := app.runLocal("terminal", ""); err != nil {
+		t.Fatal(err)
+	}
+	texts := ""
+	for _, e := range app.model.Entries {
+		texts += e.Title + e.Text + "\n"
+	}
+	for _, tc := range cases {
+		if !strings.Contains(texts, tc.want) {
+			t.Errorf("%s card missing %q in %q", tc.name, tc.want, texts)
+		}
+	}
+	if !strings.Contains(texts, "!command") {
+		t.Errorf("terminal notice missing !command hint in %q", texts)
+	}
 }
 
 func TestUsageText(t *testing.T) {

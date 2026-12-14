@@ -1008,6 +1008,28 @@ superseded ones get a strike-through note pointing at the replacement.
   probe: generate returns text with the message count
   unchanged.
 
+## D52. Remaining Rune commands map to honest local surfaces
+
+- **Decision:** `/mcp` lists servers with live status via
+  `GET /api/mcp` (the v2 API exposes no connect/disconnect
+  toggle — verified by probe: only list and resource
+  catalog routes exist). `/connect`/`/login` show the
+  terminal `opencode auth login` flow; `/feedback` copies
+  the GitHub issues URL and cards it; `/terminal` notices
+  that Tern owns panes and `!` runs shell here; `/open`
+  opens the session picker (files stay on `@`, commands on
+  `/`). `/cd <dir>` switches the pane: session location is
+  immutable server-side (PATCH location is silently
+  ignored — probed), so it validates the directory, clears
+  to a fresh session there carrying model/mode/effort over
+  like `/new`, and reports the new cwd.
+- **Why:** Each command gets the closest truthful surface
+  the Tern companion and the v2 API actually support,
+  instead of a literal prompt the model cannot act on.
+- **Verified:** command tests for the MCP card, cd switch
+  semantics, and the info cards; server probes for the
+  MCP route surface and ignored location PATCH.
+
 ## D50. /undo commits a staged revert immediately
 
 - **Decision:** `/undo` finds the last user message via

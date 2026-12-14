@@ -406,6 +406,27 @@ func (c *Client) RevertCommit(ctx context.Context, id string) error {
 	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/revert/commit", map[string]any{}, nil)
 }
 
+// MCPServer is one configured MCP server and its live status.
+type MCPServer struct {
+	Name   string `json:"name"`
+	Status struct {
+		Status string `json:"status"`
+		Error  string `json:"error"`
+	} `json:"status"`
+}
+
+// ListMCP lists configured MCP servers at dir with live status.
+func (c *Client) ListMCP(ctx context.Context, dir string) ([]MCPServer, error) {
+	q := url.Values{"location[directory]": {dir}}.Encode()
+	var resp struct {
+		Data []MCPServer `json:"data"`
+	}
+	if err := c.GetJSON(ctx, "/api/mcp?"+q, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Data, nil
+}
+
 // SetAgent switches the session agent (mode).
 func (c *Client) SetAgent(ctx context.Context, id, agent string) error {
 	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/agent", map[string]any{"agent": agent}, nil)

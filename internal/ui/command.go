@@ -19,7 +19,7 @@ import (
 // localCommands are the slash commands the surface handles itself.
 var localCommands = []string{
 	"help", "usage", "context", "compact", "diff", "export", "copy", "link",
-	"clear", "new", "fork", "rename", "undo", "btw", "resume", "continue", "model", "effort", "mode", "agent", "reload", "exit", "quit",
+	"clear", "new", "fork", "rename", "undo", "btw", "cd", "open", "mcp", "connect", "login", "feedback", "terminal", "resume", "continue", "model", "effort", "mode", "agent", "reload", "exit", "quit",
 }
 
 // builtinServerCommands are server-defined command templates the
@@ -42,6 +42,13 @@ var commandHelp = map[string]string{
 	"rename":   "rename the session (or generate a title)",
 	"undo":     "undo the last message",
 	"btw":      "ask a one-shot question outside the conversation",
+	"cd":       "switch this pane to another directory (fresh session)",
+	"open":     "open the session picker (files: @, commands: /)",
+	"mcp":      "list MCP servers and their status",
+	"connect":  "sign in to OpenCode or connect a provider",
+	"login":    "sign in to OpenCode (alias of /connect)",
+	"feedback": "report a bug or share an idea on GitHub",
+	"terminal": "about running shell commands here",
 	"resume":   "pick a session to resume",
 	"continue": "resume the latest session here",
 	"model":    "show or set the model",
@@ -228,6 +235,20 @@ func (a *App) runLocal(name, args string) error {
 		a.undoLastMessage()
 	case "btw":
 		a.btw(args)
+	case "cd":
+		a.changeDir(args)
+	case "open":
+		a.openPicker()
+	case "mcp":
+		a.showMCP()
+	case "connect", "login":
+		a.commandCard("/"+name, "Sign-in runs in a terminal. Open a Tern terminal pane and run:\n\n  opencode auth login\n\nThen /reload here to pick up new providers.")
+	case "feedback":
+		const url = "https://github.com/anomalyco/opencode/issues"
+		a.writeClipboard(url)
+		a.commandCard("/feedback", "Issues and ideas:\n"+url+"\n\n(link copied to clipboard)")
+	case "terminal":
+		a.notice("/terminal: Tern owns terminal panes — use !command here for one-off shell commands, or open a terminal pane in Tern")
 	case "resume":
 		a.openPicker()
 	case "continue":
@@ -737,6 +758,82 @@ func cleanGeneratedTitle(text string) string {
 	line = strings.Trim(line, " \t\"'`")
 	line = strings.TrimSuffix(line, ".")
 	return truncateRunes(line, 80)
+}
+
+// changeDir switches the pane to another directory with a fresh session.
+func (a *App) changeDir(args string) {
+	target := strings.TrimSpace(args)
+	if target == "" {
+		a.commandCard("/cd", "current directory: "+a.cwd)
+		return
+	}
+	if a.isPrompting() {
+		a.notice("/cd: wait for the current turn to finish")
+		return
+	}
+	path := target
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(a.cwd, path)
+	}
+	path = filepath.Clean(path)
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		a.notice("/cd: not a directory: " + target)
+		return
+	}
+	a.mu.Lock()
+	same := a.cwd == path
+	a.mu.Unlock()
+	if same {
+		a.notice("/cd: already in " + path)
+		return
+	}
+	a.setSession("")
+	a.mu.Lock()
+	a.cwd = path
+	a.model.Dir = path
+	a.pendingModel, a.pendingMode, a.pendingEffort = a.model.Model, a.model.Mode, a.model.Effort
+	a.sessionConfig = false
+	a.model.Entries = nil
+	a.model.Title = ""
+	a.model.ContextUsed = 0
+	a.model.ContextSize = 0
+	a.model.Cost = 0
+	a.mu.Unlock()
+	a.reportCwd()
+	go a.loadFiles()
+	a.render()
+	a.notice("Switched to " + path + " — fresh session there; the old one stays resumable via /resume.")
+}
+
+// showMCP lists configured MCP servers and their live status.
+func (a *App) showMCP() {
+	if !a.svcMode || a.svc == nil {
+		a.notice("/mcp: unavailable without the service")
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		servers, err := a.svc.ListMCP(ctx, a.cwd)
+		if err != nil {
+			a.notice("/mcp failed: " + err.Error())
+			return
+		}
+		if len(servers) == 0 {
+			a.commandCard("/mcp", "No MCP servers configured.")
+			return
+		}
+		var b strings.Builder
+		for _, s := range servers {
+			line := s.Name + " — " + s.Status.Status
+			if s.Status.Error != "" {
+				line += " (" + s.Status.Error + ")"
+			}
+			b.WriteString(line + "\n")
+		}
+		a.commandCard("/mcp", strings.TrimRight(b.String(), "\n"))
+	}()
 }
 
 // setConfigArg shows the current value or sets it when args are given.
