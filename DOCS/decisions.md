@@ -1048,3 +1048,28 @@ superseded ones get a strike-through note pointing at the replacement.
   command test asserting stage-before-commit order, and
   a local `opencode serve` probe: after commit the
   message list ends before the reverted exchange.
+
+## D46. Subagent tray reflects child-session liveness
+
+- **Decision:** A `subagent` tool completes in the parent the
+  moment its child is backgrounded (`metadata.status =
+  "running"` + child `sessionID`); the child session then
+  runs for minutes more. Tools carry `ChildRunning` from
+  that metadata (snapshot and SSE ingest), reconciled every
+  3s against each child session record's `time.busy`/`idle`
+  (`Session.Busy`) while any child is flagged running. Tray
+  cards report `running` (never `quiet`) while a child runs;
+  card names fall back to the tool's intent (the parent's
+  description), and the doing-line skips upstream's
+  background-notice boilerplate. The same `Busy()` check
+  replaces the dead `/api/session/status` poll in
+  `watchPromptDone` (that route 400s on the current service;
+  the safety net silently never fired).
+- **Why:** Rune shows running subagents as a pill; before
+  this, our cards read `done` instantly, the tray went
+  `quiet`, and Tern hid it entirely — no feedback at all
+  while subagents worked after the parent turn ended.
+- **Verified:** harness — prompt launching two subagents:
+  tray shows both cards running (by description) while the
+  parent turn is done, flips to checkmarks on completion,
+  then hides when quiet.
