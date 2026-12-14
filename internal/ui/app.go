@@ -2481,36 +2481,44 @@ func (a *App) runCommandSvc(name, args string, blocks []acp.Block) {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	sid, err := a.ensureSession(ctx, nil)
 	if err != nil {
+		cancel()
 		a.finishPrompt("session error: " + err.Error())
 		return
 	}
 	_, files, skills := convertPromptBlocks(blocks, a.model.Skills)
 	debugf("command: service send %s %d files %d skills", name, len(files), len(skills))
 	if err := a.svc.Command(ctx, sid, name, args, files, skills); err != nil {
+		cancel()
 		a.finishPrompt("command error: " + err.Error())
 		return
 	}
-	go a.watchPromptDone(ctx, sid)
+	go func() {
+		defer cancel()
+		a.watchPromptDone(ctx, sid)
+	}()
 }
 
 func (a *App) runPromptSvc(blocks []acp.Block) {
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	sid, err := a.ensureSession(ctx, nil)
 	if err != nil {
+		cancel()
 		a.finishPrompt("session error: " + err.Error())
 		return
 	}
 	text, files, skills := convertPromptBlocks(blocks, a.model.Skills)
 	debugf("prompt: service send %d files %d skills", len(files), len(skills))
 	if err := a.svc.Prompt(ctx, sid, text, files, skills); err != nil {
+		cancel()
 		a.finishPrompt("prompt error: " + err.Error())
 		return
 	}
-	go a.watchPromptDone(ctx, sid)
+	go func() {
+		defer cancel()
+		a.watchPromptDone(ctx, sid)
+	}()
 }
 
 // watchChildSessions reconciles ChildRunning flags against live
