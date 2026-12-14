@@ -218,7 +218,11 @@ func main() {
 		fmt.Println("topencode " + version)
 		return
 	case decideNative:
-		if err := runNative(d.args, d.openResume); err != nil && !errors.Is(err, errNativeUnavailable) {
+		err := runNative(d.args, d.openResume)
+		if err == nil {
+			return
+		}
+		if !errors.Is(err, errNativeUnavailable) {
 			fmt.Fprintln(os.Stderr, "topencode:", err)
 			os.Exit(1)
 		}
