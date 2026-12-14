@@ -178,3 +178,20 @@ func TestApprovalReplyInvalidatesTranscript(t *testing.T) {
 		t.Fatalf("tool node = %+v", nodes[0])
 	}
 }
+
+func TestBusyNewKeepsDraft(t *testing.T) {
+	app := testApp()
+	app.model.SetDraft("/new")
+	app.mu.Lock()
+	app.prompting = true
+	app.mu.Unlock()
+	if err := app.submit(); err != nil {
+		t.Fatal(err)
+	}
+	if app.model.Draft != "/new" {
+		t.Fatalf("draft = %q, want it untouched", app.model.Draft)
+	}
+	if len(app.undoStack) != 0 {
+		t.Fatalf("undo stack = %d", len(app.undoStack))
+	}
+}

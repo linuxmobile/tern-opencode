@@ -2433,29 +2433,46 @@ func (a *App) submit() error {
 			blocks = append(blocks, acp.TextBlock(text))
 		}
 		a.mu.Lock()
-		a.queueSeq++
-		q := queuedPrompt{text: text, blocks: blocks, atts: atts, command: cmdName, args: cmdArgs, entryID: fmt.Sprintf("queued-%d", a.queueSeq)}
-		a.queue = append(a.queue, q)
-		a.model.AddQueuedUser(text, atts, q.entryID)
+		if a.prompting {
+			a.queueSeq++
+			q := queuedPrompt{text: text, blocks: blocks, atts: atts, command: cmdName, args: cmdArgs, entryID: fmt.Sprintf("queued-%d", a.queueSeq)}
+			a.queue = append(a.queue, q)
+			a.model.AddQueuedUser(text, atts, q.entryID)
+			a.mu.Unlock()
+			a.render()
+			return nil
+		}
+		a.model.AddUser(text, atts)
+		a.model.Working = true
+		a.prompting = true
 		a.mu.Unlock()
+		a.reportComputed()
 		a.render()
+		if isCmd {
+			go a.runCommandSvc(cmdName, cmdArgs, blocks)
+		} else {
+			go a.runPrompt(blocks)
+		}
 		return nil
 	}
 	if !local && !a.sendable {
 		a.mu.Unlock()
 		return nil
 	}
-	a.pushUndoLocked()
-	a.model.SetDraft("")
 	if local {
 		prompting := a.prompting
-		a.mu.Unlock()
 		if (name == "clear" || name == "new") && prompting {
+			a.mu.Unlock()
 			a.notice("/" + name + ": wait for the current turn to finish")
 			return nil
 		}
+		a.pushUndoLocked()
+		a.model.SetDraft("")
+		a.mu.Unlock()
 		return a.runLocal(name, args)
 	}
+	a.pushUndoLocked()
+	a.model.SetDraft("")
 	a.mu.Unlock()
 	blocks, atts := a.collectAttachments(text)
 	if !isCmd {
