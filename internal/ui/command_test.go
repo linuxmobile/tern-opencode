@@ -738,3 +738,15 @@ func TestChangeDirResetsWorkspaceState(t *testing.T) {
 		t.Fatalf("cwd=%s catalogDone=%v users=%d skills=%d", gotCwd, done, users, skills)
 	}
 }
+
+func TestServerCommandKeepsCatalogCase(t *testing.T) {
+	app := testApp()
+	app.svcMode = true
+	app.model.Commands = []string{"Deploy"}
+	app.mu.Lock()
+	name, args, ok := app.serverCommand("/deploy production")
+	app.mu.Unlock()
+	if !ok || name != "Deploy" || args != "production" {
+		t.Fatalf("serverCommand = %q %q %v", name, args, ok)
+	}
+}

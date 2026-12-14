@@ -174,7 +174,7 @@ func (a *App) serverCommand(text string) (name, args string, ok bool) {
 	name = strings.ToLower(word)
 	for _, known := range a.model.Commands {
 		if strings.EqualFold(known, name) {
-			return name, args, true
+			return known, args, true
 		}
 	}
 	return "", "", false
