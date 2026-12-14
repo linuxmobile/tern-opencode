@@ -157,7 +157,7 @@ func TestUnstageClipboardStripsToken(t *testing.T) {
 	app.cwd = t.TempDir()
 	app.stageClipboardData([]byte{1})
 	app.stageClipboardData([]byte{2})
-	app.unstage("pasted-image-2.png")
+	app.unstage(1)
 	if len(app.pending) != 1 || app.pending[0].Name != "pasted-image-1.png" {
 		t.Fatalf("pending = %+v", app.pending)
 	}

@@ -853,20 +853,18 @@ func (a *App) stagePickedFiles(paths []string) {
 	}
 }
 
-// unstage removes one staged paste by name.
-func (a *App) unstage(name string) {
+// unstage removes the staged attachment at index.
+func (a *App) unstage(index int) {
 	a.mu.Lock()
-	for i, st := range a.pending {
-		if st.Name == name {
-			a.pending = append(a.pending[:i], a.pending[i+1:]...)
-			if st.Path == "" {
-				if draft, cursor := stripDraftToken(a.model.Draft, a.model.Cursor, name); draft != a.model.Draft {
-					a.pushUndoLocked()
-					a.model.Draft = draft
-					a.model.Cursor = cursor
-				}
+	if index >= 0 && index < len(a.pending) {
+		st := a.pending[index]
+		a.pending = append(a.pending[:index], a.pending[index+1:]...)
+		if st.Path == "" {
+			if draft, cursor := stripDraftToken(a.model.Draft, a.model.Cursor, st.Name); draft != a.model.Draft {
+				a.pushUndoLocked()
+				a.model.Draft = draft
+				a.model.Cursor = cursor
 			}
-			break
 		}
 	}
 	a.mu.Unlock()

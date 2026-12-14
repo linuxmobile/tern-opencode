@@ -88,7 +88,7 @@ type handlers struct {
 	selectQ      func(item string)
 	pickCommand  func(name string)
 	pickFile     func(path string)
-	unstage      func(name string)
+	unstage      func(index int)
 	attach       func()
 	pickResume   func(id string)
 	resumeSelect func(id string)
@@ -762,13 +762,13 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 	if len(pending) > 0 {
 		chips := make([]tern.Element, 0, len(pending))
 		for i, st := range pending {
-			name := st.Name
+			idx := i
 			size := int64(len(st.Data))
 			chips = append(chips, ui.Attachment{
 				CommonWithoutActions: ui.CommonWithoutActions{
 					Key: fmt.Sprintf("staged-%d", i),
 					OnAction: map[string]func(*tern.Action){
-						"remove": func(*tern.Action) { h.unstage(name) },
+						"remove": func(*tern.Action) { h.unstage(idx) },
 					},
 				},
 				Name:      st.Name,
