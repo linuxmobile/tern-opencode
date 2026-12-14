@@ -75,7 +75,16 @@ func trayCards(m *Model) []trayCard {
 			out[j], out[j-1] = out[j-1], out[j]
 		}
 	}
-	return out
+	seen := map[string]bool{}
+	unique := out[:0]
+	for _, c := range out {
+		if seen[c.Ref] {
+			continue
+		}
+		seen[c.Ref] = true
+		unique = append(unique, c)
+	}
+	return unique
 }
 
 // toolOutputLine returns the last meaningful output line,

@@ -363,7 +363,9 @@ func (a *App) renderLoop(ctx context.Context) {
 			}
 			surface := a.surface
 			a.mu.Unlock()
-			_ = surface.Render(view)
+			if err := surface.Render(view); err != nil {
+				debugf("render: %v", err)
+			}
 			a.mu.Lock()
 			// Fast-path text ops moved the frontend buffer past
 			// the SDK's sent tree; if this render's text differs,
@@ -391,7 +393,9 @@ func (a *App) renderLoop(ctx context.Context) {
 				_ = surface.Focus(composerFocusID)
 			}
 			if hasChild {
-				_ = childSF.Render(childView)
+				if err := childSF.Render(childView); err != nil {
+					debugf("render child: %v", err)
+				}
 			}
 			if changed {
 				a.setTitle(title)

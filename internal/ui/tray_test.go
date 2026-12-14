@@ -72,3 +72,13 @@ func TestTrayOpenUnknownRef(t *testing.T) {
 	app.trayStop("ses_kid")
 	app.trayStop("call_x")
 }
+
+func TestTrayDedupesRefs(t *testing.T) {
+	m := &Model{Entries: []Entry{
+		{Kind: EntryTool, Tool: &Tool{ID: "t1", Name: "task", ChildID: "ses_c", Status: "completed"}},
+		{Kind: EntryTool, Tool: &Tool{ID: "t2", Name: "task", ChildID: "ses_c", Status: "in_progress"}},
+	}}
+	if cards := trayCards(m); len(cards) != 1 {
+		t.Fatalf("cards = %+v", cards)
+	}
+}
