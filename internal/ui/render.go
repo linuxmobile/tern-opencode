@@ -412,6 +412,16 @@ func toolElement(t *Tool, h handlers, collapsed bool) tern.Element {
 				"allow":  func(act *tern.Action) { h.approve(t.ID, "allow", scopeValue(act.Value)) },
 				"always": func(act *tern.Action) { h.approve(t.ID, "always", scopeValue(act.Value)) },
 				"deny":   func(act *tern.Action) { h.approve(t.ID, "deny", "") },
+				"detail": func(*tern.Action) {
+					if h.openDetail != nil {
+						h.openDetail(t.ID)
+					}
+				},
+				"child": func(*tern.Action) {
+					if h.openChild != nil {
+						h.openChild(t.ID)
+					}
+				},
 			},
 			OnActivate: func(ev *tern.Activate) {
 				switch ev.Item {

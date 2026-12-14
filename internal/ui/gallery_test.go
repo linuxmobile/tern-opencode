@@ -153,3 +153,21 @@ func TestToolDetailClosesWhenToolGone(t *testing.T) {
 		t.Fatal("detail view for a missing tool")
 	}
 }
+
+func TestToolDetailActionRoutes(t *testing.T) {
+	var opened string
+	h := handlers{openDetail: func(id string) { opened = id }, approve: func(string, string, string) {}}
+	el := entryNode(0, Entry{Kind: EntryTool, ID: "c1", Tool: &Tool{ID: "c1", Name: "bash"}}, h)
+	tool, ok := el.(ui.Tool)
+	if !ok {
+		t.Fatalf("element = %T", el)
+	}
+	act := tool.OnAction["detail"]
+	if act == nil {
+		t.Fatalf("actions = %v, want detail", tool.OnAction)
+	}
+	act(&tern.Action{Act: "detail"})
+	if opened != "c1" {
+		t.Fatalf("opened = %q", opened)
+	}
+}
