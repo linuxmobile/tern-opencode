@@ -18,7 +18,7 @@ import (
 // localCommands are the slash commands the surface handles itself.
 var localCommands = []string{
 	"help", "usage", "context", "compact", "diff", "export", "copy", "link",
-	"clear", "new", "resume", "continue", "model", "effort", "mode", "exit", "quit",
+	"clear", "new", "resume", "continue", "model", "effort", "mode", "agent", "reload", "exit", "quit",
 }
 
 // builtinServerCommands are server-defined command templates the
@@ -42,6 +42,8 @@ var commandHelp = map[string]string{
 	"model":    "show or set the model",
 	"effort":   "show or set the effort",
 	"mode":     "show or set the mode (build/plan)",
+	"agent":    "switch to the next agent (or name one)",
+	"reload":   "reload agents, commands, skills and files",
 	"exit":     "quit",
 	"quit":     "quit",
 }
@@ -217,10 +219,24 @@ func (a *App) runLocal(name, args string) error {
 		a.openPicker()
 	case "continue":
 		a.continueLatest()
-	case "model", "effort":
+	case "model":
+		if args == "" {
+			a.openModelPicker()
+		} else {
+			a.setConfigArg(name, args)
+		}
+	case "effort":
 		a.setConfigArg(name, args)
 	case "mode":
 		a.setModeArg(args)
+	case "agent":
+		if args == "" {
+			a.cycleMode()
+		} else {
+			a.setModeArg(args)
+		}
+	case "reload":
+		a.reloadConfig()
 	case "shell":
 		a.runShell(args)
 	}
@@ -471,6 +487,16 @@ func (a *App) compactContext() {
 	a.reportComputed()
 	a.render()
 	go a.runPrompt([]acp.Block{acp.TextBlock("/compact")})
+}
+
+// reloadConfig re-fetches the catalog and workspace file list.
+func (a *App) reloadConfig() {
+	a.mu.Lock()
+	a.catalogDone = false
+	a.mu.Unlock()
+	go a.loadCatalog()
+	go a.loadFiles()
+	a.notice("Reloading agents, commands, skills and files…")
 }
 
 // setConfigArg shows the current value or sets it when args are given.

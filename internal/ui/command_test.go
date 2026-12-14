@@ -27,6 +27,9 @@ func TestParseCommand(t *testing.T) {
 		{"/usage extra words", "usage", "extra words", true},
 		{"!ls -la", "shell", "ls -la", true},
 		{"/compact", "compact", "", true},
+		{"/agent", "agent", "", true},
+		{"/agent plan", "agent", "plan", true},
+		{"/reload", "reload", "", true},
 		{"/resume", "resume", "", true},
 		{"/link", "link", "", true},
 		{"hello world", "", "", false},
@@ -200,6 +203,59 @@ func TestSubmitServerCommand(t *testing.T) {
 	if len(app.pending) != 0 {
 		t.Fatalf("pending not drained: %+v", app.pending)
 	}
+}
+
+func TestAgentCommand(t *testing.T) {
+	app := testApp()
+	app.model.Mode = "build"
+	app.model.ModeOpts = []configChoice{{Value: "build"}, {Value: "plan"}}
+	if err := app.runLocal("agent", ""); err != nil {
+		t.Fatal(err)
+	}
+	if app.model.Mode != "plan" {
+		t.Fatalf("mode after /agent = %q, want plan (cycled)", app.model.Mode)
+	}
+	if err := app.runLocal("agent", "build"); err != nil {
+		t.Fatal(err)
+	}
+	if app.model.Mode != "build" {
+		t.Fatalf("mode after /agent build = %q", app.model.Mode)
+	}
+}
+
+func TestModelCommandOpensPicker(t *testing.T) {
+	app := testApp()
+	app.model.Model = "p/m1"
+	app.model.ModelOpts = []configChoice{{Value: "p/m1", Label: "M1"}}
+	if err := app.runLocal("model", ""); err != nil {
+		t.Fatal(err)
+	}
+	if app.modelPicker == nil {
+		t.Fatal("/model without args did not open the picker")
+	}
+}
+
+func TestReloadCommand(t *testing.T) {
+	app := testApp()
+	app.cwd = t.TempDir()
+	app.catalogDone = true
+	if err := app.runLocal("reload", ""); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		found := false
+		for _, e := range app.model.Entries {
+			if e.Kind == EntryNotice && strings.Contains(e.Text, "Reloading") {
+				found = true
+			}
+		}
+		if found {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("entries = %+v", app.model.Entries)
 }
 
 func TestUsageText(t *testing.T) {
