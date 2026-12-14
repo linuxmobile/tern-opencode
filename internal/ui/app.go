@@ -1694,6 +1694,16 @@ func (a *App) onReverse(method string, params json.RawMessage) (any, error) {
 		if !a.allowed(req.Path) {
 			return nil, errors.New("outside workspace")
 		}
+		info, err := os.Stat(req.Path)
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, errors.New("not a regular file")
+		}
+		if info.Size() > maxReverseFile {
+			return nil, errors.New("file too large")
+		}
 		data, err := os.ReadFile(req.Path)
 		if err != nil {
 			return nil, err
@@ -1708,6 +1718,9 @@ func (a *App) onReverse(method string, params json.RawMessage) (any, error) {
 		if !a.allowed(req.Path) {
 			return nil, errors.New("outside workspace")
 		}
+		if info, err := os.Lstat(req.Path); err == nil && !info.Mode().IsRegular() {
+			return nil, errors.New("not a regular file")
+		}
 		if err := os.MkdirAll(filepath.Dir(req.Path), 0o755); err != nil {
 			return nil, err
 		}
@@ -1716,13 +1729,36 @@ func (a *App) onReverse(method string, params json.RawMessage) (any, error) {
 	return nil, acp.ErrMethodNotFound
 }
 
-func (a *App) allowed(path string) bool {
-	resolved, err := filepath.EvalSymlinks(path)
+// maxReverseFile caps a reverse fs read.
+const maxReverseFile = 16 << 20
+
+// resolvePath canonicalizes path even when its tail does not exist yet:
+// the deepest existing ancestor is symlink-resolved and the rest
+// re-appended, so a symlinked parent cannot smuggle a path out.
+func resolvePath(path string) string {
+	abs, err := filepath.Abs(path)
 	if err != nil {
-		resolved = filepath.Clean(path)
+		abs = filepath.Clean(path)
 	}
+	rest := ""
+	cur := abs
+	for {
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			return filepath.Join(resolved, rest)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return abs
+		}
+		rest = filepath.Join(filepath.Base(cur), rest)
+		cur = parent
+	}
+}
+
+func (a *App) allowed(path string) bool {
+	resolved := resolvePath(path)
 	for _, root := range a.opts.SandboxRoots() {
-		if rel, err := filepath.Rel(root, resolved); err == nil && rel != ".." && !filepath.IsAbs(rel) && !hasDotDot(rel) {
+		if rel, err := filepath.Rel(resolvePath(root), resolved); err == nil && rel != ".." && !filepath.IsAbs(rel) && !hasDotDot(rel) {
 			return true
 		}
 	}
