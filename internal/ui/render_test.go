@@ -193,6 +193,37 @@ func TestBarShortModelLabels(t *testing.T) {
 	}
 }
 
+func TestEffortLevelMapping(t *testing.T) {
+	cases := map[string]ui.EffortLevel{
+		"default": ui.EffortAuto,
+		"auto":    ui.EffortAuto,
+		"off":     ui.EffortOff,
+		"low":     ui.EffortLow,
+		"medium":  ui.EffortMedium,
+		"high":    ui.EffortHigh,
+		"max":     ui.EffortMax,
+		"":        "",
+	}
+	for id, want := range cases {
+		if got := effortLevel(id); got != want {
+			t.Errorf("effortLevel(%q) = %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestComposerEffortDefaultIsAuto(t *testing.T) {
+	ef, ok := effortNode(&Model{Effort: "default", EffortOpts: []configChoice{
+		{Value: "default", Label: "Default"},
+		{Value: "high", Label: "High"},
+	}})
+	if !ok {
+		t.Fatal("effort node missing")
+	}
+	if ef.Level != ui.EffortAuto || len(ef.Levels) != 2 || ef.Levels[0] != ui.EffortAuto {
+		t.Fatalf("effort = %q levels %v, want default drawn as auto", ef.Level, ef.Levels)
+	}
+}
+
 func TestDetailOverlayTakesTheLayer(t *testing.T) {
 	m := &Model{Dir: "/tmp/ws"}
 	probe := ui.Text{Common: ui.Common{Key: "detail-probe"}, Text: "probe"}

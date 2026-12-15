@@ -83,6 +83,9 @@ func TestCommandCompletions(t *testing.T) {
 	if !found {
 		t.Fatalf("server command missing from bare-slash completions: %v", all)
 	}
+	if all[0].Name != "init" {
+		t.Fatalf("bare-slash completions start with %q, want the server's commands first", all[0].Name)
+	}
 }
 
 func TestCompactCommand(t *testing.T) {
@@ -132,7 +135,7 @@ func TestCompactCommand(t *testing.T) {
 func TestServerCommand(t *testing.T) {
 	app := testApp()
 	app.svcMode = true
-	app.model.Commands = []string{"init", "deploy"}
+	app.model.Commands = []string{"init", "deploy", "git/commit"}
 	cases := []struct {
 		text string
 		name string
@@ -142,6 +145,7 @@ func TestServerCommand(t *testing.T) {
 		{"/init do it", "init", "do it", true},
 		{"/INIT", "init", "", true},
 		{"/deploy now please", "deploy", "now please", true},
+		{"/git/commit fix it", "git/commit", "fix it", true},
 		{"/unknown x", "", "", false},
 		{"/path/to/file", "", "", false},
 		{"hello", "", "", false},

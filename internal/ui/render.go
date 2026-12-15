@@ -969,8 +969,10 @@ func effortLevel(id string) ui.EffortLevel {
 		return ui.EffortMinimal
 	case "low":
 		return ui.EffortLow
-	case "medium", "default":
+	case "medium":
 		return ui.EffortMedium
+	case "default":
+		return ui.EffortAuto
 	case "high":
 		return ui.EffortHigh
 	case "xhigh", "x-high":

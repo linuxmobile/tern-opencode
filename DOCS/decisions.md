@@ -1283,3 +1283,16 @@ superseded ones get a strike-through note pointing at the replacement.
   command's record, and leaving it meant rendering the chat again.
 - **Verified:** unit tests: the overlay carries the full record and
   takes the layer; the chat view stays as it was.
+
+## D67. Server commands lead the slash list; default effort is unresolved
+
+- **Decision:** A bare `/` lists server commands (custom ones included)
+  before the local set. Nested command names such as `git/commit` match.
+  The `default` effort variant maps to the unresolved `auto` ring, and a
+  level just chosen from the picker survives the catalog refresh.
+- **Why:** Custom commands sat under 17 local rows and read as unmapped;
+  `default` drew a medium ring though it names no depth; `effortChoicesFor`
+  could reset the chosen level back to the catalog's current value.
+- **Verified:** unit tests (bare-slash order, nested server command, effort
+  mapping, default glyph). Live: a `hello` command from
+  `.opencode/command/hello.md` led the list and ran.

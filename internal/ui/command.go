@@ -169,7 +169,7 @@ func (a *App) serverCommand(text string) (name, args string, ok bool) {
 		word = rest[:i]
 		args = strings.TrimSpace(rest[i:])
 	}
-	if word == "" || strings.Contains(word, "/") {
+	if word == "" {
 		return "", "", false
 	}
 	name = strings.ToLower(word)
@@ -189,10 +189,10 @@ func commandCompletions(draft string, server []string) []commandHint {
 	}
 	prefix := strings.ToLower(draft[1:])
 	seen := map[string]bool{}
-	var out []commandHint
+	var local, remote []commandHint
 	for _, name := range localCommands {
 		if strings.HasPrefix(name, prefix) {
-			out = append(out, commandHint{Name: name, Detail: commandHelp[name]})
+			local = append(local, commandHint{Name: name, Detail: commandHelp[name]})
 			seen[name] = true
 		}
 	}
@@ -202,11 +202,16 @@ func commandCompletions(draft string, server []string) []commandHint {
 			continue
 		}
 		if strings.HasPrefix(strings.ToLower(name), prefix) {
-			out = append(out, commandHint{Name: name})
+			remote = append(remote, commandHint{Name: name})
 			seen[strings.ToLower(name)] = true
 		}
 	}
-	return out
+	// A bare slash opens the list: the server's commands (custom ones
+	// included) come first so they are not buried under the local set.
+	if prefix == "" {
+		return append(remote, local...)
+	}
+	return append(local, remote...)
 }
 
 func helpText() string {

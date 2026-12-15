@@ -648,12 +648,12 @@ func (a *App) applyModelEffort(model, effort string) {
 			}
 			a.mu.Lock()
 			a.model.Model = model
+			a.effortChoicesFor()
 			if effort != "" {
 				a.model.Effort = effort
 			} else if ref.Variant != "" {
 				a.model.Effort = ref.Variant
 			}
-			a.effortChoicesFor()
 			a.mu.Unlock()
 			a.render()
 			a.notice("model set to " + model)
