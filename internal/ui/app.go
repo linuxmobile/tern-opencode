@@ -161,7 +161,6 @@ type App struct {
 	toolInputs         map[string]string
 	toolNames          map[string]string
 	catalogReload      bool
-	lastUsage          opserver.TokenUsage
 	lastStepUsage      opserver.TokenUsage
 	haveUsage          bool
 	compactionBuf      string
@@ -378,15 +377,25 @@ func (a *App) renderLoop(ctx context.Context) {
 				debugf("render: %v", err)
 			}
 			a.mu.Lock()
-			// Fast-path text ops moved the frontend buffer past
-			// the SDK's sent tree; if this render's text differs,
-			// the diff may emit nothing (submit-clear), leaving
-			// stuck optimistic text. Force an authoritative replace.
-			if a.fastDirty && a.sentDraft != sentDraft {
-				_ = surface.Send(tern.OpText(composerFocusID, "replace", sentDraft))
+			// Fast-path text ops move the frontend buffer past
+			// the SDK's sent tree, and a parted edit leaves it
+			// somewhere else entirely. The render above may emit
+			// nothing (submit-clear) or append the same text
+			// again, so always end with one authoritative
+			// replace of the draft as it stands now.
+			curText, curCursor := editorDisplay(&a.model, handlers{compDismiss: a.compDismiss, compSel: a.compSel})
+			if a.fastDirty {
+				_ = surface.Send(
+					tern.OpText(composerFocusID, "replace", curText),
+					tern.OpSet(composerFocusID, map[string]any{"cursor": curCursor}),
+				)
 			}
 			a.fastDirty = false
-			a.sentDraft, a.sentCursor16 = sentDraft, sentCursor16
+			if curText == sentDraft {
+				a.sentDraft, a.sentCursor16 = sentDraft, sentCursor16
+			} else {
+				a.sentDraft, a.sentCursor16 = curText, curCursor
+			}
 			a.compMounted = false
 			a.compKind = ""
 			if qv == nil && pv == nil && mv == nil && completionPicker(&a.model, h) != nil {
@@ -596,9 +605,6 @@ func (a *App) applySessionFieldsLocked(sess *opserver.Session) {
 	if sess.Agent != "" {
 		a.model.Mode = sess.Agent
 	}
-	// Seed the cumulative usage baseline so the next usage event's
-	// per-step delta is measured from the loaded session, not zero.
-	a.lastUsage = sess.Tokens
 	a.backfillContextLocked(sess)
 	a.sessionConfig = true
 }
@@ -1001,6 +1007,10 @@ func (a *App) onUpdate(u acp.Update) {
 				if json.Unmarshal(b.ContentRaw, &s) == nil {
 					summary = s.Summary
 				}
+			}
+			k := strings.ToLower(b.Kind)
+			if strings.Contains(k, "complete") || strings.Contains(k, "done") || strings.Contains(k, "end") {
+				m.ContextUsed = 0
 			}
 			if text := compactionNotice(m, b.Kind, summary); text != a.lastCompact {
 				a.lastCompact = text
@@ -1989,6 +1999,7 @@ func (a *App) handle(input tern.Input) error {
 		a.mu.Unlock()
 		return a.submit()
 	case *tern.Edit:
+		resync := false
 		a.mu.Lock()
 		if pq := a.frontQuestionLocked(); pq != nil && strings.HasSuffix(ev.ID, ".other") {
 			key := strings.TrimSuffix(ev.ID, ".other")
@@ -2034,10 +2045,23 @@ func (a *App) handle(input tern.Input) error {
 					cursor += hidden
 				}
 				a.model.Cursor = runeIndexAtUTF16(next, cursor)
+			} else {
+				resync = true
 			}
+		} else {
+			// The frontend edited text we no longer hold: its buffer
+			// and ours have parted, so take the model's text back.
+			resync = true
+		}
+		if resync {
+			a.fastDirty = true
 		}
 		a.mu.Unlock()
-		a.renderDraft()
+		if resync {
+			a.render()
+		} else {
+			a.renderDraft()
+		}
 	case *tern.Undo:
 		a.mu.Lock()
 		if pq := a.frontQuestionLocked(); pq != nil && strings.HasSuffix(ev.ID, ".other") {
@@ -2223,9 +2247,12 @@ func (a *App) onKey(k tern.Key) error {
 	a.mu.Lock()
 	text := k.Text
 	ctrl := k.Ctrl
+	shift := k.Shift
+	alt := k.Alt
+	meta := k.Meta
 	name := k.Name
 	a.mu.Unlock()
-	debugf("key: name=%q ctrl=%v text=%q", name, ctrl, text)
+	debugf("key: name=%q ctrl=%v shift=%v text=%q", name, ctrl, shift, text)
 
 	a.mu.Lock()
 	viewing := a.viewingChild != ""
@@ -2408,6 +2435,14 @@ func (a *App) onKey(k tern.Key) error {
 		}
 		return nil
 	case "enter":
+		if shift || alt || meta {
+			a.mu.Lock()
+			a.pushUndoLocked()
+			a.model.Insert("\n")
+			a.mu.Unlock()
+			a.renderDraft()
+			return nil
+		}
 		return a.submit()
 	case "backspace":
 		a.mu.Lock()

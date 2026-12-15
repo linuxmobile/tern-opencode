@@ -9,6 +9,35 @@ import (
 	"github.com/stencil-hq/tern-sdk/go/tern/ui"
 )
 
+func TestShiftEnterInsertsNewline(t *testing.T) {
+	app := testApp()
+	app.model.SetDraft("hi")
+	if err := app.onKey(tern.Key{Name: "enter", Shift: true}); err != nil {
+		t.Fatal(err)
+	}
+	if app.model.Draft != "hi\n" || app.model.Cursor != 3 {
+		t.Fatalf("draft = %q cursor %d, want a new line at the caret", app.model.Draft, app.model.Cursor)
+	}
+}
+
+func TestEditMismatchForcesResync(t *testing.T) {
+	app := testApp()
+	app.model.SetDraft("abc")
+	if err := app.handle(&tern.Edit{ID: composerID, From: 0, To: 0, Text: "x", Cursor: 1, Len: 99}); err != nil {
+		t.Fatal(err)
+	}
+	app.mu.Lock()
+	dirty := app.fastDirty
+	draft := app.model.Draft
+	app.mu.Unlock()
+	if !dirty {
+		t.Fatal("fastDirty = false, want a forced resync of the editor text")
+	}
+	if draft != "abc" {
+		t.Fatalf("draft = %q, want the model text kept", draft)
+	}
+}
+
 func TestApplyConfigStoresChoices(t *testing.T) {
 	m := &Model{}
 	applyConfigTo(m, []acp.ConfigOption{{

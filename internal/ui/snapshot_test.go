@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	server "github.com/linuxmobile/tern-opencode/internal/server"
@@ -141,8 +142,47 @@ func TestBuildSnapshotContextUsedFromLastAssistant(t *testing.T) {
 	}
 	m := &Model{Dir: "/ws"}
 	buildSnapshot(m, msgs)
-	if m.ContextUsed != 144565 {
-		t.Fatalf("context used = %d, want last message input+cache", m.ContextUsed)
+	if m.ContextUsed != 144624 {
+		t.Fatalf("context used = %d, want the last message's full token count", m.ContextUsed)
+	}
+}
+
+func TestBuildSnapshotCompactionResetsContextAndKeepsNotice(t *testing.T) {
+	raw := `[
+	 {"id":"msg_a1","time":{"created":100},"type":"assistant","tokens":{"input":500000,"output":100,"cache":{"read":60000,"write":0}},"content":[{"type":"text","text":"before"}]},
+	 {"id":"msg_c1","time":{"created":150},"type":"compaction","status":"completed","reason":"manual","summary":"The goal was X.","tokens":{"input":560000,"output":300}},
+	 {"id":"msg_a2","time":{"created":200},"type":"assistant","tokens":{"input":3000,"output":40,"cache":{"read":1000,"write":0}},"content":[{"type":"text","text":"after"}]}
+	]`
+	var msgs []server.Message
+	if err := json.Unmarshal([]byte(raw), &msgs); err != nil {
+		t.Fatal(err)
+	}
+	m := &Model{Dir: "/ws"}
+	buildSnapshot(m, msgs)
+	if m.ContextUsed != 4040 {
+		t.Fatalf("context used = %d, want only the reply after the compaction", m.ContextUsed)
+	}
+	if n := lastEntry(m, EntryNotice); n == nil || !strings.Contains(n.Text, "Context compacted") {
+		t.Fatalf("compaction notice = %+v", n)
+	}
+}
+
+func TestBuildSnapshotCompactionLastHidesContext(t *testing.T) {
+	raw := `[
+	 {"id":"msg_a1","time":{"created":100},"type":"assistant","tokens":{"input":500000,"output":100,"cache":{"read":60000,"write":0}},"content":[{"type":"text","text":"before"}]},
+	 {"id":"msg_c1","time":{"created":150},"type":"compaction","status":"completed","reason":"manual","summary":"The goal was X.","tokens":{"input":560000,"output":300}}
+	]`
+	var msgs []server.Message
+	if err := json.Unmarshal([]byte(raw), &msgs); err != nil {
+		t.Fatal(err)
+	}
+	m := &Model{Dir: "/ws"}
+	buildSnapshot(m, msgs)
+	if m.ContextUsed != 0 {
+		t.Fatalf("context used = %d, want none after the last compaction", m.ContextUsed)
+	}
+	if n := lastEntry(m, EntryNotice); n == nil || !strings.Contains(n.Text, "Context compacted") {
+		t.Fatalf("compaction notice = %+v", n)
 	}
 }
 

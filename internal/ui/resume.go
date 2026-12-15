@@ -295,9 +295,7 @@ func (a *App) loadSessionByIDSvc(id string) {
 	if tmp.Title != "" {
 		a.model.Title = tmp.Title
 	}
-	if tmp.ContextUsed > 0 {
-		a.model.ContextUsed = tmp.ContextUsed
-	}
+	a.model.ContextUsed = tmp.ContextUsed
 	if tmp.ContextSize > 0 {
 		a.model.ContextSize = tmp.ContextSize
 		a.model.Cost = tmp.Cost

@@ -1223,3 +1223,38 @@ superseded ones get a strike-through note pointing at the replacement.
   the separate effort menu duplicated the model panel's.
 - **Verified:** unit tests (glyph carries the mapped level and levels;
   a click opens the model panel).
+
+## D63. Context is the last assistant step, cleared by compaction
+
+- **Decision:** `ContextUsed` comes from each assistant step's own tokens
+  (`session.step.ended`, counted as Tern's session view does: input, output,
+  reasoning and cache read/write), not from the delta of the session's
+  cumulative usage. A completed compaction clears it until the next step,
+  and compaction messages replay as notices when a session resumes.
+- **Why:** Cumulative usage never shrinks, so the compaction request's own
+  large usage was shown as the context left behind (563k after compacting),
+  and the compaction vanished from the conversation on reopen because the
+  snapshot skipped its message type. Tern's own TUI reads the last
+  assistant message after the last completed compaction and draws the
+  compaction as a divider.
+- **Verified:** unit tests (usage alone moves nothing; a step sets the
+  meter; compaction clears it and its usage is ignored; a snapshot with a
+  trailing compaction hides the meter, keeps the notice, and a later reply
+  restores it).
+
+## D64. Shift+Enter breaks the line; a parted edit resyncs
+
+- **Decision:** Shift/Alt/Meta+Enter insert a newline in the composer
+  (Ctrl+Enter still queues). When an `edit` event cannot be folded into
+  the draft (length or completion range mismatch), keep the model's text,
+  mark the editor dirty and take a full render, which ends with an
+  authoritative text replace. Every full render after fast-path typing
+  also ends with that replace, whatever the rendered text says.
+- **Why:** The fast path sends raw text ops past the SDK's sent tree, and a
+  parted frontend buffer left the drawn text duplicated with no way to
+  delete it; the old resync only ran when the rendered text differed, which
+  is exactly not the case when the buffers have already parted.
+- **Verified:** unit tests (Shift+Enter inserts at the caret; a mismatched
+  edit keeps the draft and marks the resync). The duplicate itself has no
+  deterministic repro yet; headless typing and a full render keep the
+  editor text exact.

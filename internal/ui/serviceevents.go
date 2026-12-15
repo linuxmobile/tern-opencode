@@ -333,21 +333,21 @@ func (a *App) applyServiceEvent(ev server.Event) {
 			}
 		}
 	case "session.usage.updated":
-		if u, ok := parseUsage(ev.Data); ok {
-			// The event carries session-cumulative tokens; the
-			// current prompt size is this step's delta.
-			a.lastStepUsage = usageDelta(a.lastUsage, u)
-			a.lastUsage = u
+		if !isChild {
+			target.Cost = usageCost(ev.Data)
+		}
+	case "session.step.ended", "session.step.failed":
+		var d struct {
+			Tokens *server.TokenUsage `json:"tokens"`
+		}
+		if err := json.Unmarshal(ev.Data, &d); err == nil && d.Tokens != nil && !isChild {
+			a.lastStepUsage = *d.Tokens
 			a.haveUsage = true
-			if !isChild {
-				s := a.lastStepUsage
-				used := int(s.Input + s.Cache.Read + s.Cache.Write)
-				if target.ContextSize > 0 && used > target.ContextSize {
-					used = target.ContextSize
-				}
-				target.ContextUsed = used
-				target.Cost = usageCost(ev.Data)
+			used := contextTokens(*d.Tokens)
+			if target.ContextSize > 0 && used > target.ContextSize {
+				used = target.ContextSize
 			}
+			target.ContextUsed = used
 		}
 	case "session.agent.selected":
 		var d struct {
@@ -464,43 +464,10 @@ func (a *App) svcUsageNoticeLocked() string {
 		shortTokens(int(u.Input)), shortTokens(int(u.Output)), shortTokens(int(u.Cache.Read)))
 }
 
-// usageDelta is the per-step token delta between two cumulative
-// usage snapshots (components never go negative).
-func usageDelta(prev, cur server.TokenUsage) server.TokenUsage {
-	part := func(a, b int64) int64 {
-		if a > b {
-			return a - b
-		}
-		return 0
-	}
-	var d server.TokenUsage
-	d.Input = part(cur.Input, prev.Input)
-	d.Output = part(cur.Output, prev.Output)
-	d.Reasoning = part(cur.Reasoning, prev.Reasoning)
-	d.Cache.Read = part(cur.Cache.Read, prev.Cache.Read)
-	d.Cache.Write = part(cur.Cache.Write, prev.Cache.Write)
-	return d
-}
-
-func parseUsage(data json.RawMessage) (server.TokenUsage, bool) {
-	var probe struct {
-		Usage  *server.TokenUsage `json:"usage"`
-		Tokens *server.TokenUsage `json:"tokens"`
-		Direct *server.TokenUsage `json:"-"`
-	}
-	if err := json.Unmarshal(data, &probe); err == nil {
-		if probe.Usage != nil {
-			return *probe.Usage, true
-		}
-		if probe.Tokens != nil {
-			return *probe.Tokens, true
-		}
-	}
-	var direct server.TokenUsage
-	if err := json.Unmarshal(data, &direct); err == nil && (direct.Input != 0 || direct.Output != 0) {
-		return direct, true
-	}
-	return server.TokenUsage{}, false
+// contextTokens sizes the context a step leaves behind, as Tern's own
+// session view counts it: everything the request read and wrote.
+func contextTokens(u server.TokenUsage) int {
+	return int(u.Input + u.Output + u.Reasoning + u.Cache.Read + u.Cache.Write)
 }
 
 func usageCost(data json.RawMessage) float64 {
@@ -550,6 +517,11 @@ func (a *App) applyCompactionLocked(m *Model, ev server.Event) {
 			summary = a.compactionBuf
 		}
 		a.compactionBuf = ""
+		// The context the next request opens with is the summary plus
+		// the kept tail; the compaction's own usage is not it.
+		m.ContextUsed = 0
+		a.lastStepUsage = server.TokenUsage{}
+		a.haveUsage = false
 		if text := compactionNotice(m, kind, summary); text != a.lastCompact {
 			a.lastCompact = text
 			m.AddNotice(text)

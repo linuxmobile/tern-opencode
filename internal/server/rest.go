@@ -121,6 +121,9 @@ type Message struct {
 	Cost    float64       `json:"cost"`
 	Tokens  TokenUsage    `json:"tokens"`
 	Finish  string        `json:"finish"`
+	Status  string        `json:"status"`
+	Reason  string        `json:"reason"`
+	Summary string        `json:"summary"`
 	Content []Part        `json:"content"`
 	Files   []MessageFile `json:"files"`
 	Time    struct {

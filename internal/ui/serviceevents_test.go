@@ -42,41 +42,60 @@ func TestServiceTextAndToolEvents(t *testing.T) {
 	}
 }
 
-func TestServiceUsageMeterUsesStepDelta(t *testing.T) {
+func TestServiceContextFollowsAssistantSteps(t *testing.T) {
 	app := testApp()
 	app.setSession("ses_1")
 	app.svcMode = true
 	app.toolInputs = map[string]string{}
 	app.model.ContextSize = 1_000_000
 
+	step := func(input, output, read int64) {
+		app.applyServiceEvent(svcEvent("session.step.ended",
+			`{"sessionID":"ses_1","assistantMessageID":"msg_1","tokens":{"input":`+strconv.FormatInt(input, 10)+`,"output":`+strconv.FormatInt(output, 10)+`,"reasoning":0,"cache":{"read":`+strconv.FormatInt(read, 10)+`,"write":0}}}`))
+	}
 	usage := func(input, read int64) {
 		app.applyServiceEvent(svcEvent("session.usage.updated",
 			`{"sessionID":"ses_1","cost":0,"tokens":{"input":`+strconv.FormatInt(input, 10)+`,"output":10,"reasoning":0,"cache":{"read":`+strconv.FormatInt(read, 10)+`,"write":0}}}`))
 	}
-	// Cumulative events: step1 prompt 441+0, step2 prompt grows
-	// by the tool result (50 new input, 14196 cache warmed).
+	// Cumulative usage alone says nothing about the prompt size.
 	usage(441, 0)
 	app.mu.Lock()
 	got := app.model.ContextUsed
 	app.mu.Unlock()
-	if got != 441 {
-		t.Fatalf("after step1 ContextUsed = %d, want 441", got)
+	if got != 0 {
+		t.Fatalf("after usage only ContextUsed = %d, want 0", got)
 	}
-	usage(491, 14196)
+	step(441, 10, 0)
 	app.mu.Lock()
 	got = app.model.ContextUsed
 	app.mu.Unlock()
-	// Step delta: (491-441) + 14196 = 14246, NOT cumulative 14687.
-	if got != 14246 {
-		t.Fatalf("after step2 ContextUsed = %d, want 14246 (step delta)", got)
+	if got != 451 {
+		t.Fatalf("after step1 ContextUsed = %d, want 451", got)
 	}
-	// A later turn's first event must not resurrect cumulative totals.
+	step(491, 10, 14196)
+	app.mu.Lock()
+	got = app.model.ContextUsed
+	app.mu.Unlock()
+	if got != 14697 {
+		t.Fatalf("after step2 ContextUsed = %d, want 14697", got)
+	}
+	// Compaction resets the context; its own large usage is not the
+	// size of what the next request opens with.
+	app.applyServiceEvent(svcEvent("session.compaction.started", `{"sessionID":"ses_1"}`))
+	app.applyServiceEvent(svcEvent("session.compaction.ended", `{"sessionID":"ses_1","text":"summary"}`))
 	usage(600, 500000)
 	app.mu.Lock()
 	got = app.model.ContextUsed
 	app.mu.Unlock()
-	if got != 109+485804 {
-		t.Fatalf("next turn ContextUsed = %d, want %d", got, 109+485804)
+	if got != 0 {
+		t.Fatalf("after compaction ContextUsed = %d, want 0", got)
+	}
+	step(700, 20, 300)
+	app.mu.Lock()
+	got = app.model.ContextUsed
+	app.mu.Unlock()
+	if got != 1020 {
+		t.Fatalf("after post-compaction step ContextUsed = %d, want 1020", got)
 	}
 }
 

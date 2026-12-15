@@ -55,8 +55,8 @@ func buildSnapshot(m *Model, msgs []server.Message) {
 			}
 			m.AddUser(text, atts)
 		case "assistant":
-			if used := msg.Tokens.Input + msg.Tokens.Cache.Read + msg.Tokens.Cache.Write; used > 0 {
-				m.ContextUsed = int(used)
+			if used := contextTokens(msg.Tokens); used > 0 {
+				m.ContextUsed = used
 			}
 			for _, part := range msg.Content {
 				switch part.Type {
@@ -87,6 +87,16 @@ func buildSnapshot(m *Model, msgs []server.Message) {
 				case "tool":
 					m.addSnapshotTool(msg, part)
 				}
+			}
+		case "compaction":
+			switch msg.Status {
+			case "completed":
+				m.ContextUsed = 0
+				m.AddNotice(compactionNotice(m, "session.compaction.ended", msg.Summary))
+			case "running":
+				m.AddNotice(compactionNotice(m, "session.compaction.started", ""))
+			case "failed":
+				m.AddNotice("Context compaction failed.")
 			}
 		}
 	}
