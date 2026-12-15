@@ -85,8 +85,11 @@ func TestToolNodeFidelity(t *testing.T) {
 	if tool.Age != nil {
 		t.Fatalf("age on settled tool = %v", *tool.Age)
 	}
+	if diff, ok := tool.Children[0].(ui.Diff); !ok || diff.Stream {
+		t.Fatalf("settled diff = %+v, want complete", tool.Children[0])
+	}
 
-	running := &Tool{Name: "bash", Status: "in_progress", StartedMs: now - 3000}
+	running := &Tool{Name: "bash", Status: "in_progress", DiffPath: "/ws/main.go", Diff: "+a\n", StartedMs: now - 3000}
 	node = entryNode(1, Entry{Kind: EntryTool, Tool: running}, handlers{}, "")
 	tool, ok = node.(ui.Tool)
 	if !ok {
@@ -94,6 +97,9 @@ func TestToolNodeFidelity(t *testing.T) {
 	}
 	if tool.Age == nil || *tool.Age < 3000 {
 		t.Fatalf("age = %v, want >= 3000", tool.Age)
+	}
+	if diff, ok := tool.Children[0].(ui.Diff); !ok || !diff.Stream {
+		t.Fatalf("running diff = %+v, want streaming", tool.Children[0])
 	}
 }
 

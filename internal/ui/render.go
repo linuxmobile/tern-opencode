@@ -372,7 +372,7 @@ func entryNode(i int, e Entry, h handlers, cwd string) tern.Element {
 func toolElement(t *Tool, h handlers, collapsed bool) tern.Element {
 	children := []tern.Element{}
 	if t.Diff != "" {
-		children = append(children, ui.Diff{Path: t.DiffPath, Text: t.Diff})
+		children = append(children, ui.Diff{Path: t.DiffPath, Text: t.Diff, Stream: toolStatus(t.Status) == ui.Running})
 	}
 	if t.Output != "" {
 		children = append(children, toolOutputNode(t))
