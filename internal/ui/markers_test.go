@@ -9,23 +9,23 @@ import (
 
 func TestChatPartMarkers(t *testing.T) {
 	h := handlers{}
-	user := entryNode(0, Entry{Kind: EntryUser, Text: "hi"}, h).(ui.Message)
+	user := entryNode(0, Entry{Kind: EntryUser, Text: "hi"}, h, "").(ui.Message)
 	if user.Props["chatPart"] != "prompt" {
 		t.Fatalf("user chatPart = %v", user.Props)
 	}
-	reply := entryNode(1, Entry{Kind: EntryReply, Text: "hello"}, h).(ui.Message)
+	reply := entryNode(1, Entry{Kind: EntryReply, Text: "hello"}, h, "").(ui.Message)
 	if reply.Props["chatPart"] != "reply" || reply.Props["interrupted"] != nil {
 		t.Fatalf("reply props = %v", reply.Props)
 	}
-	cancelled := entryNode(2, Entry{Kind: EntryReply, Text: "partial", Interrupted: true}, h).(ui.Message)
+	cancelled := entryNode(2, Entry{Kind: EntryReply, Text: "partial", Interrupted: true}, h, "").(ui.Message)
 	if cancelled.Props["interrupted"] != true {
 		t.Fatalf("cancelled reply props = %v", cancelled.Props)
 	}
-	notice := entryNode(3, Entry{Kind: EntryNotice, Text: "note"}, h).(ui.Text)
+	notice := entryNode(3, Entry{Kind: EntryNotice, Text: "note"}, h, "").(ui.Text)
 	if notice.Props["chatPart"] != "notice" {
 		t.Fatalf("notice props = %v", notice.Props)
 	}
-	command := entryNode(4, Entry{Kind: EntryCommand, Title: "/help", Text: "x"}, h).(ui.Card)
+	command := entryNode(4, Entry{Kind: EntryCommand, Title: "/help", Text: "x"}, h, "").(ui.Card)
 	if command.Props["chatPart"] != "note" {
 		t.Fatalf("command props = %v", command.Props)
 	}
@@ -37,7 +37,7 @@ func TestChatPartMarkers(t *testing.T) {
 
 func TestThoughtIsSectionInReply(t *testing.T) {
 	h := handlers{}
-	live := entryNode(0, Entry{Kind: EntryThought, Text: "**Checking** the cache", Streaming: true}, h).(ui.Col)
+	live := entryNode(0, Entry{Kind: EntryThought, Text: "**Checking** the cache", Streaming: true}, h, "/tmp/ws").(ui.Col)
 	if live.Props["chatPart"] != "reply" || len(live.Children) != 1 {
 		t.Fatalf("thought wrapper = %+v", live)
 	}
@@ -52,11 +52,11 @@ func TestThoughtIsSectionInReply(t *testing.T) {
 		t.Fatal("thought section not collapsible")
 	}
 	md, ok := section.Children[0].(ui.Md)
-	if !ok || !md.Stream {
+	if !ok || !md.Stream || md.Cwd != "/tmp/ws" {
 		t.Fatalf("thought body child = %T %+v", section.Children[0], section.Children[0])
 	}
 
-	done := entryNode(1, Entry{Kind: EntryThought, Text: "settled"}, h).(ui.Col)
+	done := entryNode(1, Entry{Kind: EntryThought, Text: "settled"}, h, "").(ui.Col)
 	section = done.Children[0].(ui.Section)
 	if section.Props["live"] != nil {
 		t.Fatalf("settled thought live = %v", section.Props)
@@ -79,7 +79,7 @@ func TestEntryTiming(t *testing.T) {
 		t.Fatalf("reply timing = %+v", reply)
 	}
 
-	node := entryNode(0, thought, handlers{}).(ui.Col)
+	node := entryNode(0, thought, handlers{}, "").(ui.Col)
 	if node.Props["at"] != thought.StartedMs {
 		t.Fatalf("wrapper at = %v", node.Props)
 	}

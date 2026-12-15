@@ -123,12 +123,12 @@ func TestStylesCSS(t *testing.T) {
 
 func TestEntryMessageNodes(t *testing.T) {
 	h := handlers{}
-	user := entryNode(0, Entry{Kind: EntryUser, Text: "hi"}, h)
+	user := entryNode(0, Entry{Kind: EntryUser, Text: "hi"}, h, "")
 	msg, ok := user.(ui.Message)
 	if !ok || msg.Side != ui.MessageEnd || msg.Author != "You" {
 		t.Fatalf("user node = %T %+v", user, msg)
 	}
-	reply := entryNode(1, Entry{Kind: EntryReply, Text: "hello", Streaming: true}, h)
+	reply := entryNode(1, Entry{Kind: EntryReply, Text: "hello", Streaming: true}, h, "")
 	rmsg, ok := reply.(ui.Message)
 	if !ok || rmsg.Author != "OpenCode" || !rmsg.Pending {
 		t.Fatalf("reply node = %T %+v", reply, rmsg)

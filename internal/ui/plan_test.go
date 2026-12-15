@@ -62,7 +62,7 @@ func TestPlanChecklistNode(t *testing.T) {
 		{Text: "two", Status: "in_progress"},
 		{Text: "three", Status: "pending"},
 	}}
-	node := entryNode(0, e, handlers{})
+	node := entryNode(0, e, handlers{}, "")
 	list, ok := node.(ui.Checklist)
 	if !ok {
 		t.Fatalf("plan node = %T", node)

@@ -68,7 +68,7 @@ func TestToolTimers(t *testing.T) {
 func TestToolNodeFidelity(t *testing.T) {
 	now := time.Now().UnixMilli()
 	done := &Tool{Name: "edit", Status: "completed", DiffPath: "/ws/main.go", Diff: "+a\n+b\n-c\n", HasExit: true, Exit: 1, StartedMs: now - 9000, TookMs: 640}
-	node := entryNode(0, Entry{Kind: EntryTool, Tool: done}, handlers{})
+	node := entryNode(0, Entry{Kind: EntryTool, Tool: done}, handlers{}, "")
 	tool, ok := node.(ui.Tool)
 	if !ok {
 		t.Fatalf("tool node = %T", node)
@@ -87,7 +87,7 @@ func TestToolNodeFidelity(t *testing.T) {
 	}
 
 	running := &Tool{Name: "bash", Status: "in_progress", StartedMs: now - 3000}
-	node = entryNode(1, Entry{Kind: EntryTool, Tool: running}, handlers{})
+	node = entryNode(1, Entry{Kind: EntryTool, Tool: running}, handlers{}, "")
 	tool, ok = node.(ui.Tool)
 	if !ok {
 		t.Fatalf("running tool node = %T", node)
@@ -99,13 +99,13 @@ func TestToolNodeFidelity(t *testing.T) {
 
 func TestToolOutputKinds(t *testing.T) {
 	bash := &Tool{Name: "bash", Kind: "execute", Status: "completed", Output: "ok\n"}
-	node := entryNode(0, Entry{Kind: EntryTool, Tool: bash}, handlers{})
+	node := entryNode(0, Entry{Kind: EntryTool, Tool: bash}, handlers{}, "")
 	tool := node.(ui.Tool)
 	if _, ok := tool.Children[0].(ui.Ansi); !ok {
 		t.Fatalf("bash output = %T, want Ansi", tool.Children[0])
 	}
 	read := &Tool{Name: "read", Status: "completed", DiffPath: "/ws/main.go", Output: "package main\n"}
-	node = entryNode(1, Entry{Kind: EntryTool, Tool: read}, handlers{})
+	node = entryNode(1, Entry{Kind: EntryTool, Tool: read}, handlers{}, "")
 	tool = node.(ui.Tool)
 	code, ok := tool.Children[0].(ui.Code)
 	if !ok || code.Lang != "go" || code.Path != "/ws/main.go" {

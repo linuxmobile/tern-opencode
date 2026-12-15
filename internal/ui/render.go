@@ -248,7 +248,7 @@ func withNodeKey(node tern.Element, key string) tern.Element {
 	return node
 }
 
-func entryNode(i int, e Entry, h handlers) tern.Element {
+func entryNode(i int, e Entry, h handlers, cwd string) tern.Element {
 	switch e.Kind {
 	case EntryUser:
 		children := []tern.Element{}
@@ -291,6 +291,7 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 				Common: ui.Common{Key: "body"},
 				Text:   e.Text,
 				Stream: e.Streaming,
+				Cwd:    cwd,
 			}),
 		}
 	case EntryThought:
@@ -318,6 +319,7 @@ func entryNode(i int, e Entry, h handlers) tern.Element {
 					Common: ui.Common{Key: "text"},
 					Text:   e.Text,
 					Stream: e.Streaming,
+					Cwd:    cwd,
 				}),
 			}),
 		}
@@ -660,7 +662,7 @@ func transcript(m *Model, h handlers) []tern.Element {
 		if e.Kind == EntryTool && e.Tool != nil {
 			runMedia = append(runMedia, e.Tool.Media...)
 		}
-		node := entryNode(i, e, h)
+		node := entryNode(i, e, h, m.Dir)
 		if len(runMedia) > 0 && (e.Kind == EntryReply || e.Kind == EntryUser) {
 			gallery := galleryNode(galleryIdx, runMedia)
 			galleryIdx++

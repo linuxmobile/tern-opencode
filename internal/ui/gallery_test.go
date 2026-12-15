@@ -12,7 +12,7 @@ func TestToolHeadCollapsedWithoutPreview(t *testing.T) {
 	tool := &Tool{ID: "c1", Name: "read", Status: "in_progress", Target: "internal/ui/render.go", TargetKind: "path", Output: "line one\nline two\n"}
 	e := Entry{Kind: EntryTool, ID: "c1", Tool: tool}
 	h := handlers{approve: func(string, string, string) {}, openChild: func(string) {}}
-	el := entryNode(0, e, h)
+	el := entryNode(0, e, h, "")
 	tc, ok := el.(ui.Tool)
 	if !ok {
 		t.Fatalf("element = %T", el)
@@ -37,7 +37,7 @@ func TestToolHeadCollapsedWithoutPreview(t *testing.T) {
 func TestToolMediaRendersImageNode(t *testing.T) {
 	tool := &Tool{ID: "c1", Name: "read", Status: "completed", Target: "/tmp/shot.png", TargetKind: "path", Output: "Image read successfully", Media: []entryAttachment{{Name: "shot.png", Mime: "image/png", Blob: "deadbeef"}}}
 	h := handlers{approve: func(string, string, string) {}, openChild: func(string) {}}
-	el := entryNode(0, Entry{Kind: EntryTool, ID: "c1", Tool: tool}, h)
+	el := entryNode(0, Entry{Kind: EntryTool, ID: "c1", Tool: tool}, h, "")
 	tc, ok := el.(ui.Tool)
 	if !ok {
 		t.Fatalf("element = %T", el)
@@ -60,7 +60,7 @@ func TestToolMediaRendersImageNode(t *testing.T) {
 func TestToolMediaNonImageRendersAttachment(t *testing.T) {
 	tool := &Tool{ID: "c1", Name: "read", Status: "completed", Media: []entryAttachment{{Name: "doc.pdf", Mime: "application/pdf", Path: "/tmp/doc.pdf"}}}
 	h := handlers{approve: func(string, string, string) {}, openChild: func(string) {}}
-	el := entryNode(0, Entry{Kind: EntryTool, ID: "c1", Tool: tool}, h)
+	el := entryNode(0, Entry{Kind: EntryTool, ID: "c1", Tool: tool}, h, "")
 	tc, ok := el.(ui.Tool)
 	if !ok {
 		t.Fatalf("element = %T", el)
@@ -157,7 +157,7 @@ func TestToolDetailClosesWhenToolGone(t *testing.T) {
 func TestToolDetailActionRoutes(t *testing.T) {
 	var opened string
 	h := handlers{openDetail: func(id string) { opened = id }, approve: func(string, string, string) {}}
-	el := entryNode(0, Entry{Kind: EntryTool, ID: "c1", Tool: &Tool{ID: "c1", Name: "bash"}}, h)
+	el := entryNode(0, Entry{Kind: EntryTool, ID: "c1", Tool: &Tool{ID: "c1", Name: "bash"}}, h, "")
 	tool, ok := el.(ui.Tool)
 	if !ok {
 		t.Fatalf("element = %T", el)
