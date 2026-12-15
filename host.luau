@@ -310,16 +310,18 @@ if not IS_IOS then
 		return spec
 	end)
 
-	pcall(tern.on, "reopen", function(ev: ReopenEvent): string?
-		if IS_WINDOWS then
-			return nil
-		end
-		local line = ev.line or ""
-		local ours = string.find(line, SHIM_DIR, 1, true) ~= nil or string.find(line, COMPANION, 1, true) ~= nil
-		if not ours then
-			return nil
-		end
-		return posixQuote(COMPANION) .. " --agent-block"
+	pcall(function()
+		tern.on("reopen", function(ev: ReopenEvent): string?
+			if IS_WINDOWS then
+				return nil
+			end
+			local line = ev.line or ""
+			local ours = string.find(line, SHIM_DIR, 1, true) ~= nil or string.find(line, COMPANION, 1, true) ~= nil
+			if not ours then
+				return nil
+			end
+			return posixQuote(COMPANION) .. " --agent-block"
+		end)
 	end)
 
 	tern.on("unload", function()
