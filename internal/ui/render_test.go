@@ -257,15 +257,12 @@ func TestRenderCompletionIsAnchoredPicker(t *testing.T) {
 	if !ok {
 		t.Fatalf("layer[0] = %T, want ui.Picker", layerNodes[0])
 	}
-	if pk.Props["search"] != "bar" || pk.Props["modal"] != false {
-		t.Fatalf("picker props = %v, want search=bar modal=false", pk.Props)
+	if pk.Search != ui.SearchBar || pk.Modal == nil || *pk.Modal {
+		t.Fatalf("picker search = %v modal = %v, want bar and not modal", pk.Search, pk.Modal)
 	}
-	anchor, ok := pk.Props["anchor"].(map[string]any)
-	if !ok || anchor["caret"] != composerFocusID {
-		t.Fatalf("anchor = %v, want caret %q", pk.Props["anchor"], composerFocusID)
-	}
-	if _, held := anchor["query"]; held {
-		t.Fatalf("anchor = %v, must not hold a query range (editor display splices instead)", anchor)
+	anchor, _ := tern.Marshal(pk.Anchor)
+	if !strings.Contains(string(anchor), composerFocusID) || strings.Contains(string(anchor), "query") {
+		t.Fatalf("anchor = %s, want caret %q without a query range (editor display splices instead)", anchor, composerFocusID)
 	}
 	if pk.Query == nil || *pk.Query != "h" || pk.Selected != "help" {
 		t.Fatalf("query/selected = %v/%q, want h/help", pk.Query, pk.Selected)

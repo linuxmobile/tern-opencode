@@ -1117,11 +1117,6 @@ func completionPicker(m *Model, h handlers) tern.Element {
 		PickerCommon: ui.PickerCommon{
 			Key:  "complete",
 			Role: "topencode.complete.picker",
-			Props: map[string]any{
-				"anchor": map[string]any{"caret": composerFocusID},
-				"search": "bar",
-				"modal":  false,
-			},
 			OnSelect: func(ev *tern.Select) {
 				if h.compSelect != nil {
 					h.compSelect(ev.Item)
@@ -1138,6 +1133,9 @@ func completionPicker(m *Model, h handlers) tern.Element {
 			},
 		},
 		Size:     ui.SizeMD,
+		Anchor:   ui.AtCaret(composerFocusID),
+		Search:   ui.SearchBar,
+		Modal:    boolPtr(false),
 		Preview:  ui.PaneNone,
 		Query:    &query,
 		Noun:     noun,
@@ -1549,7 +1547,6 @@ func modelPickerPanel(mv *modelPickerView, h handlers) tern.Element {
 		PickerCommon: ui.PickerCommon{
 			Key:   "model-picker",
 			Role:  "topencode.model.picker",
-			Props: map[string]any{"anchor": "composer"},
 			OnSelect: func(ev *tern.Select) {
 				h.modelSelect(ev.Item)
 			},
@@ -1558,6 +1555,7 @@ func modelPickerPanel(mv *modelPickerView, h handlers) tern.Element {
 			},
 		},
 		Size:        ui.SizeMD,
+		Anchor:      ui.AnchorComposer,
 		Preview:     ui.PaneBelow,
 		Title:       ui.T("Model"),
 		Subtitle:    ui.T("effort in the bar"),
