@@ -8,13 +8,12 @@ const surfaceCSS = `
 [data-role='topencode.child.head'] { padding: 4px 0; }
 .sf-row[data-role='omp.composer.bar'] { align-items: center; }
 .sf-row[data-role='omp.composer.bar'] .sf-button { flex-shrink: 1; min-width: 0; }
-.sf-row[data-role='omp.composer.bar'] .sf-menu-trigger { flex-shrink: 1; min-width: 0; }
+.sf-row[data-role='omp.composer.bar'] .sf-menu-trigger { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 1; min-width: 0; white-space: nowrap; }
+.sf-row[data-role='omp.composer.bar'] .sf-menu-caret { position: static; margin: 0; align-self: center; }
 .sf-row[data-role='omp.composer.bar'] .sf-btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sf-place { display: none !important; }
-.sf-row[data-role='omp.composer.bar'] .sf-menu-trigger.only-ic .sf-btn-ic { transform: translateY(2px); }
-.sf-row[data-role='omp.composer.bar'] .sf-menu-trigger .sf-btn-label { display: inline-block; transform: translateY(2px); }
 .sf-caption { display: none !important; }
 .sf-row[data-role='omp.composer.bar'] [data-role='omp.composer.working'] { order: 9; }
-.sf-row[data-role='omp.composer.bar'] [data-role='topencode.composer.send'] { order: 10; }
+.sf-row[data-role='omp.composer.bar'] [data-role='topencode.composer.send'] { flex-shrink: 0; order: 10; }
 
 `

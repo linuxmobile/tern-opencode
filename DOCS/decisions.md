@@ -1188,3 +1188,13 @@ superseded ones get a strike-through note pointing at the replacement.
   companion in a pane: before, the caption box sat over the bar;
   after, both decorations measure zero and the bar fits at
   340 px.
+
+## D60. Composer bar keeps its send and its carets inline
+
+- **Decision:** The bar's menu triggers are inline flex with the caret in
+  flow, and the send button opts out of shrinking.
+- **Why:** Tern stacks a menu's caret under its label in this bar, and
+  the D42 shrink rule also applied to send, which can collapse it to zero
+  width in a narrow pane with long model and mode names.
+- **Verified:** headless serve at 460 and 340 px: the caret shares the
+  label's line, send stays 28 px, and no item overlaps.
