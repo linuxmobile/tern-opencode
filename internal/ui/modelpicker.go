@@ -184,6 +184,19 @@ func (mv *modelPickerView) item(id string) *modelOption {
 	return nil
 }
 
+// defaultFirst puts the neutral default rung at the ladder's bottom.
+func defaultFirst(efforts []string) []string {
+	for i, e := range efforts {
+		if e == "default" {
+			out := []string{"default"}
+			out = append(out, efforts[:i]...)
+			out = append(out, efforts[i+1:]...)
+			return out
+		}
+	}
+	return efforts
+}
+
 func (mv *modelPickerView) defaultEffort(it *modelOption) string {
 	if it == nil || len(it.Efforts) == 0 {
 		return ""
@@ -385,6 +398,7 @@ func (a *App) buildModelOptions() []modelOption {
 				for _, o := range opt.Options {
 					it.Efforts = append(it.Efforts, o.Value)
 				}
+				it.Efforts = defaultFirst(it.Efforts)
 			}
 			out = append(out, it)
 		}
@@ -401,6 +415,7 @@ func (a *App) buildModelOptions() []modelOption {
 			for _, e := range a.model.EffortOpts {
 				it.Efforts = append(it.Efforts, e.Value)
 			}
+			it.Efforts = defaultFirst(it.Efforts)
 		}
 		out = append(out, it)
 	}

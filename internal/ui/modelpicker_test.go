@@ -85,7 +85,7 @@ func TestBuildModelOptionsSeparatesProviders(t *testing.T) {
 			gpt = &items[i]
 		}
 	}
-	if gpt == nil || len(gpt.Efforts) != 3 || gpt.Efforts[2] != "default" {
+	if gpt == nil || len(gpt.Efforts) != 3 || gpt.Efforts[0] != "default" {
 		t.Fatalf("gpt efforts = %+v", gpt)
 	}
 }
@@ -221,6 +221,8 @@ func TestModelPickerLevelStepsEffort(t *testing.T) {
 	}
 	if steps, ok := level["steps"].([]map[string]any); !ok || len(steps) != 3 {
 		t.Fatalf("level steps = %v, want the model's variants plus default", level["steps"])
+	} else if steps[0]["id"] != "default" {
+		t.Fatalf("first step = %v, want default at the bottom of the ladder", steps[0])
 	}
 	app.modelActivate("")
 	app.mu.Lock()
