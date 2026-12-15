@@ -444,3 +444,16 @@ func TestPasteClipboardInsertsTextAtCaret(t *testing.T) {
 		t.Fatalf("undo stack = %d, want one step", len(app.undoStack))
 	}
 }
+
+func TestClipboardTextValueRejectsBinaryAndOversize(t *testing.T) {
+	if _, ok := clipboardTextValue([]byte{0x89, 'P', 'N', 'G', 0, 0x0d}); ok {
+		t.Fatal("binary clipboard accepted as text")
+	}
+	if _, ok := clipboardTextValue([]byte(strings.Repeat("a", maxPasteText+1))); ok {
+		t.Fatal("oversized clipboard accepted as text")
+	}
+	got, ok := clipboardTextValue([]byte("line one\nline two\t"))
+	if !ok || got != "line one\nline two\t" {
+		t.Fatalf("text = %q ok=%v", got, ok)
+	}
+}

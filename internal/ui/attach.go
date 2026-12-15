@@ -552,11 +552,33 @@ func (a *App) collectAttachments(text string) (blocks []acp.Block, atts []entryA
 	return blocks, atts
 }
 
-// readClipboardText returns the clipboard's text, or false.
+// maxPasteText caps clipboard text put in the draft.
+const maxPasteText = 1 << 20
+
+// clipboardTextValue accepts clipboard bytes only when they are editable
+// text: valid UTF-8, printable, and not oversized.
+func clipboardTextValue(b []byte) (string, bool) {
+	if len(b) == 0 || len(b) > maxPasteText || !utf8.Valid(b) {
+		return "", false
+	}
+	for _, r := range string(b) {
+		if r == 0 || r == 0x7f || (r < 0x20 && r != '\n' && r != '\r' && r != '\t') {
+			return "", false
+		}
+	}
+	return string(b), true
+}
+
+// readClipboardText returns the clipboard's text, or false. It asks for
+// text flavors only: a bare paste of an image clipboard hands over its
+// binary bytes, which the editor cannot take.
 func readClipboardText() (string, bool) {
 	tools := [][]string{
-		{"wl-paste", "--no-newline"},
-		{"xclip", "-selection", "clipboard", "-o"},
+		{"wl-paste", "--no-newline", "--type", "text/plain;charset=utf-8"},
+		{"wl-paste", "--no-newline", "--type", "text/plain"},
+		{"wl-paste", "--no-newline", "--type", "UTF8_STRING"},
+		{"xclip", "-selection", "clipboard", "-t", "text/plain", "-o"},
+		{"xclip", "-selection", "clipboard", "-t", "UTF8_STRING", "-o"},
 		{"pbpaste"},
 	}
 	for _, tool := range tools {
@@ -567,8 +589,11 @@ func readClipboardText() (string, bool) {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		out, err := exec.CommandContext(ctx, bin, tool[1:]...).Output()
 		cancel()
-		if err == nil && len(out) > 0 {
-			return string(out), true
+		if err != nil {
+			continue
+		}
+		if text, ok := clipboardTextValue(out); ok {
+			return text, true
 		}
 	}
 	return "", false
