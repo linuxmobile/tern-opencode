@@ -9,6 +9,7 @@ const surfaceCSS = `
 .sf-row[data-role='omp.composer.bar'] { align-items: center; }
 .sf-row[data-role='omp.composer.bar'] .sf-button { flex-shrink: 1; min-width: 0; }
 .sf-row[data-role='omp.composer.bar'] .sf-menu-trigger { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 1; min-width: 0; white-space: nowrap; }
+.sf-row[data-role='omp.composer.bar'] .sf-menu-anchor { align-self: center !important; }
 .sf-row[data-role='omp.composer.bar'] .sf-menu-caret { position: static; margin: 0; align-self: center; }
 .sf-row[data-role='omp.composer.bar'] .sf-btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sf-place { display: none !important; }
