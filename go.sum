@@ -1,7 +1,7 @@
 github.com/godbus/dbus/v5 v5.2.2 h1:TUR3TgtSVDmjiXOgAAyaZbYmIeP3DPkld3jgKGV8mXQ=
 github.com/godbus/dbus/v5 v5.2.2/go.mod h1:3AAv2+hPq5rdnr5txxxRwiGjPXamgoIHgz9FPBfOp3c=
-github.com/stencil-hq/tern-sdk/go/tern v0.2.1-0.20261202112303-ee7f1fd6c7f5 h1:OIimB/NV70B/tC+7Opyhx1wTgQfv52rRu2JRo54J+5s=
-github.com/stencil-hq/tern-sdk/go/tern v0.2.1-0.20261202112303-ee7f1fd6c7f5/go.mod h1:A/gAtHLX+wy4UO7jMTOvmo6HrviXmCoYav0P9q+tFro=
+github.com/stencil-hq/tern-sdk/go/tern v0.2.1-0.20261215144504-1744b93e4036 h1:fD2tpRtgCDsIUnIrMHOp7B59HNXyIkJq1RHywTgXaw8=
+github.com/stencil-hq/tern-sdk/go/tern v0.2.1-0.20261215144504-1744b93e4036/go.mod h1:A/gAtHLX+wy4UO7jMTOvmo6HrviXmCoYav0P9q+tFro=
 golang.org/x/sys v0.48.0 h1:bbX/i/6MgT9BVLM9RT1thmxL04yeTAhbEz4SyadbXoo=
 golang.org/x/sys v0.48.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
 golang.org/x/term v0.46.0 h1:3+OXuTbaKDgwk8jTi3aSLHRlmWqHEUDUtxnbFigO4YE=
