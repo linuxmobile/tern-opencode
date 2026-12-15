@@ -175,7 +175,7 @@ func TestComposerPartMarkers(t *testing.T) {
 		ModeOpts:   []configChoice{{Value: "build", Label: "build"}},
 		EffortOpts: []configChoice{{Value: "high", Label: "high"}},
 	}
-	h := handlers{setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
+	h := handlers{setModel: func(string) {}, setMode: func(string) {}}
 	parts := map[string]any{}
 	for _, child := range barNode(m, h, true).(ui.Row).Children {
 		if sel, ok := child.(ui.Select); ok {
@@ -186,6 +186,12 @@ func TestComposerPartMarkers(t *testing.T) {
 		}
 		if mm, ok := child.(ui.Menu); ok {
 			parts[mm.Key] = mm.Props["composerPart"]
+		}
+		if ef, ok := child.(ui.Effort); ok {
+			parts[ef.Key] = ef.Props["composerPart"]
+			if ef.Level != ui.EffortHigh || len(ef.Levels) != 1 || ef.Levels[0] != ui.EffortHigh {
+				t.Fatalf("effort = %q levels %v, want high", ef.Level, ef.Levels)
+			}
 		}
 	}
 	if parts["omp.composer.model"] != "model" {

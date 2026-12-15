@@ -104,8 +104,6 @@ type App struct {
 	questions       []*pendingQuestion
 	picker          *resumeView
 	modelPicker     *modelPickerView
-	effortOpen      bool
-	effortActive    string
 	modeOpen        bool
 	modeActive      string
 	plusActive      string
@@ -342,10 +340,7 @@ func (a *App) renderLoop(ctx context.Context) {
 				plusOpen:     a.plusOpen,
 				setModel:     func(v string) { a.setConfigArg("model", v) },
 				setMode:      func(v string) { a.setModeArg(v) },
-				setEffort:    func(v string) { a.setConfigArg("effort", v) },
 				openModels:   a.openModelPicker,
-				effortOpen:   a.effortOpen,
-				effortActive: a.effortActive,
 				modeOpen:     a.modeOpen,
 				modeActive:   a.modeActive,
 				plusActive:   a.plusActive,
@@ -1955,10 +1950,10 @@ func (a *App) closePopups() {
 		changed = true
 	}
 	a.mu.Lock()
-	if a.plusOpen || a.effortOpen || a.modeOpen {
+	if a.plusOpen || a.modeOpen {
 		changed = true
 	}
-	a.plusOpen, a.effortOpen, a.modeOpen = false, false, false
+	a.plusOpen, a.modeOpen = false, false
 	a.mu.Unlock()
 	if changed {
 		a.render()
@@ -2091,10 +2086,7 @@ func (a *App) handle(input tern.Input) error {
 		}
 		switch {
 		case strings.HasSuffix(ev.ID, "omp.composer.effort"):
-			a.mu.Lock()
-			a.effortOpen = false
-			a.mu.Unlock()
-			a.setConfigArg("effort", ev.Act)
+			a.openModelPicker()
 		case strings.HasSuffix(ev.ID, "omp.composer.mode"):
 			a.mu.Lock()
 			a.modeOpen = false
@@ -2112,24 +2104,13 @@ func (a *App) handle(input tern.Input) error {
 		a.mu.Lock()
 		changed := false
 		switch {
-		case strings.HasSuffix(ev.ID, "omp.composer.effort"):
-			if a.effortOpen != ev.Open {
-				a.effortOpen = ev.Open
-				changed = true
-			}
-			if ev.Open {
-				a.modeOpen, a.plusOpen = false, false
-				if a.effortActive == "" {
-					a.effortActive = a.model.Effort
-				}
-			}
 		case strings.HasSuffix(ev.ID, "omp.composer.mode"):
 			if a.modeOpen != ev.Open {
 				a.modeOpen = ev.Open
 				changed = true
 			}
 			if ev.Open {
-				a.effortOpen, a.plusOpen = false, false
+				a.plusOpen = false
 				if a.modeActive == "" {
 					a.modeActive = a.model.Mode
 				}
@@ -2140,7 +2121,7 @@ func (a *App) handle(input tern.Input) error {
 				changed = true
 			}
 			if ev.Open {
-				a.effortOpen, a.modeOpen = false, false
+				a.modeOpen = false
 				if a.plusActive == "" {
 					a.plusActive = "attach"
 				}

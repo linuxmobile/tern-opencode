@@ -1,16 +1,14 @@
 package ui
 
-// anyMenuOpen reports whether a bar menu (plus/effort/mode) is open.
+// anyMenuOpen reports whether a bar menu (plus/mode) is open.
 func (a *App) anyMenuOpen() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.plusOpen || a.effortOpen || a.modeOpen
+	return a.plusOpen || a.modeOpen
 }
 
 func (a *App) activeMenuKindLocked() string {
 	switch {
-	case a.effortOpen:
-		return "effort"
 	case a.modeOpen:
 		return "mode"
 	case a.plusOpen:
@@ -21,12 +19,6 @@ func (a *App) activeMenuKindLocked() string {
 
 func (a *App) menuItemIDsLocked(kind string) []string {
 	switch kind {
-	case "effort":
-		ids := make([]string, 0, len(a.model.EffortOpts))
-		for _, o := range a.model.EffortOpts {
-			ids = append(ids, o.Value)
-		}
-		return ids
 	case "mode":
 		ids := make([]string, 0, len(a.model.ModeOpts))
 		for _, o := range a.model.ModeOpts {
@@ -41,8 +33,6 @@ func (a *App) menuItemIDsLocked(kind string) []string {
 
 func (a *App) menuActiveLocked(kind string) string {
 	switch kind {
-	case "effort":
-		return a.effortActive
 	case "mode":
 		return a.modeActive
 	case "plus":
@@ -53,8 +43,6 @@ func (a *App) menuActiveLocked(kind string) string {
 
 func (a *App) setMenuActiveLocked(kind, id string) {
 	switch kind {
-	case "effort":
-		a.effortActive = id
 	case "mode":
 		a.modeActive = id
 	case "plus":
@@ -89,14 +77,10 @@ func (a *App) menuActivate() {
 	a.mu.Lock()
 	kind := a.activeMenuKindLocked()
 	id := a.menuActiveLocked(kind)
-	a.effortOpen, a.modeOpen, a.plusOpen = false, false, false
+	a.modeOpen, a.plusOpen = false, false
 	a.mu.Unlock()
 	a.render()
 	switch kind {
-	case "effort":
-		if id != "" {
-			a.setConfigArg("effort", id)
-		}
 	case "mode":
 		if id != "" {
 			a.setModeArg(id)
@@ -110,8 +94,8 @@ func (a *App) menuActivate() {
 
 func (a *App) closeMenus() {
 	a.mu.Lock()
-	changed := a.effortOpen || a.modeOpen || a.plusOpen
-	a.effortOpen, a.modeOpen, a.plusOpen = false, false, false
+	changed := a.modeOpen || a.plusOpen
+	a.modeOpen, a.plusOpen = false, false
 	a.mu.Unlock()
 	if changed {
 		a.render()

@@ -144,7 +144,7 @@ func TestEntryMessageNodes(t *testing.T) {
 
 func TestBarNodeHasNoCwdText(t *testing.T) {
 	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "p/m"}
-	h := handlers{plusPick: func(string) {}, setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
+	h := handlers{plusPick: func(string) {}, setModel: func(string) {}, setMode: func(string) {}}
 	row, ok := barNode(m, h, true).(ui.Row)
 	if !ok {
 		t.Fatal("bar node is not a row")
@@ -169,7 +169,7 @@ func TestBarShortModelLabels(t *testing.T) {
 	}
 
 	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "x/y-z-long-model", ModelOpts: choices}
-	h := handlers{setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
+	h := handlers{setModel: func(string) {}, setMode: func(string) {}}
 	row := barNode(m, h, true).(ui.Row)
 	found := false
 	for _, child := range row.Children {
@@ -187,7 +187,7 @@ func TestBarShortModelLabels(t *testing.T) {
 
 func TestBarOrderSendAtRightNoUsageText(t *testing.T) {
 	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "p/m", ModelOpts: []configChoice{{Value: "p/m", Label: "M"}}, Effort: "high", EffortOpts: []configChoice{{Value: "high", Label: "High"}}, ModeOpts: []configChoice{{Value: "build", Label: "Build"}}, ContextUsed: 240_000, ContextSize: 1_000_000, Cost: 1.234, Draft: "hi"}
-	h := handlers{setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
+	h := handlers{setModel: func(string) {}, setMode: func(string) {}}
 	row := barNode(m, h, true).(ui.Row)
 	var keys []string
 	var modelLabel string
@@ -196,6 +196,8 @@ func TestBarOrderSendAtRightNoUsageText(t *testing.T) {
 		case ui.Select:
 			keys = append(keys, c.Key)
 		case ui.Menu:
+			keys = append(keys, c.Key)
+		case ui.Effort:
 			keys = append(keys, c.Key)
 		case ui.Button:
 			keys = append(keys, c.Key)

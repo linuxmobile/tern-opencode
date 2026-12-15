@@ -1212,3 +1212,14 @@ superseded ones get a strike-through note pointing at the replacement.
   the agent works interrupts it, and Ctrl+Enter sends after the turn.
 - **Verified:** unit tests (Enter marks the streaming reply interrupted
   and queues; Ctrl+Enter queues without marking it).
+
+## D62. Effort is one glyph, one picker
+
+- **Decision:** The bar shows Tern's effort glyph (`composerPart`
+  `effort`) instead of a text menu; clicking it opens the model picker,
+  which already chooses model and effort together. `/effort` still sets
+  the level directly.
+- **Why:** Tern 0.9.57 moved ACP chats to one thinking-level picker, and
+  the separate effort menu duplicated the model panel's.
+- **Verified:** unit tests (glyph carries the mapped level and levels;
+  a click opens the model panel).

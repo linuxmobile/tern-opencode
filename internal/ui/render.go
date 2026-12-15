@@ -109,12 +109,9 @@ type handlers struct {
 	plusOpen     bool
 	setModel     func(v string)
 	setMode      func(v string)
-	setEffort    func(v string)
 	openModels   func()
 	modelSelect  func(id string)
 	modelPick    func(id string)
-	effortOpen   bool
-	effortActive string
 	modeOpen     bool
 	modeActive   string
 	plusActive   string
@@ -928,38 +925,61 @@ func plusMenu(h handlers) tern.Element {
 	}
 }
 
-func effortMenu(m *Model, h handlers) tern.Element {
-	if len(m.EffortOpts) == 0 {
+func effortLevel(id string) ui.EffortLevel {
+	switch strings.ToLower(id) {
+	case "auto":
+		return ui.EffortAuto
+	case "off", "none":
+		return ui.EffortOff
+	case "minimal":
+		return ui.EffortMinimal
+	case "low":
+		return ui.EffortLow
+	case "medium", "default":
+		return ui.EffortMedium
+	case "high":
+		return ui.EffortHigh
+	case "xhigh", "x-high":
+		return ui.EffortXHigh
+	case "max":
+		return ui.EffortMax
+	case "persistent":
+		return ui.EffortPersistent
+	}
+	return ""
+}
+
+func effortGlyph(m *Model, h handlers) tern.Element {
+	if len(m.EffortOpts) == 0 && m.Effort == "" {
 		return nil
 	}
-	label := ""
+	label := variantTitle(m.Effort)
 	for _, o := range m.EffortOpts {
 		if o.Value == m.Effort {
 			label = o.Label
 			break
 		}
 	}
-	if label == "" {
-		label = variantTitle(m.Effort)
-	}
-	items := make([]ui.MenuEntry, 0, len(m.EffortOpts))
+	levels := make([]ui.EffortLevel, 0, len(m.EffortOpts))
 	for _, o := range m.EffortOpts {
-		items = append(items, ui.MenuItem{ID: o.Value, Label: o.Label, Detail: o.Detail, Radio: "effort", Checked: boolPtr(o.Value == m.Effort)})
+		if lvl := effortLevel(o.Value); lvl != "" {
+			levels = append(levels, lvl)
+		}
 	}
-	return ui.Menu{
+	return ui.Effort{
 		Common: ui.Common{
 			Key:   "omp.composer.effort",
 			Role:  "topencode.composer.effort",
-			Title: "Effort",
+			Title: "Thinking effort: " + label,
 			Props: map[string]any{"composerPart": "effort"},
+			OnClick: func(*tern.Action) {
+				if h.openModels != nil {
+					h.openModels()
+				}
+			},
 		},
-		Text:    label,
-		Caret:   true,
-		Trigger: ui.ButtonQuiet,
-		Variant: ui.MenuDense,
-		Open:    h.effortOpen,
-		Active:  h.effortActive,
-		Items:   items,
+		Level:  effortLevel(m.Effort),
+		Levels: levels,
 	}
 }
 
@@ -1296,7 +1316,7 @@ func modelButton(m *Model, h handlers) []tern.Element {
 func barNode(m *Model, h handlers, sendable bool) tern.Element {
 	children := []tern.Element{plusMenu(h)}
 	children = append(children, modelButton(m, h)...)
-	if el := effortMenu(m, h); el != nil {
+	if el := effortGlyph(m, h); el != nil {
 		children = append(children, el)
 	}
 	children = append(children, modeMenu(m, h))
@@ -1691,7 +1711,7 @@ func (a *App) tryTypingOps() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.surface == nil || a.picker != nil || a.modelPicker != nil ||
-		a.frontQuestionLocked() != nil || a.plusOpen || a.effortOpen || a.modeOpen {
+		a.frontQuestionLocked() != nil || a.plusOpen || a.modeOpen {
 		return false
 	}
 	h := handlers{compDismiss: a.compDismiss, compSel: a.compSel}

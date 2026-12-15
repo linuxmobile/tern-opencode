@@ -84,7 +84,7 @@ func TestSendBarButton(t *testing.T) {
 }
 
 func TestBarNodeSelects(t *testing.T) {
-	h := handlers{plusPick: func(string) {}, setModel: func(string) {}, setMode: func(string) {}, setEffort: func(string) {}}
+	h := handlers{plusPick: func(string) {}, setModel: func(string) {}, setMode: func(string) {}}
 	m := &Model{Model: "p/m", Mode: "build", ModelOpts: []configChoice{{Value: "p/m", Label: "Pretty"}}, ModeOpts: []configChoice{{Value: "build", Label: "Build"}}}
 	row, ok := barNode(m, h, true).(ui.Row)
 	if !ok {
