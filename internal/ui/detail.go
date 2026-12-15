@@ -74,6 +74,7 @@ func (a *App) openToolDetail(toolID string) {
 	}
 	sf, err := a.sess.Open(tern.SurfaceOptions{
 		Mode:    tern.Screen,
+		InPlace: true,
 		Title:   "Tool · " + title,
 		Role:    roleApp + ".detail",
 		Discard: true,

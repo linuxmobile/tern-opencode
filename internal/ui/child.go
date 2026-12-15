@@ -133,6 +133,7 @@ func (a *App) openChild(toolID string) {
 	}
 	sf, err := a.sess.Open(tern.SurfaceOptions{
 		Mode:    tern.Screen,
+		InPlace: true,
 		Title:   "Subagent · " + title,
 		Role:    roleApp + ".child",
 		Discard: true,
