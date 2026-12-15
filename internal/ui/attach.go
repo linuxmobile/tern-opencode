@@ -552,6 +552,28 @@ func (a *App) collectAttachments(text string) (blocks []acp.Block, atts []entryA
 	return blocks, atts
 }
 
+// readClipboardText returns the clipboard's text, or false.
+func readClipboardText() (string, bool) {
+	tools := [][]string{
+		{"wl-paste", "--no-newline"},
+		{"xclip", "-selection", "clipboard", "-o"},
+		{"pbpaste"},
+	}
+	for _, tool := range tools {
+		bin, err := exec.LookPath(tool[0])
+		if err != nil {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		out, err := exec.CommandContext(ctx, bin, tool[1:]...).Output()
+		cancel()
+		if err == nil && len(out) > 0 {
+			return string(out), true
+		}
+	}
+	return "", false
+}
+
 // readClipboardPNG returns a PNG from the system clipboard, or false.
 func readClipboardPNG() ([]byte, bool) {
 	tools := [][]string{
@@ -572,6 +594,23 @@ func readClipboardPNG() ([]byte, bool) {
 		}
 	}
 	return nil, false
+}
+
+// clipboardText is readClipboardText, swapped in tests.
+var clipboardText = readClipboardText
+
+// pasteClipboard puts the clipboard's text at the caret, or stages an
+// image when it holds one.
+func (a *App) pasteClipboard() {
+	if text, ok := clipboardText(); ok {
+		a.mu.Lock()
+		a.pushUndoLocked()
+		a.model.Insert(text)
+		a.mu.Unlock()
+		a.renderDraft()
+		return
+	}
+	a.stageClipboardImage()
 }
 
 // stageClipboardImage puts a clipboard image into the composer staging row.

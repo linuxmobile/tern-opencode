@@ -193,6 +193,33 @@ func TestBarShortModelLabels(t *testing.T) {
 	}
 }
 
+func TestDetailOverlayTakesTheLayer(t *testing.T) {
+	m := &Model{Dir: "/tmp/ws"}
+	probe := ui.Text{Common: ui.Common{Key: "detail-probe"}, Text: "probe"}
+	h := handlers{detail: probe}
+	view := render(m, nil, nil, nil, true, h, nil)
+	if view.Layer == nil {
+		t.Fatal("detail overlay missing from the layer")
+	}
+	found := false
+	var walk func(tern.Element)
+	walk = func(el tern.Element) {
+		if el == nil {
+			return
+		}
+		if n := el.Node(); n.Props["key"] == "detail-probe" {
+			found = true
+		}
+		for _, c := range el.Node().Children {
+			walk(c)
+		}
+	}
+	walk(view.Layer)
+	if !found {
+		t.Fatal("detail probe not in the layer tree")
+	}
+}
+
 func TestBarOrderSendAtRightNoUsageText(t *testing.T) {
 	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "p/m", ModelOpts: []configChoice{{Value: "p/m", Label: "M"}}, Effort: "high", EffortOpts: []configChoice{{Value: "high", Label: "High"}}, ModeOpts: []configChoice{{Value: "build", Label: "Build"}}, ContextUsed: 240_000, ContextSize: 1_000_000, Cost: 1.234, Draft: "hi"}
 	h := handlers{setModel: func(string) {}, setMode: func(string) {}}

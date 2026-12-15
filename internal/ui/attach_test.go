@@ -428,3 +428,19 @@ func TestPickFilePushesUndo(t *testing.T) {
 		t.Fatalf("undo draft = %q, want %q", app.undoStack[0].text, before)
 	}
 }
+
+func TestPasteClipboardInsertsTextAtCaret(t *testing.T) {
+	old := clipboardText
+	clipboardText = func() (string, bool) { return "pasted", true }
+	defer func() { clipboardText = old }()
+	app := testApp()
+	app.model.SetDraft("ab")
+	app.model.Cursor = 1
+	app.pasteClipboard()
+	if app.model.Draft != "apastedb" || app.model.Cursor != 7 {
+		t.Fatalf("draft = %q cursor %d, want the clipboard at the caret", app.model.Draft, app.model.Cursor)
+	}
+	if len(app.undoStack) != 1 {
+		t.Fatalf("undo stack = %d, want one step", len(app.undoStack))
+	}
+}

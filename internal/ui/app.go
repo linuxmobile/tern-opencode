@@ -112,7 +112,6 @@ type App struct {
 	histFavorites   []string
 
 	childSurface       *tern.Surface
-	detailSurface      *tern.Surface
 	detailToolID       string
 	childModel         Model
 	replay             *Model
@@ -146,6 +145,7 @@ type App struct {
 	sentDraft          string
 	sentCursor16       int
 	fastDirty          bool
+	thoughtOpen        map[string]bool
 	lastTitle          string
 	logoBlob           string
 	catalogModels      []catalogModel
@@ -312,45 +312,48 @@ func (a *App) renderLoop(ctx context.Context) {
 			}
 			mv := a.modelPicker
 			h := handlers{
-				approve:      a.resolveApproval,
-				change:       a.questionSetAnswer,
-				act:          a.questionAction,
-				selectQ:      a.questionSelect,
-				pickCommand:  a.pickCommand,
-				pickFile:     a.pickFile,
-				unstage:      a.unstage,
-				attach:       func() { go a.stageClipboardImage() },
-				pickResume:   a.pickResume,
-				resumeSelect: a.resumeSelect,
-				openChild:    a.openChild,
-				openDetail:   a.openToolDetail,
-				closeChild:   a.closeChild,
-				reconnect:    a.reconnect,
-				compSel:      a.compSel,
-				compDismiss:  a.compDismiss,
-				compSelect:   a.compSelect,
-				queue:        append([]queuedPrompt{}, a.queue...),
-				dequeue:      a.dequeuePrompt,
-				trayOpen:     a.trayOpen,
-				trayStop:     a.trayStop,
-				trayOK:       a.sess != nil && a.sess.Caps().HasFeature("tray"),
-				suggest:      a.suggestPrompt,
-				plusPick:     a.plusAction,
-				plusOpen:     a.plusOpen,
-				setModel:     func(v string) { a.setConfigArg("model", v) },
-				setMode:      func(v string) { a.setModeArg(v) },
-				openModels:   a.openModelPicker,
-				modeOpen:     a.modeOpen,
-				modeActive:   a.modeActive,
-				plusActive:   a.plusActive,
-				modelSelect:  a.modelSelect,
-				modelPick:    a.modelActivate,
-				sendNow:      func() { _ = a.submit() },
-				stopTurn:     a.cancelPrompt,
-				cycleMode:    a.cycleMode,
-				focusEditor:  a.focusEditor,
-				version:      a.opts.Version,
-				logoBlob:     a.logoBlob,
+				approve:       a.resolveApproval,
+				change:        a.questionSetAnswer,
+				act:           a.questionAction,
+				selectQ:       a.questionSelect,
+				pickCommand:   a.pickCommand,
+				pickFile:      a.pickFile,
+				unstage:       a.unstage,
+				attach:        func() { go a.stageClipboardImage() },
+				pickResume:    a.pickResume,
+				resumeSelect:  a.resumeSelect,
+				openChild:     a.openChild,
+				openDetail:    a.openToolDetail,
+				closeChild:    a.closeChild,
+				reconnect:     a.reconnect,
+				compSel:       a.compSel,
+				compDismiss:   a.compDismiss,
+				compSelect:    a.compSelect,
+				queue:         append([]queuedPrompt{}, a.queue...),
+				dequeue:       a.dequeuePrompt,
+				trayOpen:      a.trayOpen,
+				trayStop:      a.trayStop,
+				trayOK:        a.sess != nil && a.sess.Caps().HasFeature("tray"),
+				suggest:       a.suggestPrompt,
+				plusPick:      a.plusAction,
+				plusOpen:      a.plusOpen,
+				setModel:      func(v string) { a.setConfigArg("model", v) },
+				setMode:       func(v string) { a.setModeArg(v) },
+				openModels:    a.openModelPicker,
+				modeOpen:      a.modeOpen,
+				modeActive:    a.modeActive,
+				plusActive:    a.plusActive,
+				modelSelect:   a.modelSelect,
+				modelPick:     a.modelActivate,
+				sendNow:       func() { _ = a.submit() },
+				stopTurn:      a.cancelPrompt,
+				cycleMode:     a.cycleMode,
+				focusEditor:   a.focusEditor,
+				toggleThought: a.toggleThought,
+				thoughtOpen:   a.thoughtOpen,
+				detail:        a.detailNodeLocked(),
+				version:       a.opts.Version,
+				logoBlob:      a.logoBlob,
 			}
 			sentDraft, sentCursor16 := editorDisplay(&a.model, h)
 			view := render(&a.model, qv, pv, mv, a.sendable && qv == nil && pv == nil && mv == nil, h, pending)
@@ -360,7 +363,6 @@ func (a *App) renderLoop(ctx context.Context) {
 			if hasChild {
 				childView = renderChild(&a.childModel, h)
 			}
-			detailSF := a.detailSurface
 			title := a.model.Title
 			changed := title != "" && title != a.lastTitle
 			if changed {
@@ -415,15 +417,6 @@ func (a *App) renderLoop(ctx context.Context) {
 			if hasChild {
 				if err := childSF.Render(childView); err != nil {
 					debugf("render child: %v", err)
-				}
-			}
-			if detailSF != nil {
-				if detailView, ok := a.detailView(); ok {
-					if err := detailSF.Render(detailView); err != nil {
-						debugf("render detail: %v", err)
-					}
-				} else {
-					a.closeToolDetail()
 				}
 			}
 			if changed {
@@ -1972,6 +1965,22 @@ func (a *App) closePopups() {
 
 // focusEditor answers a field click's focus event with the focus op,
 // unless a picker or the child drill-in owns the keys.
+// toggleThought flips one thought's disclosure and redraws it.
+func (a *App) toggleThought(key string) {
+	a.mu.Lock()
+	if a.thoughtOpen == nil {
+		a.thoughtOpen = map[string]bool{}
+	}
+	open, ok := a.thoughtOpen[key]
+	if !ok {
+		open = true
+	}
+	a.thoughtOpen[key] = !open
+	a.model.touchEntries()
+	a.mu.Unlock()
+	a.render()
+}
+
 func (a *App) focusEditor(id string) {
 	if id == "" {
 		return
@@ -2414,7 +2423,9 @@ func (a *App) onKey(k tern.Key) error {
 			return nil
 		case "enter":
 			return a.queueSubmit()
-		case "v", "u":
+		case "v":
+			go a.pasteClipboard()
+		case "u":
 			go a.stageClipboardImage()
 			return nil
 		}

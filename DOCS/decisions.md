@@ -1258,3 +1258,28 @@ superseded ones get a strike-through note pointing at the replacement.
   edit keeps the draft and marks the resync). The duplicate itself has no
   deterministic repro yet; headless typing and a full render keep the
   editor text exact.
+
+## D65. The app owns a thought's fold
+
+- **Decision:** A thought draws its own head (`topencode.thinking.head`, a
+  quiet chevron button) and the app keeps each thought's open state,
+  defaulting to open. The Markdown body sits in a plain `section` with
+  `chatPart = thought`; Tern's local `collapsible` fold is not used.
+- **Why:** Tern's chat capability drops a finished thought's head when
+  *Fold thinking* is off, so the thought could not be opened, and the
+  local fold state was lost across the frequent streaming renders. The
+  head and body must survive both, and stay visible in a split pane.
+- **Verified:** headless Tern: the head reads `Thought · 2.6s`; a click
+  hides the section, another brings the whole 211 px body back. Unit
+  tests cover the head, the closed state and the default-open body.
+
+## D66. Tool details float over the chat
+
+- **Decision:** A tool's Details action draws a modal `overlay` in the
+  main surface's layer (`anchor center`, `size lg`) instead of opening an
+  in-place screen surface. Escape or its close button dismisses it; the
+  transcript underneath is untouched.
+- **Why:** The screen surface replaced the whole view just to read a
+  command's record, and leaving it meant rendering the chat again.
+- **Verified:** unit tests: the overlay carries the full record and
+  takes the layer; the chat view stays as it was.

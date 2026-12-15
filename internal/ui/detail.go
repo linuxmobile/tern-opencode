@@ -7,7 +7,7 @@ import (
 	"github.com/stencil-hq/tern-sdk/go/tern/ui"
 )
 
-// toolDetail is the immutable slice of a tool the detail surface draws,
+// toolDetail is the immutable slice of a tool the detail overlay draws,
 // copied under the model lock.
 type toolDetail struct {
 	name     string
@@ -45,93 +45,45 @@ func (a *App) toolDetailLocked(toolID string) (toolDetail, bool) {
 	}, true
 }
 
-// openToolDetail shows one tool's full record in a screen surface.
+// openToolDetail floats one tool's full record over the chat.
 func (a *App) openToolDetail(toolID string) {
 	a.mu.Lock()
-	if a.sess == nil {
-		a.mu.Unlock()
-		a.notice("tool detail unavailable")
-		return
-	}
 	if a.detailToolID == toolID {
 		a.mu.Unlock()
 		return
 	}
-	tool, ok := a.toolDetailLocked(toolID)
-	old := a.detailSurface
-	a.detailToolID = toolID
-	a.mu.Unlock()
-	if !ok {
+	if _, ok := a.toolDetailLocked(toolID); !ok {
+		a.mu.Unlock()
 		a.notice("tool detail unavailable")
 		return
 	}
-	if old != nil {
-		_ = old.Remove()
-	}
-	title := tool.title
-	if title == "" {
-		title = tool.name
-	}
-	sf, err := a.sess.Open(tern.SurfaceOptions{
-		Mode:    tern.Screen,
-		InPlace: true,
-		Title:   "Tool · " + title,
-		Role:    roleApp + ".detail",
-		Discard: true,
-	})
-	if err != nil {
-		a.mu.Lock()
-		a.detailToolID = ""
-		a.mu.Unlock()
-		a.notice("could not open tool detail: " + err.Error())
-		return
-	}
-	a.mu.Lock()
-	a.detailSurface = sf
+	a.detailToolID = toolID
 	a.mu.Unlock()
 	a.render()
 }
 
-// closeToolDetail dismisses the detail surface.
+// closeToolDetail dismisses the floating record.
 func (a *App) closeToolDetail() {
 	a.mu.Lock()
-	sf := a.detailSurface
-	a.detailSurface = nil
+	if a.detailToolID == "" {
+		a.mu.Unlock()
+		return
+	}
 	a.detailToolID = ""
 	a.mu.Unlock()
-	if sf != nil {
-		_ = sf.Remove()
-	}
 	a.render()
 }
 
-// detailView builds the detail surface's view for the current tool.
-func (a *App) detailView() (tern.View, bool) {
-	a.mu.Lock()
+// detailNodeLocked builds the floating tool record for the main layer.
+func (a *App) detailNodeLocked() tern.Element {
 	id := a.detailToolID
+	if id == "" {
+		return nil
+	}
 	d, ok := a.toolDetailLocked(id)
-	a.mu.Unlock()
 	if !ok {
-		return tern.View{}, false
+		return nil
 	}
-	head := ui.Row{
-		Common: ui.Common{Key: "detail-head", Role: roleApp + ".detail.head"},
-		Children: ui.Nodes(
-			ui.Button{
-				Common: ui.Common{
-					Key: "detail-back",
-					OnAction: map[string]func(*tern.Action){
-						"click": func(*tern.Action) { a.closeToolDetail() },
-					},
-				},
-				Text: "← Back to chat",
-				Keys: []string{"esc"},
-			},
-			ui.Text{Common: ui.Common{Role: roleApp + ".detail.title"}, Text: d.name},
-			ui.Text{Common: ui.Common{Role: roleApp + ".detail.status", Tone: ui.ToneMuted}, Text: d.status},
-		),
-	}
-
 	meta := []string{}
 	if d.target != "" {
 		meta = append(meta, d.target)
@@ -142,7 +94,7 @@ func (a *App) detailView() (tern.View, bool) {
 	if d.tookMs > 0 {
 		meta = append(meta, fmt.Sprintf("%d ms", d.tookMs))
 	}
-	children := []tern.Element{head}
+	children := []tern.Element{}
 	if len(meta) > 0 {
 		children = append(children, ui.Text{
 			Common: ui.Common{Role: roleApp + ".detail.meta", Tone: ui.ToneMuted},
@@ -160,15 +112,39 @@ func (a *App) detailView() (tern.View, bool) {
 		children = append(children, toolMediaNode(fmt.Sprintf("detail-media-%d", i), att, nil))
 	}
 	if d.output == "" && d.diff == "" && len(d.media) == 0 {
-		children = append(children, ui.Text{Common: ui.Common{Role: roleApp + ".detail.empty", Tone: ui.ToneMuted}, Text: "No output recorded."})
+		children = append(children, ui.Text{
+			Common: ui.Common{Role: roleApp + ".detail.empty", Tone: ui.ToneMuted},
+			Text:   "No output recorded.",
+		})
 	}
-	return tern.View{Main: ui.Nodes(
-		ui.Card{
-			Common:   ui.Common{Key: "detail", Role: roleApp + ".detail"},
-			Head:     ui.T(d.titleOrName()),
-			Children: ui.Nodes(children...),
+	head := ui.Common{Key: "detail", Role: roleApp + ".detail"}
+	ov := ui.Overlay{
+		Common: head,
+		Anchor: ui.AnchorCenter,
+		Size:   ui.SizeLG,
+		Modal:  true,
+		Head:   ui.T(d.titleOrName()),
+		Icon:   ui.IconTerminal,
+		End: ui.Button{
+			Common: ui.Common{
+				Key:   "detail-close",
+				Title: "Close",
+				OnAction: map[string]func(*tern.Action){
+					"click": func(*tern.Action) { a.closeToolDetail() },
+				},
+			},
+			Icon:    ui.IconX,
+			Variant: ui.ButtonQuiet,
 		},
-	)}, true
+		Children: ui.Nodes(ui.Scroll{
+			Common:   ui.Common{Key: "detail-scroll", Grow: 1},
+			Children: ui.Nodes(children...),
+		}),
+	}
+	if d.status != "" {
+		ov.Meta = ui.T(d.status)
+	}
+	return ov
 }
 
 func (d toolDetail) titleOrName() string {

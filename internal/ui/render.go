@@ -82,45 +82,48 @@ func toolStatus(status string) ui.RunState {
 
 // handlers are the app callbacks a rendered view routes events to.
 type handlers struct {
-	approve      func(toolID, act, scope string)
-	change       func(item string, value any)
-	act          func(act, item string, values map[string]any)
-	selectQ      func(item string)
-	pickCommand  func(name string)
-	pickFile     func(path string)
-	unstage      func(index int)
-	attach       func()
-	pickResume   func(id string)
-	resumeSelect func(id string)
-	openChild    func(toolID string)
-	openDetail   func(toolID string)
-	closeChild   func()
-	reconnect    func()
-	compSel      string
-	compDismiss  string
-	compSelect   func(id string)
-	queue        []queuedPrompt
-	dequeue      func(ref string)
-	trayOpen     func(ref string)
-	trayStop     func(ref string)
-	trayOK       bool
-	suggest      func(text string)
-	plusPick     func(act string)
-	plusOpen     bool
-	setModel     func(v string)
-	setMode      func(v string)
-	openModels   func()
-	modelSelect  func(id string)
-	modelPick    func(id string)
-	modeOpen     bool
-	modeActive   string
-	plusActive   string
-	sendNow      func()
-	stopTurn     func()
-	cycleMode    func()
-	focusEditor  func(id string)
-	version      string
-	logoBlob     string
+	approve       func(toolID, act, scope string)
+	change        func(item string, value any)
+	act           func(act, item string, values map[string]any)
+	selectQ       func(item string)
+	pickCommand   func(name string)
+	pickFile      func(path string)
+	unstage       func(index int)
+	attach        func()
+	pickResume    func(id string)
+	resumeSelect  func(id string)
+	openChild     func(toolID string)
+	openDetail    func(toolID string)
+	closeChild    func()
+	reconnect     func()
+	compSel       string
+	compDismiss   string
+	compSelect    func(id string)
+	queue         []queuedPrompt
+	dequeue       func(ref string)
+	trayOpen      func(ref string)
+	trayStop      func(ref string)
+	trayOK        bool
+	suggest       func(text string)
+	plusPick      func(act string)
+	plusOpen      bool
+	setModel      func(v string)
+	setMode       func(v string)
+	openModels    func()
+	modelSelect   func(id string)
+	modelPick     func(id string)
+	modeOpen      bool
+	modeActive    string
+	plusActive    string
+	sendNow       func()
+	stopTurn      func()
+	cycleMode     func()
+	focusEditor   func(id string)
+	thoughtOpen   map[string]bool
+	toggleThought func(key string)
+	detail        tern.Element
+	version       string
+	logoBlob      string
 }
 
 // attachmentNode renders one sent attachment as a tile or chip.
@@ -303,22 +306,53 @@ func entryNode(i int, e Entry, h handlers, cwd string) tern.Element {
 		if e.StartedMs > 0 {
 			wrapProps["at"] = e.StartedMs
 		}
-		return ui.Col{
+		key := entryKey("t", e, i)
+		open := true
+		if v, ok := h.thoughtOpen[key]; ok {
+			open = v
+		}
+		label := "Thought"
+		if e.StartedMs > 0 && e.FinishedMs >= e.StartedMs {
+			label += fmt.Sprintf(" \u00b7 %.1fs", float64(e.FinishedMs-e.StartedMs)/1000)
+		}
+		head := ui.Button{
 			Common: ui.Common{
-				Key:   entryKey("t", e, i),
-				Props: wrapProps,
+				Key:   "head",
+				Role:  "topencode.thinking.head",
+				Title: "Show or hide the thought",
+				OnAction: map[string]func(*tern.Action){
+					"click": func(*tern.Action) {
+						if h.toggleThought != nil {
+							h.toggleThought(key)
+						}
+					},
+				},
 			},
-			Children: ui.Nodes(ui.Section{
-				Common:      ui.Common{Key: "body", Role: "topencode.thinking", Props: props},
-				Head:        ui.T("Thought"),
-				Collapsible: true,
+			Text:    label,
+			Icon:    ui.IconChev,
+			Variant: ui.ButtonQuiet,
+		}
+		if !open {
+			head.Icon = ui.IconChevR
+		}
+		children := []tern.Element{head}
+		if open {
+			children = append(children, ui.Section{
+				Common: ui.Common{Key: "body", Role: "topencode.thinking", Props: props},
 				Children: ui.Nodes(ui.Md{
 					Common: ui.Common{Key: "text"},
 					Text:   e.Text,
 					Stream: e.Streaming,
 					Cwd:    cwd,
 				}),
-			}),
+			})
+		}
+		return ui.Col{
+			Common: ui.Common{
+				Key:   key,
+				Props: wrapProps,
+			},
+			Children: ui.Nodes(children...),
 		}
 	case EntryPlan:
 		return planChecklist(entryKey("plan", e, i), e.Plan, ui.ChecklistFull)
@@ -1685,6 +1719,9 @@ func render(m *Model, q *questionView, rv *resumeView, mv *modelPickerView, send
 		layer = modelPickerPanel(mv, h)
 	default:
 		layer = completionPicker(m, h)
+	}
+	if h.detail != nil {
+		layer = h.detail
 	}
 	if h.trayOK {
 		if cards := trayCards(m); len(cards) > 0 {

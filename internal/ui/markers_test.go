@@ -38,18 +38,22 @@ func TestChatPartMarkers(t *testing.T) {
 func TestThoughtIsSectionInReply(t *testing.T) {
 	h := handlers{}
 	live := entryNode(0, Entry{Kind: EntryThought, Text: "**Checking** the cache", Streaming: true}, h, "/tmp/ws").(ui.Col)
-	if live.Props["chatPart"] != "reply" || len(live.Children) != 1 {
+	if live.Props["chatPart"] != "reply" || len(live.Children) != 2 {
 		t.Fatalf("thought wrapper = %+v", live)
 	}
-	section, ok := live.Children[0].(ui.Section)
+	head, ok := live.Children[0].(ui.Button)
+	if !ok || head.Key != "head" || head.Role != "topencode.thinking.head" || head.Icon != ui.IconChev {
+		t.Fatalf("thought head = %T %+v", live.Children[0], live.Children[0])
+	}
+	section, ok := live.Children[1].(ui.Section)
 	if !ok {
-		t.Fatalf("thought body = %T", live.Children[0])
+		t.Fatalf("thought body = %T", live.Children[1])
 	}
 	if section.Role != "topencode.thinking" || section.Props["chatPart"] != "thought" || section.Props["live"] != true {
 		t.Fatalf("section = %+v props=%v", section, section.Props)
 	}
-	if !section.Collapsible {
-		t.Fatal("thought section not collapsible")
+	if section.Collapsible {
+		t.Fatal("thought section should fold through the app, not Tern's local state")
 	}
 	md, ok := section.Children[0].(ui.Md)
 	if !ok || !md.Stream || md.Cwd != "/tmp/ws" {
@@ -57,9 +61,31 @@ func TestThoughtIsSectionInReply(t *testing.T) {
 	}
 
 	done := entryNode(1, Entry{Kind: EntryThought, Text: "settled"}, h, "").(ui.Col)
-	section = done.Children[0].(ui.Section)
+	section = done.Children[1].(ui.Section)
 	if section.Props["live"] != nil {
 		t.Fatalf("settled thought live = %v", section.Props)
+	}
+	if md := section.Children[0].(ui.Md); md.Stream {
+		t.Fatal("settled thought md still streams")
+	}
+}
+
+func TestThoughtToggleHidesBody(t *testing.T) {
+	h := handlers{thoughtOpen: map[string]bool{"t-m1": false}}
+	closed := entryNode(0, Entry{Kind: EntryThought, ID: "m1", Text: "hidden"}, h, "").(ui.Col)
+	if len(closed.Children) != 1 {
+		t.Fatalf("closed thought children = %+v, want only the head", closed.Children)
+	}
+	head, ok := closed.Children[0].(ui.Button)
+	if !ok || head.Icon != ui.IconChevR {
+		t.Fatalf("closed head = %T %+v, want the right chevron", closed.Children[0], closed.Children[0])
+	}
+	open := entryNode(0, Entry{Kind: EntryThought, ID: "m1", Text: "shown"}, handlers{}, "").(ui.Col)
+	if len(open.Children) != 2 {
+		t.Fatalf("open thought children = %+v, want head and body", open.Children)
+	}
+	if _, ok := open.Children[1].(ui.Section); !ok {
+		t.Fatalf("open body = %T, want a section", open.Children[1])
 	}
 }
 
@@ -83,7 +109,7 @@ func TestEntryTiming(t *testing.T) {
 	if node.Props["at"] != thought.StartedMs {
 		t.Fatalf("wrapper at = %v", node.Props)
 	}
-	section := node.Children[0].(ui.Section)
+	section := node.Children[1].(ui.Section)
 	took, ok := section.Props["took"].(int64)
 	if !ok || took != thought.FinishedMs-thought.StartedMs {
 		t.Fatalf("section took = %v", section.Props)

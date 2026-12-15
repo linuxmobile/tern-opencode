@@ -115,8 +115,8 @@ func TestToolDetailViewShowsFullRecord(t *testing.T) {
 		TargetKind: "command", Output: "ok\n", Diff: "@@ -1 +1 @@\n-a\n+b\n", DiffPath: "a.go",
 		Exit: 2, HasExit: true, TookMs: 40,
 	}}}
-	view, ok := app.detailView()
-	if !ok {
+	view := app.detailNodeLocked()
+	if view == nil {
 		t.Fatal("detail view missing")
 	}
 	var raw strings.Builder
@@ -138,7 +138,7 @@ func TestToolDetailViewShowsFullRecord(t *testing.T) {
 			walkEl(c)
 		}
 	}
-	walkEl(view.Main)
+	walkEl(view)
 	for _, want := range []string{"Run tests", "go test ./...", "exit 2", "ok", "@@ -1 +1 @@"} {
 		if !strings.Contains(raw.String(), want) {
 			t.Fatalf("detail view missing %q: %s", want, raw.String())
@@ -149,7 +149,7 @@ func TestToolDetailViewShowsFullRecord(t *testing.T) {
 func TestToolDetailClosesWhenToolGone(t *testing.T) {
 	app := testApp()
 	app.detailToolID = "missing"
-	if _, ok := app.detailView(); ok {
+	if app.detailNodeLocked() != nil {
 		t.Fatal("detail view for a missing tool")
 	}
 }
