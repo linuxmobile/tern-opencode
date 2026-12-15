@@ -212,6 +212,22 @@ func TestComposerPartMarkers(t *testing.T) {
 	}
 }
 
+func TestContextMeterShowsUsedOverWindow(t *testing.T) {
+	meter, ok := contextMeter(&Model{ContextUsed: 242_000, ContextSize: 4_194_304}).(ui.Meter)
+	if !ok {
+		t.Fatal("context meter missing with usage")
+	}
+	if got := meter.Label.String(); got != "242k" {
+		t.Fatalf("meter label = %q, want the used tokens", got)
+	}
+	if got := meter.Total.String(); got != "/ 4.2M" {
+		t.Fatalf("meter total = %q, want the window size", got)
+	}
+	if contextMeter(&Model{ContextSize: 100}) != nil {
+		t.Fatal("meter shows with no usage")
+	}
+}
+
 func TestQueuedPromptDoesNotEndStreamingReply(t *testing.T) {
 	m := &Model{}
 	m.AppendChunk(EntryReply, "r1", "one ")

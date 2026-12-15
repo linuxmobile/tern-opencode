@@ -1225,7 +1225,7 @@ func planHUD(m *Model) tern.Element {
 
 // contextMeter renders the context-window meter above the editor.
 func contextMeter(m *Model) tern.Element {
-	if m.ContextSize <= 0 {
+	if m.ContextSize <= 0 || m.ContextUsed <= 0 {
 		return nil
 	}
 	frac := float64(m.ContextUsed) / float64(m.ContextSize)
@@ -1242,7 +1242,8 @@ func contextMeter(m *Model) tern.Element {
 		},
 		Value:      &frac,
 		Thresholds: &ui.Thresholds{Warn: &warn, Bad: &bad},
-		Total:      ui.T(shortTokens(m.ContextSize)),
+		Label:      ui.T(shortTokens(m.ContextUsed)),
+		Total:      ui.T("/ " + shortTokens(m.ContextSize)),
 	}
 }
 
