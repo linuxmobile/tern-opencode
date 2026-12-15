@@ -1202,3 +1202,13 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Verified:** headless serve at 460 and 340 px: carets share their
   labels' line, every item's center is the row's, send stays 28 px, and no
   item overlaps.
+
+## D61. Busy Enter interrupts, Ctrl+Enter queues
+
+- **Decision:** Enter while a turn runs queues the prompt and cancels the
+  running turn; Ctrl+Enter only queues. The queue and its pills stay as
+  in D45.
+- **Why:** Tern 0.9.55 aligned ACP chats with omp: a message sent while
+  the agent works interrupts it, and Ctrl+Enter sends after the turn.
+- **Verified:** unit tests (Enter marks the streaming reply interrupted
+  and queues; Ctrl+Enter queues without marking it).

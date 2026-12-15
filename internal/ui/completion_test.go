@@ -127,6 +127,54 @@ func TestSubmitQueuesWhilePrompting(t *testing.T) {
 	}
 }
 
+func TestSubmitInterruptsWhilePrompting(t *testing.T) {
+	app := testApp()
+	app.cwd = t.TempDir()
+	app.model.AppendChunk(EntryReply, "r1", "partial")
+	app.mu.Lock()
+	app.prompting = true
+	app.mu.Unlock()
+	app.model.SetDraft("next")
+	if err := app.submit(); err != nil {
+		t.Fatal(err)
+	}
+	app.mu.Lock()
+	queued, interrupted := len(app.queue), false
+	for _, e := range app.model.Entries {
+		if e.Kind == EntryReply && e.Interrupted {
+			interrupted = true
+		}
+	}
+	app.mu.Unlock()
+	if queued != 1 || !interrupted {
+		t.Fatalf("queue=%d interrupted=%v, want the running turn stopped and the prompt queued", queued, interrupted)
+	}
+}
+
+func TestCtrlEnterQueuesWithoutInterrupting(t *testing.T) {
+	app := testApp()
+	app.cwd = t.TempDir()
+	app.model.AppendChunk(EntryReply, "r1", "partial")
+	app.mu.Lock()
+	app.prompting = true
+	app.mu.Unlock()
+	app.model.SetDraft("next")
+	if err := app.queueSubmit(); err != nil {
+		t.Fatal(err)
+	}
+	app.mu.Lock()
+	queued, interrupted := len(app.queue), false
+	for _, e := range app.model.Entries {
+		if e.Kind == EntryReply && e.Interrupted {
+			interrupted = true
+		}
+	}
+	app.mu.Unlock()
+	if queued != 1 || interrupted {
+		t.Fatalf("queue=%d interrupted=%v, want only a queued prompt", queued, interrupted)
+	}
+}
+
 func TestDequeuePrompt(t *testing.T) {
 	app := testApp()
 	app.mu.Lock()

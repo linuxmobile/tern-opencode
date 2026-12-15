@@ -2395,6 +2395,8 @@ func (a *App) onKey(k tern.Key) error {
 			a.mu.Unlock()
 			a.renderDraft()
 			return nil
+		case "enter":
+			return a.queueSubmit()
 		case "v", "u":
 			go a.stageClipboardImage()
 			return nil
@@ -2583,6 +2585,14 @@ func (a *App) cycleMode() {
 }
 
 func (a *App) submit() error {
+	return a.submitTurn(true)
+}
+
+func (a *App) queueSubmit() error {
+	return a.submitTurn(false)
+}
+
+func (a *App) submitTurn(interrupt bool) error {
 	a.mu.Lock()
 	a.plusOpen = false
 	text := a.model.Draft
@@ -2611,6 +2621,9 @@ func (a *App) submit() error {
 			a.model.AddQueuedUser(text, atts, q.entryID)
 			a.mu.Unlock()
 			a.render()
+			if interrupt {
+				a.cancelPrompt()
+			}
 			return nil
 		}
 		a.model.AddUser(text, atts)
