@@ -1171,3 +1171,20 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Verified:** unit tests (details action present, full record in
   the detail view, view for a missing tool reports closed); the
   screen surface itself needs a live Tern pane.
+
+## D59. Tern 0.9.57's decoration rules outrank the surface sheet
+
+- **Decision:** The `.sf-place` and `.sf-caption` hides in the
+  program sheet carry `!important`, and the composer bar passes
+  `hostChips: []` so Tern adds no cwd chip of its own.
+- **Why:** Tern 0.9.57 styles its composer decorations with
+  selectors that beat the scoped surface sheet (even
+  `.sf-dock .sf-deco.sf-place` lost), so D42's shrink rules and
+  D43's hides stopped applying: the folder chip reappeared and
+  the folded caption drew over the plus and model buttons.
+  `!important` is the only lever a program sheet has left;
+  `hostChips` is the documented way to drop the chip.
+- **Verified:** headless serve (`tern serve --control`) with the
+  companion in a pane: before, the caption box sat over the bar;
+  after, both decorations measure zero and the bar fits at
+  340 px.

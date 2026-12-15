@@ -1303,7 +1303,7 @@ func barNode(m *Model, h handlers, sendable bool) tern.Element {
 	children = append(children, ui.Spinner{Common: ui.Common{Role: "omp.composer.working", Hidden: !m.Working}})
 	children = append(children, sendBarButton(m, sendable, h))
 	return ui.Row{
-		Common:   ui.Common{Key: "bar", Role: "omp.composer.bar", Props: map[string]any{"composerPart": "bar"}},
+		Common:   ui.Common{Key: "bar", Role: "omp.composer.bar", Props: map[string]any{"composerPart": "bar", "hostChips": []string{}}},
 		Children: ui.Nodes(children...),
 	}
 }
