@@ -173,15 +173,23 @@ func TestBarShortModelLabels(t *testing.T) {
 	row := barNode(m, h, true).(ui.Row)
 	found := false
 	for _, child := range row.Children {
-		if btn, ok := child.(ui.Button); ok && btn.Key == "omp.composer.model" {
-			found = true
-			if btn.Text != "y-z-long-model" {
-				t.Fatalf("label = %q, want shortened id", btn.Text)
+		rw, ok := child.(ui.Row)
+		if !ok || rw.Key != "omp.composer.model" {
+			continue
+		}
+		found = true
+		var label string
+		for _, sub := range rw.Children {
+			if tx, ok := sub.(ui.Text); ok {
+				label = tx.Text
 			}
+		}
+		if label != "y-z-long-model" {
+			t.Fatalf("label = %q, want shortened id", label)
 		}
 	}
 	if !found {
-		t.Fatal("model button missing")
+		t.Fatal("model chip missing")
 	}
 }
 
@@ -197,20 +205,22 @@ func TestBarOrderSendAtRightNoUsageText(t *testing.T) {
 			keys = append(keys, c.Key)
 		case ui.Menu:
 			keys = append(keys, c.Key)
-		case ui.Effort:
+		case ui.Row:
 			keys = append(keys, c.Key)
+			for _, sub := range c.Children {
+				if tx, ok := sub.(ui.Text); ok && tx.Key == "model-label" {
+					modelLabel = tx.Text
+				}
+			}
 		case ui.Button:
 			keys = append(keys, c.Key)
-			if c.Key == "omp.composer.model" {
-				modelLabel = c.Text
-			}
 		case ui.Text:
 			if c.Key == "bar-usage" {
 				t.Fatalf("bar must not duplicate the meter above the editor: %v", c.Spans)
 			}
 		}
 	}
-	want := "bar-plus,omp.composer.model,omp.composer.effort,omp.composer.mode,bar-send"
+	want := "bar-plus,omp.composer.model,omp.composer.mode,bar-send"
 	if strings.Join(keys, ",") != want {
 		t.Fatalf("bar order = %v, want %s", keys, want)
 	}

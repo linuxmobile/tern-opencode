@@ -949,9 +949,9 @@ func effortLevel(id string) ui.EffortLevel {
 	return ""
 }
 
-func effortGlyph(m *Model, h handlers) tern.Element {
+func effortNode(m *Model) (ui.Effort, bool) {
 	if len(m.EffortOpts) == 0 && m.Effort == "" {
-		return nil
+		return ui.Effort{}, false
 	}
 	label := variantTitle(m.Effort)
 	for _, o := range m.EffortOpts {
@@ -969,18 +969,11 @@ func effortGlyph(m *Model, h handlers) tern.Element {
 	return ui.Effort{
 		Common: ui.Common{
 			Key:   "omp.composer.effort",
-			Role:  "topencode.composer.effort",
 			Title: "Thinking effort: " + label,
-			Props: map[string]any{"composerPart": "effort"},
-			OnClick: func(*tern.Action) {
-				if h.openModels != nil {
-					h.openModels()
-				}
-			},
 		},
 		Level:  effortLevel(m.Effort),
 		Levels: levels,
-	}
+	}, true
 }
 
 func modeMenu(m *Model, h handlers) tern.Element {
@@ -1292,7 +1285,12 @@ func modelButton(m *Model, h handlers) []tern.Element {
 		}}
 	}
 	label := shortModelLabel(m)
-	return []tern.Element{ui.Button{
+	children := []tern.Element{}
+	if ef, ok := effortNode(m); ok {
+		children = append(children, ef)
+	}
+	children = append(children, ui.Text{Common: ui.Common{Key: "model-label"}, Text: label, Truncate: ui.TruncateEnd})
+	return []tern.Element{ui.Row{
 		Common: ui.Common{
 			Key:   "omp.composer.model",
 			Role:  "topencode.composer.model",
@@ -1304,9 +1302,7 @@ func modelButton(m *Model, h handlers) []tern.Element {
 				}
 			},
 		},
-		Text:    label,
-		Icon:    ui.IconSparkle,
-		Variant: ui.ButtonQuiet,
+		Children: ui.Nodes(children...),
 	}}
 }
 
@@ -1316,9 +1312,6 @@ func modelButton(m *Model, h handlers) []tern.Element {
 func barNode(m *Model, h handlers, sendable bool) tern.Element {
 	children := []tern.Element{plusMenu(h)}
 	children = append(children, modelButton(m, h)...)
-	if el := effortGlyph(m, h); el != nil {
-		children = append(children, el)
-	}
 	children = append(children, modeMenu(m, h))
 	children = append(children, ui.Text{Common: ui.Common{Key: "bar-spacer", Grow: 1}})
 	children = append(children, ui.Spinner{Common: ui.Common{Role: "omp.composer.working", Hidden: !m.Working}})

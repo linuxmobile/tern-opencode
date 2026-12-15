@@ -96,7 +96,7 @@ func TestBarNodeSelects(t *testing.T) {
 		if _, ok := c.(ui.Select); ok {
 			selects++
 		}
-		if b, ok := c.(ui.Button); ok && b.Key == "omp.composer.model" {
+		if rw, ok := c.(ui.Row); ok && rw.Key == "omp.composer.model" {
 			modelBtn = true
 		}
 		if b, ok := c.(ui.Button); ok && b.Key == "omp.composer.mode" {

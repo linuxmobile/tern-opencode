@@ -187,18 +187,21 @@ func TestComposerPartMarkers(t *testing.T) {
 		if mm, ok := child.(ui.Menu); ok {
 			parts[mm.Key] = mm.Props["composerPart"]
 		}
-		if ef, ok := child.(ui.Effort); ok {
-			parts[ef.Key] = ef.Props["composerPart"]
-			if ef.Level != ui.EffortHigh || len(ef.Levels) != 1 || ef.Levels[0] != ui.EffortHigh {
-				t.Fatalf("effort = %q levels %v, want high", ef.Level, ef.Levels)
+		if rw, ok := child.(ui.Row); ok {
+			parts[rw.Key] = rw.Props["composerPart"]
+			for _, sub := range rw.Children {
+				ef, ok := sub.(ui.Effort)
+				if !ok {
+					continue
+				}
+				if ef.Level != ui.EffortHigh || len(ef.Levels) != 1 || ef.Levels[0] != ui.EffortHigh {
+					t.Fatalf("effort = %q levels %v, want high", ef.Level, ef.Levels)
+				}
 			}
 		}
 	}
 	if parts["omp.composer.model"] != "model" {
 		t.Fatalf("bar parts = %v, want model marker on the model button", parts)
-	}
-	if parts["omp.composer.effort"] != "effort" {
-		t.Fatalf("bar parts = %v, want effort marker on the effort select", parts)
 	}
 	if parts["omp.composer.mode"] != "extras" {
 		t.Fatalf("mode part = %v, want extras (foldable at narrow widths)", parts["omp.composer.mode"])
