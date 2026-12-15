@@ -2085,6 +2085,12 @@ func (a *App) handle(input tern.Input) error {
 			a.closePopups()
 		}
 		switch {
+		case strings.HasSuffix(ev.ID, "model-picker"):
+			if ev.Act == "level" {
+				if v, ok := ev.Value.(string); ok {
+					a.setModelEffort(v)
+				}
+			}
 		case strings.HasSuffix(ev.ID, "omp.composer.effort"):
 			a.openModelPicker()
 		case strings.HasSuffix(ev.ID, "omp.composer.mode"):
@@ -2284,8 +2290,11 @@ func (a *App) onKey(k tern.Key) error {
 			a.modelMove(1)
 		case "enter":
 			a.modelActivate("")
-		case "tab", "right", "left":
-			// Effort lives in the bar; panel keys only navigate.
+		case "left":
+			a.modelEffortMove(-1)
+		case "right":
+			a.modelEffortMove(1)
+		case "tab":
 		case "f":
 			if ctrl {
 				a.toggleFavoriteSelected()

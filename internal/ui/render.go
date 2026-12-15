@@ -1557,16 +1557,34 @@ func modelPickerPanel(mv *modelPickerView, h handlers) tern.Element {
 	}
 	preferred := effectiveModelSelected(mv, filtered)
 	previewLine := ui.Text{Common: ui.Common{Key: "model-preview-line"}}
+	props := map[string]any{}
 	if it := mv.item(preferred); it != nil {
 		previewLine.Spans = []ui.Span{
 			{T: it.Label, S: "strong"},
 			{T: " \u00b7 " + it.Provider, S: "muted"},
+		}
+		if len(it.Efforts) > 0 {
+			steps := make([]map[string]any, 0, len(it.Efforts))
+			for _, e := range it.Efforts {
+				steps = append(steps, map[string]any{"id": e, "label": variantTitle(e)})
+			}
+			value := mv.effort
+			if value == "" {
+				value = mv.defaultEffort(it)
+			}
+			props["level"] = map[string]any{
+				"label": "Thinking",
+				"steps": steps,
+				"value": value,
+				"keys":  []string{"left", "right"},
+			}
 		}
 	}
 	return ui.Picker{
 		PickerCommon: ui.PickerCommon{
 			Key:   "model-picker",
 			Role:  "topencode.model.picker",
+			Props: props,
 			OnSelect: func(ev *tern.Select) {
 				h.modelSelect(ev.Item)
 			},
@@ -1578,7 +1596,7 @@ func modelPickerPanel(mv *modelPickerView, h handlers) tern.Element {
 		Anchor:      ui.AnchorComposer,
 		Preview:     ui.PaneBelow,
 		Title:       ui.T("Model"),
-		Subtitle:    ui.T("effort in the bar"),
+		Subtitle:    ui.T("\u2190 \u2192 thinking"),
 		Icon:        ui.IconSparkle,
 		Query:       &query,
 		Placeholder: "Search models\u2026",
@@ -1599,7 +1617,7 @@ func modelPickerPanel(mv *modelPickerView, h handlers) tern.Element {
 			previewLine,
 			ui.Text{
 				Common: ui.Common{Key: "model-panel-hints"},
-				Spans:  []ui.Span{{T: "\u2191\u2193 navigate \u00b7 Ctrl+F favorite \u00b7 \u21b5 done", S: "dim"}},
+				Spans:  []ui.Span{{T: "\u2191\u2193 navigate \u00b7 \u2190\u2192 thinking \u00b7 Ctrl+F favorite \u00b7 \u21b5 done", S: "dim"}},
 				Wrap:   ui.WrapNone,
 			},
 		),

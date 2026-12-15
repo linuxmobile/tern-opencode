@@ -540,6 +540,42 @@ func (a *App) modelSelect(id string) {
 	a.render()
 }
 
+// modelEffortMove steps the panel's thinking level within the
+// selected model's choices.
+func (a *App) modelEffortMove(delta int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	mv := a.modelPicker
+	if mv == nil {
+		return
+	}
+	it := mv.item(effectiveModelSelected(mv, filteredModels(mv)))
+	if it == nil || len(it.Efforts) == 0 {
+		return
+	}
+	idx := 0
+	for i, e := range it.Efforts {
+		if e == mv.effort {
+			idx = i
+			break
+		}
+	}
+	n := len(it.Efforts)
+	idx = ((idx+delta)%n + n) % n
+	mv.effort = it.Efforts[idx]
+	a.render()
+}
+
+// setModelEffort picks one thinking level for the selected model.
+func (a *App) setModelEffort(level string) {
+	a.mu.Lock()
+	if a.modelPicker != nil {
+		a.modelPicker.effort = level
+	}
+	a.mu.Unlock()
+	a.render()
+}
+
 // modelActivate applies the selected (or activated) model.
 func (a *App) modelActivate(id string) {
 	if strings.HasPrefix(id, "section:") {
@@ -554,9 +590,11 @@ func (a *App) modelActivate(id string) {
 	if id == "" {
 		id = effectiveModelSelected(mv, filteredModels(mv))
 	}
-	effort := ""
-	if it := mv.item(id); it != nil {
-		effort = mv.defaultEffort(it)
+	effort := mv.effort
+	if effort == "" {
+		if it := mv.item(id); it != nil {
+			effort = mv.defaultEffort(it)
+		}
 	}
 	a.mu.Unlock()
 	if id != "" {

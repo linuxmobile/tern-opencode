@@ -201,6 +201,36 @@ func TestEffortGlyphOpensModelPicker(t *testing.T) {
 	}
 }
 
+func TestModelPickerLevelStepsEffort(t *testing.T) {
+	app := pickerFixtureApp()
+	app.openModelPicker()
+	app.modelSelect("openrouter/openai/gpt-x")
+	app.setModelEffort("low")
+	app.modelEffortMove(1)
+	app.mu.Lock()
+	mv := app.modelPicker
+	effort := mv.effort
+	app.mu.Unlock()
+	if effort != "high" {
+		t.Fatalf("effort = %q, want the next variant", effort)
+	}
+	pk := modelPickerPanel(mv, handlers{}).(ui.Picker)
+	level, ok := pk.Props["level"].(map[string]any)
+	if !ok || level["value"] != "high" {
+		t.Fatalf("level prop = %v, want value high", pk.Props["level"])
+	}
+	if steps, ok := level["steps"].([]map[string]any); !ok || len(steps) != 3 {
+		t.Fatalf("level steps = %v, want the model's variants plus default", level["steps"])
+	}
+	app.modelActivate("")
+	app.mu.Lock()
+	pending := app.pendingEffort
+	app.mu.Unlock()
+	if pending != "high" {
+		t.Fatalf("pending effort = %q, want the level picked in the panel", pending)
+	}
+}
+
 func TestRecordRecentAndFavoritesPersist(t *testing.T) {
 	app := pickerFixtureApp()
 	app.opts.DataDir = t.TempDir()
