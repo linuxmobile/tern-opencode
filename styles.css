@@ -24,9 +24,10 @@
 	border: none;
 }
 
-.sf-region[data-surface='topencode.chat'] .sf-dock .sf-questions {
+.sf-questions {
 	margin-left: auto;
 	margin-right: auto;
+	align-self: center;
 }
 
 .sf-region[data-surface='topencode.chat'] [data-role='topencode.welcome.suggestions'] {
