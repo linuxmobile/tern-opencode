@@ -292,21 +292,23 @@ func (a *App) applyServiceEvent(ev server.Event) {
 			finishLocal = true
 			usageNotice = a.svcUsageNoticeLocked()
 		}
-	case "session.execution.failed", "session.execution.interrupted":
+	case "session.execution.interrupted":
+		target.FinishStreaming()
+		target.Working = false
+		if !isChild && a.prompting {
+			finishLocal = true
+			usageNotice = a.svcUsageNoticeLocked()
+		}
+	case "session.execution.failed":
 		target.FinishStreaming()
 		target.Working = false
 		if !isChild && a.prompting {
 			finishLocal = true
 			var d struct {
-				Error  json.RawMessage `json:"error"`
-				Reason string          `json:"reason"`
+				Error json.RawMessage `json:"error"`
 			}
 			_ = json.Unmarshal(ev.Data, &d)
-			msg := structuredError(d.Error)
-			if msg == "" {
-				msg = d.Reason
-			}
-			if msg != "" {
+			if msg := structuredError(d.Error); msg != "" {
 				usageNotice = "prompt error: " + msg
 			} else {
 				usageNotice = a.svcUsageNoticeLocked()

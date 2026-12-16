@@ -233,3 +233,41 @@ func TestServiceDeletedSessionStopsTurn(t *testing.T) {
 		t.Fatal("no notice for the deleted session")
 	}
 }
+
+func TestServiceInterruptedTurnIsNotAPromptError(t *testing.T) {
+	app := testApp()
+	app.setSession("ses_1")
+	app.svcMode = true
+	app.mu.Lock()
+	app.prompting = true
+	app.model.Working = true
+	app.mu.Unlock()
+	app.applyServiceEvent(svcEvent("session.execution.interrupted", `{"sessionID":"ses_1","reason":"user"}`))
+	app.mu.Lock()
+	defer app.mu.Unlock()
+	if app.prompting || app.model.Working {
+		t.Fatalf("prompting=%v working=%v", app.prompting, app.model.Working)
+	}
+	if e := lastEntry(&app.model, EntryNotice); e != nil && strings.Contains(e.Text, "prompt error") {
+		t.Fatalf("interrupt shown as an error: %+v", e)
+	}
+}
+
+func TestServiceFailedTurnShowsPromptError(t *testing.T) {
+	app := testApp()
+	app.setSession("ses_1")
+	app.svcMode = true
+	app.mu.Lock()
+	app.prompting = true
+	app.model.Working = true
+	app.mu.Unlock()
+	app.applyServiceEvent(svcEvent("session.execution.failed", `{"sessionID":"ses_1","error":{"type":"api","message":"boom"}}`))
+	app.mu.Lock()
+	defer app.mu.Unlock()
+	if app.prompting || app.model.Working {
+		t.Fatalf("prompting=%v working=%v", app.prompting, app.model.Working)
+	}
+	if e := lastEntry(&app.model, EntryNotice); e == nil || !strings.Contains(e.Text, "prompt error: boom") {
+		t.Fatalf("notice = %+v", e)
+	}
+}
