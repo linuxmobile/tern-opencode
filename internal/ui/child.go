@@ -136,6 +136,8 @@ func (a *App) openChild(toolID string) {
 		InPlace: true,
 		Title:   "Subagent · " + title,
 		Role:    roleApp + ".child",
+		Chat:    true,
+		Font:    tern.FontSans,
 		Discard: true,
 	})
 	if err != nil {
