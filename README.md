@@ -21,7 +21,8 @@ transcript, composer, tool cards and diffs itself, while a companion binary
 - Compaction and retry notices, a reconnect pill for a dead ACP process.
 
 <p align="center">
-  <img src="screenshots/model-picker.png" alt="The model picker with the thinking effort at Max" width="420">
+  <img src="screenshots/chat.png" alt="The empty chat: welcome card, suggestions and the composer" width="460">
+  <img src="screenshots/model-picker.png" alt="The model picker with the thinking effort at Max" width="380">
 </p>
 
 Still early: distribution (prebuilt binaries) is the next milestone. See
