@@ -1338,6 +1338,8 @@ func modelButton(m *Model, h handlers) []tern.Element {
 				}
 			},
 		},
+		Align:    ui.AlignCenter,
+		Gap:      ui.GapSM,
 		Children: ui.Nodes(children...),
 	}}
 }

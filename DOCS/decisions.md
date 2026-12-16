@@ -1296,3 +1296,19 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Verified:** unit tests (bare-slash order, nested server command, effort
   mapping, default glyph). Live: a `hello` command from
   `.opencode/command/hello.md` led the list and ran.
+
+## D68. A clicked level applies at once; the effort survives row moves
+
+- **Decision:** Clicking a thinking level in the model panel applies it
+  to the current model immediately (the panel stays open), and a chosen
+  effort is kept when moving to another model that offers it. The
+  composer's effort ring and label sit in an explicitly centered row
+  with the standard small gap.
+- **Why:** A level was only a pending value: dismissing the panel after
+  clicking one discarded it, so the composer kept the old ring. Row
+  moves reset the effort to default. The ring touched the label with no
+  gap.
+- **Verified:** unit tests (level click sends the model update and keeps
+  the panel open, effort survives selection, chip row geometry). Live:
+  clicking the top level then closing with Escape left the session at
+  `max` and the composer ring at max.

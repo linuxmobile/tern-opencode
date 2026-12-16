@@ -1,11 +1,17 @@
 package ui
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stencil-hq/tern-sdk/go/tern"
 	"github.com/stencil-hq/tern-sdk/go/tern/ui"
+
+	"github.com/linuxmobile/tern-opencode/internal/server"
 )
 
 func pickerFixtureApp() *App {
@@ -294,5 +300,70 @@ func TestApplyModelEffortWithoutSessionQueues(t *testing.T) {
 	}
 	if len(app.histRecent) != 1 || app.histRecent[0] != "openrouter/openai/gpt-x" {
 		t.Fatalf("recent after apply = %v", app.histRecent)
+	}
+}
+
+func TestModelEffortSurvivesRowSelection(t *testing.T) {
+	mv := &modelPickerView{
+		items: []modelOption{
+			{Value: "p/a", Efforts: []string{"default", "low", "high"}},
+			{Value: "p/b", Efforts: []string{"default", "high"}},
+			{Value: "p/c", Efforts: []string{"default", "low"}},
+		},
+		selected: "p/a",
+		effort:   "high",
+	}
+	if got := mv.defaultEffort(mv.item("p/b")); got != "high" {
+		t.Fatalf("effort on a model that offers it = %q, want high", got)
+	}
+	if got := mv.defaultEffort(mv.item("p/c")); got != "default" {
+		t.Fatalf("effort on a model without it = %q, want default", got)
+	}
+}
+
+func TestLevelClickAppliesEffortToCurrentModel(t *testing.T) {
+	done := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":{}}`)
+		select {
+		case done <- r.Method + " " + r.URL.Path + " " + string(body):
+		default:
+		}
+	}))
+	defer srv.Close()
+
+	app := pickerFixtureApp()
+	app.model.Model = "openrouter/openai/gpt-x"
+	app.svcMode = true
+	app.svc = &server.Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	app.setSession("ses_1")
+	app.openModelPicker()
+	app.setModelEffort("high")
+
+	select {
+	case got := <-done:
+		if !strings.Contains(got, "POST /api/session/ses_1/model") || !strings.Contains(got, `"variant":"high"`) {
+			t.Fatalf("effort request = %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("effort request never arrived")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		app.mu.Lock()
+		effort, open := app.model.Effort, app.modelPicker != nil
+		app.mu.Unlock()
+		if effort == "high" || time.Now().After(deadline) {
+			if effort != "high" {
+				t.Fatalf("composer effort = %q, want high", effort)
+			}
+			if !open {
+				t.Fatal("applying a level must keep the panel open")
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

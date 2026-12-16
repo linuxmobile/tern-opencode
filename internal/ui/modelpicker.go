@@ -201,11 +201,9 @@ func (mv *modelPickerView) defaultEffort(it *modelOption) string {
 	if it == nil || len(it.Efforts) == 0 {
 		return ""
 	}
-	if it.Value == mv.current {
-		for _, e := range it.Efforts {
-			if e == mv.effort {
-				return e
-			}
+	for _, e := range it.Efforts {
+		if e == mv.effort {
+			return e
 		}
 	}
 	for _, e := range it.Efforts {
@@ -581,14 +579,79 @@ func (a *App) modelEffortMove(delta int) {
 	a.render()
 }
 
-// setModelEffort picks one thinking level for the selected model.
+// setModelEffort picks one thinking level for the selected model
+// and applies it to the current model at once, so the choice sticks
+// even if the panel is dismissed without Enter.
 func (a *App) setModelEffort(level string) {
 	a.mu.Lock()
-	if a.modelPicker != nil {
-		a.modelPicker.effort = level
+	mv := a.modelPicker
+	if mv == nil {
+		a.mu.Unlock()
+		return
 	}
+	mv.effort = level
+	current := mv.selected == a.model.Model
+	model := a.model.Model
 	a.mu.Unlock()
 	a.render()
+	if current {
+		a.applyEffort(model, level)
+	}
+}
+
+// applyEffort sets the thinking level on model without closing the
+// picker: pending before a session, one REST call in service mode,
+// one ACP call on the fallback path.
+func (a *App) applyEffort(model, level string) {
+	if level == "" {
+		return
+	}
+	sid := a.getSession()
+	if sid == "" {
+		a.mu.Lock()
+		a.pendingEffort = level
+		if a.model.Model == model {
+			a.model.Effort = level
+		}
+		a.mu.Unlock()
+		a.render()
+		return
+	}
+	if a.svcMode {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := a.svc.SetModel(ctx, sid, a.modelRefFor(model, level)); err != nil {
+				a.notice("effort failed: " + err.Error())
+				return
+			}
+			a.mu.Lock()
+			if a.model.Model == model {
+				a.model.Effort = level
+			}
+			a.mu.Unlock()
+			a.render()
+		}()
+		return
+	}
+	client := a.getClient()
+	if client == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := client.SetConfigOption(ctx, sid, "effort", level); err != nil {
+			a.notice("effort failed: " + err.Error())
+			return
+		}
+		a.mu.Lock()
+		if a.model.Model == model {
+			a.model.Effort = level
+		}
+		a.mu.Unlock()
+		a.render()
+	}()
 }
 
 // modelActivate applies the selected (or activated) model.
