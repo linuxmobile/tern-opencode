@@ -114,10 +114,22 @@ func TestStylesCSS(t *testing.T) {
 		"omp-intro(",
 		"topencode-intro-clock",
 		"-stencil-time: 3600s",
+		".sf-questions",
+		"margin-left: auto",
 	} {
 		if !strings.Contains(css, want) {
 			t.Fatalf("styles.css missing %s", want)
 		}
+	}
+}
+
+func TestQuestionsNodeCapsWidth(t *testing.T) {
+	node, ok := questionsNode(&questionView{items: []QuestionPrompt{{ID: "q0", Prompt: "Pick"}}}, handlers{}).(ui.Questions)
+	if !ok {
+		t.Fatal("questions node is not ui.Questions")
+	}
+	if node.Max == nil || node.Max.W.IsZero() {
+		t.Fatalf("questions max = %+v, want a width bound", node.Max)
 	}
 }
 

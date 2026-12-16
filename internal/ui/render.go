@@ -1426,6 +1426,7 @@ func questionsNode(q *questionView, h handlers) tern.Element {
 	return ui.Questions{
 		Common: ui.Common{
 			Key: "questions",
+			Max: &ui.Bounds{W: ui.Ch(110)},
 			OnChange: func(ev *tern.Change) {
 				item := ev.Item
 				if item == "" {
