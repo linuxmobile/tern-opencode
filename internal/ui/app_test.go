@@ -1,8 +1,14 @@
 package ui
 
 import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
+	opserver "github.com/linuxmobile/tern-opencode/internal/server"
 	"github.com/stencil-hq/tern-sdk/go/tern"
 	"github.com/stencil-hq/tern-sdk/go/tern/ui"
 )
@@ -124,6 +130,96 @@ func TestQuestionActionSubmitDelivers(t *testing.T) {
 		}
 	default:
 		t.Fatal("submit action delivered no answer")
+	}
+}
+
+func formReplyApp(t *testing.T) (*App, *pendingQuestion, chan map[string]any) {
+	t.Helper()
+	bodies := make(chan map[string]any, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		_ = json.Unmarshal(raw, &body)
+		bodies <- body
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	app := testApp()
+	app.svc = &opserver.Client{Base: srv.URL, HTTP: srv.Client()}
+	pq := &pendingQuestion{
+		formID:    "frm_1",
+		sessionID: "ses_1",
+		items: []QuestionPrompt{
+			{ID: "q0", Prompt: "Build as mocked?", Choices: []Choice{{Value: "as mocked", Label: "as mocked"}}, HasOther: true},
+		},
+		answers: map[string]any{},
+		other:   map[string]string{},
+		answer:  make(chan questionAnswer, 1),
+	}
+	app.questions = append(app.questions, pq)
+	return app, pq, bodies
+}
+
+func TestQuestionOtherEditQualifiedID(t *testing.T) {
+	app := testApp()
+	pq := &pendingQuestion{
+		items:   []QuestionPrompt{{ID: "q0", Prompt: "Build as mocked?", HasOther: true}},
+		answers: map[string]any{},
+		other:   map[string]string{},
+		answer:  make(chan questionAnswer, 1),
+	}
+	app.questions = append(app.questions, pq)
+
+	if err := app.handle(&tern.Edit{ID: "dock.questions.q0.other", From: 0, To: 0, Text: "tweak first", Cursor: 11, Len: 0}); err != nil {
+		t.Fatal(err)
+	}
+	if pq.other["q0"] != "tweak first" {
+		t.Fatalf("other = %v, want tweak first under q0", pq.other)
+	}
+	app.questionSubmit()
+	select {
+	case ans := <-pq.answer:
+		if ans.content["q0_custom"] != "tweak first" {
+			t.Fatalf("content = %v, want q0_custom tweak first", ans.content)
+		}
+	default:
+		t.Fatal("no answer delivered")
+	}
+}
+
+func TestQuestionSubmitValueAnswers(t *testing.T) {
+	app, pq, bodies := formReplyApp(t)
+	node := questionsNode(pq.view(), handlers{act: app.questionAction, change: app.questionSetAnswer, selectQ: app.questionSelect}).(ui.Questions)
+	node.OnAction["submit"](&tern.Action{Act: "submit", Value: map[string]any{"q0": "as mocked"}})
+	select {
+	case body := <-bodies:
+		answer, _ := body["answer"].(map[string]any)
+		if answer["q0"] != "as mocked" {
+			t.Fatalf("answer = %v, want q0 as mocked", body)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no form reply")
+	}
+}
+
+func TestQuestionOtherAnswerReachesForm(t *testing.T) {
+	app, pq, bodies := formReplyApp(t)
+	if err := app.handle(&tern.Edit{ID: "dock.questions.q0.other", From: 0, To: 0, Text: "use the alternative hero", Cursor: 24, Len: 0}); err != nil {
+		t.Fatal(err)
+	}
+	node := questionsNode(pq.view(), handlers{act: app.questionAction, change: app.questionSetAnswer, selectQ: app.questionSelect}).(ui.Questions)
+	if node.Answers["q0"] != "use the alternative hero" {
+		t.Fatalf("rendered answers = %v, want other text under q0", node.Answers)
+	}
+	node.OnAction["submit"](&tern.Action{Act: "submit", Value: map[string]any{"q0": "use the alternative hero"}})
+	select {
+	case body := <-bodies:
+		answer, _ := body["answer"].(map[string]any)
+		if answer["q0"] != "use the alternative hero" {
+			t.Fatalf("answer = %v, want q0 use the alternative hero", body)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no form reply")
 	}
 }
 

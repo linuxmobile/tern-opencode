@@ -1194,6 +1194,24 @@ func (a *App) frontQuestion() *pendingQuestion {
 	return a.frontQuestionLocked()
 }
 
+// otherItemID resolves a question other-field id (path-qualified
+// "<id>.other") to its question id.
+func otherItemID(items []QuestionPrompt, id string) string {
+	if !strings.HasSuffix(id, ".other") {
+		return ""
+	}
+	stem := strings.TrimSuffix(id, ".other")
+	for _, it := range items {
+		if stem == it.ID || strings.HasSuffix(stem, "."+it.ID) {
+			return it.ID
+		}
+	}
+	if i := strings.LastIndex(stem, "."); i >= 0 {
+		return stem[i+1:]
+	}
+	return stem
+}
+
 func (a *App) questionSetAnswer(item string, value any) {
 	a.mu.Lock()
 	if pq := a.frontQuestionLocked(); pq != nil {
@@ -1224,6 +1242,15 @@ func (a *App) questionAction(act, item string, values map[string]any) {
 		return
 	}
 	for k, v := range values {
+		if id := otherItemID(pq.items, k); id != "" {
+			if pq.other == nil {
+				pq.other = map[string]string{}
+			}
+			if s, ok := v.(string); ok {
+				pq.other[id] = s
+			}
+			continue
+		}
 		pq.answers[k] = v
 	}
 	if item != "" {
@@ -1280,25 +1307,20 @@ func (a *App) questionSubmit() {
 		return
 	}
 	content := map[string]any{}
+	answer := map[string]any{}
 	for _, it := range pq.items {
 		if v, ok := pq.answers[it.ID]; ok {
 			content[it.ID] = v
+			answer[it.ID] = v
 		}
 		if txt := pq.other[it.ID]; txt != "" {
 			content[it.ID+"_custom"] = txt
+			answer[it.ID] = txt
 		}
 	}
+	formID, sid := pq.formID, pq.sessionID
 	a.mu.Unlock()
-	if pq.formID != "" {
-		answer := map[string]any{}
-		for _, it := range pq.items {
-			if txt := pq.other[it.ID]; txt != "" {
-				answer[it.ID] = txt
-			} else if v, ok := pq.answers[it.ID]; ok {
-				answer[it.ID] = v
-			}
-		}
-		sid, formID := pq.sessionID, pq.formID
+	if formID != "" {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -2011,7 +2033,10 @@ func (a *App) handle(input tern.Input) error {
 		resync := false
 		a.mu.Lock()
 		if pq := a.frontQuestionLocked(); pq != nil && strings.HasSuffix(ev.ID, ".other") {
-			key := strings.TrimSuffix(ev.ID, ".other")
+			key := otherItemID(pq.items, ev.ID)
+			if pq.other == nil {
+				pq.other = map[string]string{}
+			}
 			cur := pq.other[key]
 			if ev.Len == utf16Len(cur) {
 				next := spliceUTF16(cur, ev.From, ev.To, ev.Text)
@@ -2074,7 +2099,7 @@ func (a *App) handle(input tern.Input) error {
 	case *tern.Undo:
 		a.mu.Lock()
 		if pq := a.frontQuestionLocked(); pq != nil && strings.HasSuffix(ev.ID, ".other") {
-			key := strings.TrimSuffix(ev.ID, ".other")
+			key := otherItemID(pq.items, ev.ID)
 			if stack := pq.otherUndo[key]; len(stack) > 0 {
 				pq.other[key] = stack[len(stack)-1]
 				pq.otherUndo[key] = stack[:len(stack)-1]

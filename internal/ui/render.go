@@ -1385,9 +1385,27 @@ func shortModelLabel(m *Model) string {
 	return label
 }
 
+// actionValues merges an action's Values and its Value answer map.
+func actionValues(ev *tern.Action) map[string]any {
+	values := make(map[string]any, len(ev.Values))
+	for k, v := range ev.Values {
+		values[k] = v
+	}
+	if m, ok := ev.Value.(map[string]any); ok {
+		for k, v := range m {
+			values[k] = v
+		}
+	}
+	return values
+}
+
 func questionsNode(q *questionView, h handlers) tern.Element {
 	items := make([]ui.Question, 0, len(q.items))
 	children := []tern.Element{}
+	answers := make(map[string]any, len(q.answers))
+	for k, v := range q.answers {
+		answers[k] = v
+	}
 	for _, it := range q.items {
 		item := ui.Question{ID: it.ID, Prompt: it.Prompt, Description: it.Description, Multi: it.Multi}
 		for _, c := range it.Choices {
@@ -1399,6 +1417,9 @@ func questionsNode(q *questionView, h handlers) tern.Element {
 				Common: ui.Common{Key: it.ID + ".other"},
 				Field:  ui.Field{Text: q.other[it.ID], Placeholder: ui.T("Another answer…")},
 			})
+			if txt := q.other[it.ID]; txt != "" {
+				answers[it.ID] = txt
+			}
 		}
 		items = append(items, item)
 	}
@@ -1406,13 +1427,19 @@ func questionsNode(q *questionView, h handlers) tern.Element {
 		Common: ui.Common{
 			Key: "questions",
 			OnChange: func(ev *tern.Change) {
-				h.change(ev.Item, ev.Value)
+				item := ev.Item
+				if item == "" {
+					item = otherItemID(q.items, ev.ID)
+				}
+				if item != "" {
+					h.change(item, ev.Value)
+				}
 			},
 			OnAction: map[string]func(*tern.Action){
-				"next":   func(ev *tern.Action) { h.act("next", ev.Item, map[string]any(ev.Values)) },
-				"back":   func(ev *tern.Action) { h.act("back", ev.Item, map[string]any(ev.Values)) },
-				"skip":   func(ev *tern.Action) { h.act("skip", ev.Item, map[string]any(ev.Values)) },
-				"submit": func(ev *tern.Action) { h.act("submit", ev.Item, map[string]any(ev.Values)) },
+				"next":   func(ev *tern.Action) { h.act("next", ev.Item, actionValues(ev)) },
+				"back":   func(ev *tern.Action) { h.act("back", ev.Item, actionValues(ev)) },
+				"skip":   func(ev *tern.Action) { h.act("skip", ev.Item, actionValues(ev)) },
+				"submit": func(ev *tern.Action) { h.act("submit", ev.Item, actionValues(ev)) },
 			},
 			OnSelect: func(ev *tern.Select) {
 				h.selectQ(ev.Item)
@@ -1420,7 +1447,7 @@ func questionsNode(q *questionView, h handlers) tern.Element {
 		},
 		Items:    items,
 		Step:     q.step,
-		Answers:  q.answers,
+		Answers:  answers,
 		Submit:   "Send",
 		Children: children,
 	}

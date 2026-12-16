@@ -1327,3 +1327,23 @@ superseded ones get a strike-through note pointing at the replacement.
   and took props, stream flag). Live in the running session
   `ses_d853...`: at a 500px split width the body wraps to two lines at
   full width instead of clipping, and the reply message is untouched.
+
+## D70. Question submit carries answers in Value; other edits are path-qualified
+
+- **Decision:** The Questions submit action's answers ride `Value` (a
+  map), not `Values`; the handlers merge both. Other-field edit/undo
+  events carry path-qualified ids (`dock.questions.q0.other`), so the
+  item key resolves by matching known question ids (last segment as
+  fallback), never by trimming the whole prefix. The rendered
+  `Answers` map carries other text under its question id. Form and
+  ACP answers are built under the lock, other text winning.
+- **Why:** All three paths dropped a typed answer: submit read only
+  `Values` (empty), other edits stored under the qualified prefix
+  (`dock.questions.q0`) while submit and render keyed by `q0`, and
+  `Answers` never showed the other text to the host. The form reply
+  went out as `{"answer":{}}`, which the server renders as
+  `"Unanswered"` — the agent continued as if the user had dismissed
+  the question.
+- **Verified:** unit tests reproduce the live failure first (qualified
+  edit stores under `q0`, a `Value`-only submit reaches the form
+  reply, other text renders in `Answers` and reaches the server).
