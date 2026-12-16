@@ -154,6 +154,31 @@ func TestEntryMessageNodes(t *testing.T) {
 	}
 }
 
+func TestChildFoldsOnlyTheFirstPrompt(t *testing.T) {
+	m := &Model{Entries: []Entry{
+		{Kind: EntryUser, Text: "Role: support\nlong task body"},
+		{Kind: EntryReply, Text: "working"},
+		{Kind: EntryUser, Text: "follow-up"},
+	}}
+	nodes := transcript(m, handlers{foldPrompt: true})
+	if len(nodes) != 3 {
+		t.Fatalf("nodes = %d", len(nodes))
+	}
+	task, ok := nodes[0].(ui.Section)
+	if !ok || !task.Collapsible || !task.Collapsed {
+		t.Fatalf("task prompt = %T %+v", nodes[0], task)
+	}
+	if got := task.Head.String(); got != "Task prompt \u00b7 Role: support" {
+		t.Fatalf("task head = %q", got)
+	}
+	if len(task.Children) != 1 {
+		t.Fatalf("task children = %d", len(task.Children))
+	}
+	if _, ok := nodes[2].(ui.Message); !ok {
+		t.Fatalf("follow-up = %T, want a message", nodes[2])
+	}
+}
+
 func TestBarNodeHasNoCwdText(t *testing.T) {
 	m := &Model{Dir: "/tmp/ws", Mode: "build", Model: "p/m"}
 	h := handlers{plusPick: func(string) {}, setModel: func(string) {}, setMode: func(string) {}}

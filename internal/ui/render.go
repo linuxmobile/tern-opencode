@@ -124,6 +124,8 @@ type handlers struct {
 	detail        tern.Element
 	version       string
 	logoBlob      string
+	// foldPrompt draws the next user entry as a folded task section.
+	foldPrompt bool
 }
 
 // attachmentNode renders one sent attachment as a tile or chip.
@@ -206,6 +208,17 @@ func entryKey(prefix string, e Entry, i int) string {
 	return fmt.Sprintf("%s%d", prefix, i)
 }
 
+// firstLine returns the first non-empty line, shortened for a head.
+func firstLine(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			return truncateRunes(line, 80)
+		}
+	}
+	return ""
+}
+
 func nodeKeyOf(node tern.Element) string {
 	switch n := node.(type) {
 	case ui.Message:
@@ -257,6 +270,22 @@ func entryNode(i int, e Entry, h handlers, cwd string) tern.Element {
 		}
 		if e.Text != "" {
 			children = append(children, ui.Text{Text: e.Text})
+		}
+		if h.foldPrompt {
+			head := ui.T("Task prompt")
+			if first := firstLine(e.Text); first != "" {
+				head = ui.Spans(
+					ui.Span{T: "Task prompt"},
+					ui.Span{T: " \u00b7 " + first, S: "muted"},
+				)
+			}
+			return ui.Section{
+				Common:      ui.Common{Key: entryKey("u", e, i) + "-task", Role: "topencode.child.task"},
+				Head:        head,
+				Collapsible: true,
+				Collapsed:   true,
+				Children:    ui.Nodes(children...),
+			}
 		}
 		return ui.Message{
 			CommonWithoutActions: ui.CommonWithoutActions{
@@ -670,6 +699,7 @@ func transcript(m *Model, h handlers) []tern.Element {
 			seenKeys = map[string]int{}
 		}
 	}
+	foldPrompt := h.foldPrompt && from == 0
 	tailAt := len(nodes)
 	var tailRun []entryAttachment
 	tailGallery := galleryIdx
@@ -693,7 +723,13 @@ func transcript(m *Model, h handlers) []tern.Element {
 		if e.Kind == EntryTool && e.Tool != nil {
 			runMedia = append(runMedia, e.Tool.Media...)
 		}
-		node := entryNode(i, e, h, m.Dir)
+		eh := h
+		eh.foldPrompt = false
+		if foldPrompt && e.Kind == EntryUser {
+			eh.foldPrompt = true
+			foldPrompt = false
+		}
+		node := entryNode(i, e, eh, m.Dir)
 		if len(runMedia) > 0 && (e.Kind == EntryReply || e.Kind == EntryUser) {
 			gallery := galleryNode(galleryIdx, runMedia)
 			galleryIdx++
@@ -787,6 +823,7 @@ func frozenTranscript(m *Model, h handlers) []tern.Element {
 
 // renderChild builds the drill-in view: back bar plus the child transcript.
 func renderChild(m *Model, h handlers) tern.View {
+	h.foldPrompt = true
 	head := ui.Row{
 		Common: ui.Common{Key: "child-head", Role: "topencode.child.head"},
 		Children: ui.Nodes(
