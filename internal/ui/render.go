@@ -295,7 +295,7 @@ func entryNode(i int, e Entry, h handlers, cwd string) tern.Element {
 			}),
 		}
 	case EntryThought:
-		props := map[string]any{"chatPart": "thought"}
+		props := map[string]any{}
 		if e.Streaming {
 			props["live"] = true
 		}
@@ -337,7 +337,7 @@ func entryNode(i int, e Entry, h handlers, cwd string) tern.Element {
 		}
 		children := []tern.Element{head}
 		if open {
-			children = append(children, ui.Section{
+			children = append(children, ui.Col{
 				Common: ui.Common{Key: "body", Role: "topencode.thinking", Props: props},
 				Children: ui.Nodes(ui.Md{
 					Common: ui.Common{Key: "text"},

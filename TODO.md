@@ -1,7 +1,5 @@
 ## Todo
 
-- [ ] The tought still isn't visible. Need a proper fix and test. At least, if the window is splited. Yo uneed to check this with an current running session, not a new.
-
 ## Doing
 
 ## Done
@@ -14,3 +12,4 @@
 - [x] The effort level isn't changing the circle. The default it's marked as medium in the circle. Need to check why
 - [x] The model picker isn't changing the level in the composer
 - [x] Center the circle & the text in the composer model chip
+- [x] The thought still isn't visible, at least in a split window

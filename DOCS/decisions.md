@@ -1312,3 +1312,18 @@ superseded ones get a strike-through note pointing at the replacement.
   the panel open, effort survives selection, chip row geometry). Live:
   clicking the top level then closing with Escape left the session at
   `max` and the composer ring at max.
+
+## D69. Thought bodies are plain Markdown, not Tern thought parts
+
+- **Decision:** A thought renders as our own head button over a plain
+  Markdown body; the body carries no `chatPart` marker. Tern's thought
+  treatment is not used.
+- **Why:** Tern draws an `md` under a thought as a step rail and folds
+  every step to a one-line head once the turn moves on, so the text was
+  clipped to a single line - worst in a split, where the pane is narrow.
+  Our head already owns the disclosure, so the rail added nothing but
+  the clamp.
+- **Verified:** unit tests on the thought body (no thought marker, live
+  and took props, stream flag). Live in the running session
+  `ses_d853...`: at a 500px split width the body wraps to two lines at
+  full width instead of clipping, and the reply message is untouched.

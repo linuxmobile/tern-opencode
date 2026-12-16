@@ -35,7 +35,7 @@ func TestChatPartMarkers(t *testing.T) {
 	}
 }
 
-func TestThoughtIsSectionInReply(t *testing.T) {
+func TestThoughtBodyIsPlainMarkdown(t *testing.T) {
 	h := handlers{}
 	live := entryNode(0, Entry{Kind: EntryThought, Text: "**Checking** the cache", Streaming: true}, h, "/tmp/ws").(ui.Col)
 	if live.Props["chatPart"] != "reply" || len(live.Children) != 2 {
@@ -45,27 +45,24 @@ func TestThoughtIsSectionInReply(t *testing.T) {
 	if !ok || head.Key != "head" || head.Role != "topencode.thinking.head" || head.Icon != ui.IconChev {
 		t.Fatalf("thought head = %T %+v", live.Children[0], live.Children[0])
 	}
-	section, ok := live.Children[1].(ui.Section)
+	body, ok := live.Children[1].(ui.Col)
 	if !ok {
 		t.Fatalf("thought body = %T", live.Children[1])
 	}
-	if section.Role != "topencode.thinking" || section.Props["chatPart"] != "thought" || section.Props["live"] != true {
-		t.Fatalf("section = %+v props=%v", section, section.Props)
+	if body.Role != "topencode.thinking" || body.Props["chatPart"] != nil || body.Props["live"] != true {
+		t.Fatalf("body = %+v props=%v", body, body.Props)
 	}
-	if section.Collapsible {
-		t.Fatal("thought section should fold through the app, not Tern's local state")
-	}
-	md, ok := section.Children[0].(ui.Md)
+	md, ok := body.Children[0].(ui.Md)
 	if !ok || !md.Stream || md.Cwd != "/tmp/ws" {
-		t.Fatalf("thought body child = %T %+v", section.Children[0], section.Children[0])
+		t.Fatalf("thought body child = %T %+v", body.Children[0], body.Children[0])
 	}
 
 	done := entryNode(1, Entry{Kind: EntryThought, Text: "settled"}, h, "").(ui.Col)
-	section = done.Children[1].(ui.Section)
-	if section.Props["live"] != nil {
-		t.Fatalf("settled thought live = %v", section.Props)
+	body = done.Children[1].(ui.Col)
+	if body.Props["live"] != nil {
+		t.Fatalf("settled thought live = %v", body.Props)
 	}
-	if md := section.Children[0].(ui.Md); md.Stream {
+	if md := body.Children[0].(ui.Md); md.Stream {
 		t.Fatal("settled thought md still streams")
 	}
 }
@@ -84,8 +81,8 @@ func TestThoughtToggleHidesBody(t *testing.T) {
 	if len(open.Children) != 2 {
 		t.Fatalf("open thought children = %+v, want head and body", open.Children)
 	}
-	if _, ok := open.Children[1].(ui.Section); !ok {
-		t.Fatalf("open body = %T, want a section", open.Children[1])
+	if _, ok := open.Children[1].(ui.Col); !ok {
+		t.Fatalf("open body = %T, want the markdown body", open.Children[1])
 	}
 }
 
@@ -109,10 +106,10 @@ func TestEntryTiming(t *testing.T) {
 	if node.Props["at"] != thought.StartedMs {
 		t.Fatalf("wrapper at = %v", node.Props)
 	}
-	section := node.Children[1].(ui.Section)
-	took, ok := section.Props["took"].(int64)
+	body := node.Children[1].(ui.Col)
+	took, ok := body.Props["took"].(int64)
 	if !ok || took != thought.FinishedMs-thought.StartedMs {
-		t.Fatalf("section took = %v", section.Props)
+		t.Fatalf("body took = %v", body.Props)
 	}
 }
 
