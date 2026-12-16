@@ -3,7 +3,7 @@
 OpenCode, native in [Tern](https://docs.stencil.so/tern/guide/) — aiming for
 the same 1:1 treatment Tern gives its built-in agent `omp`.
 
-![A conversation in the OpenCode chat surface: a tool card with a diff and the reply](screenshots/chat-diff.png)
+![The OpenCode chat in Tern: welcome card, suggestions and the composer](screenshots/chat.png)
 
 Inside Tern, typing `opencode` opens a native chat surface: Tern draws the
 transcript, composer, tool cards and diffs itself, while a companion binary
@@ -20,9 +20,10 @@ transcript, composer, tool cards and diffs itself, while a companion binary
 - Resume: the session picker, `/resume`, and per-pane state on reopen.
 - Compaction and retry notices, a reconnect pill for a dead ACP process.
 
+![A conversation in the OpenCode chat surface: a tool card with a diff and the reply](screenshots/chat-diff.png)
+
 <p align="center">
-  <img src="screenshots/chat.png" alt="The empty chat: welcome card, suggestions and the composer" width="460">
-  <img src="screenshots/model-picker.png" alt="The model picker with the thinking effort at Max" width="380">
+  <img src="screenshots/model-picker.png" alt="The model picker with the thinking effort at Max" width="460">
 </p>
 
 Still early: distribution (prebuilt binaries) is the next milestone. See
