@@ -39,6 +39,57 @@ func TestMessagesPagination(t *testing.T) {
 	}
 }
 
+func TestShellRoutes(t *testing.T) {
+	var methods, paths, queries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		methods = append(methods, r.Method)
+		paths = append(paths, r.URL.Path)
+		queries = append(queries, r.URL.RawQuery)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		case strings.HasSuffix(r.URL.Path, "/output"):
+			_, _ = io.WriteString(w, `{"location":{"directory":"/tmp/ws"},"data":{"output":"one\ntwo\n","cursor":8,"size":8,"truncated":false}}`)
+		case r.URL.Path == "/api/shell":
+			_, _ = io.WriteString(w, `{"location":{"directory":"/tmp/ws"},"data":[{"id":"sh_1","status":"running","command":"sleep 9","cwd":"/tmp/ws","metadata":{"sessionID":"ses_1","callID":"call_1"},"time":{"started":10}}]}`)
+		default:
+			_, _ = io.WriteString(w, `{"location":{"directory":"/tmp/ws"},"data":{"id":"sh_1","status":"exited","command":"sleep 9","cwd":"/tmp/ws","exit":3,"metadata":{},"time":{"started":10,"completed":20}}}`)
+		}
+	}))
+	defer srv.Close()
+
+	c := &Client{Base: srv.URL, Username: "opencode", Password: "pw", HTTP: srv.Client()}
+	ctx := context.Background()
+	list, err := c.ListShells(ctx, "/tmp/ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].ID != "sh_1" || list[0].SessionID() != "ses_1" || list[0].CallID() != "call_1" {
+		t.Fatalf("list = %+v", list)
+	}
+	if !strings.Contains(queries[0], "location%5Bdirectory%5D=%2Ftmp%2Fws") {
+		t.Fatalf("list query = %q", queries[0])
+	}
+	info, err := c.GetShell(ctx, "sh_1", "/tmp/ws")
+	if err != nil || info.Status != "exited" || info.Exit != 3 {
+		t.Fatalf("get = %+v err=%v", info, err)
+	}
+	page, err := c.ShellOutput(ctx, "sh_1", "/tmp/ws", 8, 1024)
+	if err != nil || page.Output != "one\ntwo\n" || page.Cursor != 8 {
+		t.Fatalf("output = %+v err=%v", page, err)
+	}
+	if !strings.Contains(queries[2], "cursor=8") || !strings.Contains(queries[2], "limit=1024") || !strings.Contains(queries[2], "location%5Bdirectory%5D=%2Ftmp%2Fws") {
+		t.Fatalf("output query = %q", queries[2])
+	}
+	if err := c.KillShell(ctx, "sh_1", "/tmp/ws"); err != nil {
+		t.Fatal(err)
+	}
+	if methods[3] != http.MethodDelete || paths[3] != "/api/shell/sh_1" || !strings.Contains(queries[3], "location%5Bdirectory%5D") {
+		t.Fatalf("delete = %s %s?%s", methods[3], paths[3], queries[3])
+	}
+}
+
 func TestRestRoundTrip(t *testing.T) {
 	var gotPath, gotAuth, gotBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -1347,3 +1347,32 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Verified:** unit tests reproduce the live failure first (qualified
   edit stores under `q0`, a `Value`-only submit reaches the form
   reply, other text renders in `Answers` and reaches the server).
+
+## D71. Background shells live in the composer bar and tool cards
+
+- **Decision:** In service mode, the surface tracks the running shells
+  for the pane's directory from REST (`/api/shell` list/record/output/
+  delete) and SSE (`shell.*`, `session.shell.*`), bounding retained
+  entries and output. The composer bar shows a `1 shell`/`N shells`
+  menu of running commands; picking one opens a centered modal with
+  command, cwd, live paged output and a Stop button. Backgrounded
+  `bash`/`shell` tool calls (`metadata.status = "running"`, `shellID`,
+  `pid`) draw as running with an age and gain Shell output and Stop
+  shell actions until their shell exits; snapshot replay registers
+  each tool's shell so reload keeps that action. Output is drained
+  before a stop and on exit so it survives deletion; `/cd` resets
+  tracking and SSE reconnect or session reload reconciles against the
+  running list (shells under 3s stay provisional).
+- **Why:** OpenCode runs long commands in the background, but the
+  surface showed nothing once the tool call was accepted and had no
+  way to see output or stop the process. The service owns those shells
+  outside the ACP session, so the state has to come from its shell API
+  and events. The shell REST routes require a `location[directory]`
+  query; without it the output endpoint 404s.
+- **Verified:** unit tests cover event folding, snapshot tools and
+  merge, directory filtering, paged output capture/follow, stop and
+  kill failure, reconciliation, menu selection and the detail overlay;
+  live in headless Tern with a shell spawned against the shared
+  service: the bar showed `1 shell`, the modal streamed output, Stop
+  killed the shell while keeping its output, and a relaunch restored
+  the chip from the running list.

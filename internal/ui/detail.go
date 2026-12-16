@@ -58,6 +58,8 @@ func (a *App) openToolDetail(toolID string) {
 		return
 	}
 	a.detailToolID = toolID
+	a.shellDetail = ""
+	a.shellFollow++
 	a.mu.Unlock()
 	a.render()
 }
@@ -74,8 +76,14 @@ func (a *App) closeToolDetail() {
 	a.render()
 }
 
-// detailNodeLocked builds the floating tool record for the main layer.
+// detailNodeLocked builds the floating record for the main layer: the
+// shell view when one is open, else the tool record.
 func (a *App) detailNodeLocked() tern.Element {
+	if a.shellDetail != "" {
+		if node := a.shellDetailNodeLocked(); node != nil {
+			return node
+		}
+	}
 	id := a.detailToolID
 	if id == "" {
 		return nil

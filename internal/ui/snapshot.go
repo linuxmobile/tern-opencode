@@ -183,6 +183,8 @@ func (m *Model) addSnapshotTool(msg server.Message, part server.Part) {
 		Exit      int    `json:"exit"`
 		SessionID string `json:"sessionID"`
 		Status    string `json:"status"`
+		ShellID   string `json:"shellID"`
+		PID       int    `json:"pid"`
 		Title     string `json:"title"`
 		Files     []struct {
 			File   string `json:"file"`
@@ -200,6 +202,11 @@ func (m *Model) addSnapshotTool(msg server.Message, part server.Part) {
 	if meta.SessionID != "" {
 		tool.ChildID = meta.SessionID
 		tool.ChildRunning = meta.Status == "running"
+	}
+	if meta.ShellID != "" {
+		tool.ShellID = meta.ShellID
+		tool.ShellPID = meta.PID
+		tool.ShellRunning = meta.Status == "running"
 	}
 	if meta.Title != "" {
 		tool.Title = meta.Title
@@ -229,6 +236,9 @@ func (m *Model) addSnapshotTool(msg server.Message, part server.Part) {
 	body := acp.UpdateBody{Name: part.Name, ToolCallID: part.ID, RawInput: part.State.Input, Status: tool.Status}
 	if items := tool.deriveTarget(m, body); len(items) > 0 {
 		m.SetPlan(items)
+	}
+	if tool.ShellID != "" {
+		m.noteShellTool(tool)
 	}
 	if end := partEnd(part, msg); end > tool.StartedMs {
 		tool.TookMs = end - tool.StartedMs

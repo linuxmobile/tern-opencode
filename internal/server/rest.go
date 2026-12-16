@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -410,6 +411,116 @@ func (c *Client) RevertStage(ctx context.Context, id, messageID string) error {
 // RevertCommit commits a staged revert.
 func (c *Client) RevertCommit(ctx context.Context, id string) error {
 	return c.sendJSON(ctx, http.MethodPost, "/api/session/"+id+"/revert/commit", map[string]any{}, nil)
+}
+
+// ShellInfo is one shell command record from the shell service.
+type ShellInfo struct {
+	ID       string         `json:"id"`
+	Status   string         `json:"status"`
+	Command  string         `json:"command"`
+	CWD      string         `json:"cwd"`
+	Shell    string         `json:"shell"`
+	File     string         `json:"file"`
+	PID      int            `json:"pid"`
+	Exit     float64        `json:"exit"`
+	Signal   string         `json:"signal"`
+	Metadata map[string]any `json:"metadata"`
+	Time     struct {
+		Started   int64 `json:"started"`
+		Completed int64 `json:"completed"`
+	} `json:"time"`
+}
+
+// SessionID is the session recorded on the shell, if any.
+func (s ShellInfo) SessionID() string {
+	id, _ := s.Metadata["sessionID"].(string)
+	return id
+}
+
+// CallID is the tool call recorded on the shell, if any.
+func (s ShellInfo) CallID() string {
+	id, _ := s.Metadata["callID"].(string)
+	return id
+}
+
+// ShellOutput is one page of a shell's captured combined output.
+type ShellOutput struct {
+	Output    string `json:"output"`
+	Cursor    int    `json:"cursor"`
+	Size      int    `json:"size"`
+	Truncated bool   `json:"truncated"`
+}
+
+// shellLocation renders the optional location query of the shell routes.
+func shellLocation(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	return "?" + url.Values{"location[directory]": {dir}}.Encode()
+}
+
+// ListShells lists the running shell commands for a location.
+func (c *Client) ListShells(ctx context.Context, dir string) ([]ShellInfo, error) {
+	var resp struct {
+		Data []ShellInfo `json:"data"`
+	}
+	if err := c.getJSON(ctx, "/api/shell"+shellLocation(dir), &resp); err != nil {
+		return nil, err
+	}
+	return resp.Data, nil
+}
+
+// GetShell fetches one shell command, running or retained.
+func (c *Client) GetShell(ctx context.Context, id, dir string) (*ShellInfo, error) {
+	var resp struct {
+		Data ShellInfo `json:"data"`
+	}
+	if err := c.getJSON(ctx, "/api/shell/"+url.PathEscape(id)+shellLocation(dir), &resp); err != nil {
+		return nil, err
+	}
+	return &resp.Data, nil
+}
+
+// ShellOutput pages a shell's captured output from an absolute byte cursor.
+func (c *Client) ShellOutput(ctx context.Context, id, dir string, cursor, limit int) (ShellOutput, error) {
+	q := url.Values{}
+	if dir != "" {
+		q.Set("location[directory]", dir)
+	}
+	if cursor > 0 {
+		q.Set("cursor", strconv.Itoa(cursor))
+	}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	path := "/api/shell/" + url.PathEscape(id) + "/output"
+	if enc := q.Encode(); enc != "" {
+		path += "?" + enc
+	}
+	var resp struct {
+		Data ShellOutput `json:"data"`
+	}
+	if err := c.getJSON(ctx, path, &resp); err != nil {
+		return ShellOutput{}, err
+	}
+	return resp.Data, nil
+}
+
+// KillShell terminates a shell command and removes its retained output.
+func (c *Client) KillShell(ctx context.Context, id, dir string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.Base+"/api/shell/"+url.PathEscape(id)+shellLocation(dir), nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("DELETE /api/shell/%s: status %d", id, resp.StatusCode)
+	}
+	return nil
 }
 
 // MCPServer is one configured MCP server and its live status.

@@ -146,7 +146,10 @@ intro art; a screen surface loses it), `Chat: true`,
 `Role: "topencode.chat"`, sans font, title `OpenCode · <dir>` until the
 session title lands by OSC 0 after open. Regions
 `main` (transcript) / `dock` (composer: editor + model/effort chips +
-context meter) / `layer` (pickers, questions). Transcript nodes carry both
+shell menu + context meter) / `layer` (pickers, questions, shell view).
+Running background shells show as a `N shells` composer menu whose
+rows open a live-output modal with Stop (D71); backgrounded shell tool
+cards draw as running with Shell output / Stop actions. Transcript nodes carry both
 `topencode.*` roles (`topencode.user`, `topencode.assistant`,
 `topencode.thinking`, `topencode.tool.<name>`) and the public
 `chatPart`/`composerPart` markers — omp proves the roles, the plugin docs

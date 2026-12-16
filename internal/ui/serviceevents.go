@@ -133,6 +133,10 @@ func (a *App) applyServiceEvent(ev server.Event) {
 		a.applyTextEvent(ev)
 		return
 	}
+	if shellEventType(ev.Type) {
+		a.applyShellEvent(ev)
+		return
+	}
 	sid := ev.SessionID()
 	isChild := false
 	a.mu.Lock()
@@ -257,6 +261,8 @@ func (a *App) applyServiceEvent(ev server.Event) {
 				Exit      int    `json:"exit"`
 				SessionID string `json:"sessionID"`
 				Status    string `json:"status"`
+				ShellID   string `json:"shellID"`
+				PID       int    `json:"pid"`
 				Files     []struct {
 					File  string `json:"file"`
 					Patch string `json:"patch"`
@@ -272,6 +278,12 @@ func (a *App) applyServiceEvent(ev server.Event) {
 			if finishedTool != nil && meta.SessionID != "" {
 				finishedTool.ChildID = meta.SessionID
 				finishedTool.ChildRunning = meta.Status == "running"
+			}
+			if finishedTool != nil && meta.ShellID != "" {
+				finishedTool.ShellID = meta.ShellID
+				finishedTool.ShellPID = meta.PID
+				finishedTool.ShellRunning = meta.Status == "running"
+				a.noteShellToolLocked(finishedTool)
 			}
 			if finishedTool != nil {
 				for _, f := range meta.Files {

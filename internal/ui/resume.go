@@ -291,6 +291,7 @@ func (a *App) loadSessionByIDSvc(id string) {
 	tmp.FinishStreaming()
 	a.mu.Lock()
 	a.model.Entries = mergeReplayEntries(a.model.Entries, tmp.Entries)
+	a.model.mergeShells(tmp)
 	a.model.touchEntries()
 	if tmp.Title != "" {
 		a.model.Title = tmp.Title
@@ -309,6 +310,7 @@ func (a *App) loadSessionByIDSvc(id string) {
 	a.refreshBaseline()
 	a.savePaneState()
 	a.render()
+	go a.refreshShells()
 }
 
 // openPicker lists sessions and shows the resume picker.

@@ -107,6 +107,10 @@ type App struct {
 	modeOpen        bool
 	modeActive      string
 	plusActive      string
+	shellsOpen      bool
+	shellsActive    string
+	shellDetail     string
+	shellFollow     int
 	providerNames   map[string]string
 	histRecent      []string
 	histFavorites   []string
@@ -324,6 +328,8 @@ func (a *App) renderLoop(ctx context.Context) {
 				resumeSelect:  a.resumeSelect,
 				openChild:     a.openChild,
 				openDetail:    a.openToolDetail,
+				openShell:     a.openShellDetail,
+				stopShell:     a.stopShell,
 				closeChild:    a.closeChild,
 				reconnect:     a.reconnect,
 				compSel:       a.compSel,
@@ -343,6 +349,8 @@ func (a *App) renderLoop(ctx context.Context) {
 				modeOpen:      a.modeOpen,
 				modeActive:    a.modeActive,
 				plusActive:    a.plusActive,
+				shellsOpen:    a.shellsOpen,
+				shellsActive:  a.shellsActive,
 				modelSelect:   a.modelSelect,
 				modelPick:     a.modelActivate,
 				sendNow:       func() { _ = a.submit() },
@@ -1975,10 +1983,17 @@ func (a *App) closePopups() {
 		changed = true
 	}
 	a.mu.Lock()
-	if a.plusOpen || a.modeOpen {
+	shellDetail := a.shellDetail
+	a.mu.Unlock()
+	if shellDetail != "" {
+		a.closeShellDetail()
 		changed = true
 	}
-	a.plusOpen, a.modeOpen = false, false
+	a.mu.Lock()
+	if a.plusOpen || a.modeOpen || a.shellsOpen {
+		changed = true
+	}
+	a.plusOpen, a.modeOpen, a.shellsOpen = false, false, false
 	a.mu.Unlock()
 	if changed {
 		a.render()
@@ -2161,6 +2176,13 @@ func (a *App) handle(input tern.Input) error {
 			a.plusOpen = false
 			a.mu.Unlock()
 			a.plusAction(ev.Act)
+		case strings.HasSuffix(ev.ID, "omp.composer.shells"):
+			a.mu.Lock()
+			a.shellsOpen = false
+			a.mu.Unlock()
+			if ev.Act != "" {
+				a.openShellDetail(ev.Act)
+			}
 		}
 		return nil
 	case *tern.Toggle:
@@ -2189,6 +2211,16 @@ func (a *App) handle(input tern.Input) error {
 				if a.plusActive == "" {
 					a.plusActive = "attach"
 				}
+			}
+		case strings.HasSuffix(ev.ID, "omp.composer.shells"):
+			if a.shellsOpen != ev.Open {
+				a.shellsOpen = ev.Open
+				changed = true
+			}
+			if ev.Open {
+				a.modeOpen = false
+				a.plusOpen = false
+				a.settleShellMenuLocked()
 			}
 		}
 		a.mu.Unlock()
@@ -2290,11 +2322,16 @@ func (a *App) onKey(k tern.Key) error {
 
 	a.mu.Lock()
 	viewing := a.viewingChild != ""
-	detailing := a.detailToolID != ""
+	detailing := a.detailToolID != "" || a.shellDetail != ""
+	toolDetail := a.detailToolID != ""
 	a.mu.Unlock()
 	if detailing {
 		if name == "escape" {
-			a.closeToolDetail()
+			if toolDetail {
+				a.closeToolDetail()
+			} else {
+				a.closeShellDetail()
+			}
 		}
 		return nil
 	}
@@ -3204,6 +3241,7 @@ func (a *App) subscribeEvents(ctx context.Context, client *opserver.Client) {
 				a.connectionRestored()
 				a.triggerWatchReload()
 				a.resyncAfterReconnect()
+				go a.refreshShells()
 				return
 			}
 			if ev.Type == "client.error" {

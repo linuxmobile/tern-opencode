@@ -62,6 +62,9 @@ type Tool struct {
 	ChildID      string
 	ChildTitle   string
 	ChildRunning bool
+	ShellID      string
+	ShellPID     int
+	ShellRunning bool
 	StartedMs    int64
 	TookMs       int64
 	sawOpen      bool
@@ -166,6 +169,8 @@ type Model struct {
 	Commands        []string
 	Files           []string
 	Skills          []skillEntry
+	Shells          map[string]*shellEntry
+	ShellOrder      []string
 }
 
 // MaxDraftLines caps the composer height.
@@ -416,6 +421,9 @@ func (m *Model) ApplyTool(b acp.UpdateBody) {
 		Metadata struct {
 			Exit      int    `json:"exit"`
 			SessionID string `json:"sessionID"`
+			Status    string `json:"status"`
+			ShellID   string `json:"shellID"`
+			PID       int    `json:"pid"`
 		} `json:"metadata"`
 	}
 	if len(b.RawOutput) > 0 && json.Unmarshal(b.RawOutput, &out) == nil {
@@ -425,6 +433,12 @@ func (m *Model) ApplyTool(b acp.UpdateBody) {
 		}
 		if out.Metadata.SessionID != "" {
 			tool.ChildID = out.Metadata.SessionID
+		}
+		if out.Metadata.ShellID != "" {
+			tool.ShellID = out.Metadata.ShellID
+			tool.ShellPID = out.Metadata.PID
+			tool.ShellRunning = out.Metadata.Status == "running"
+			m.noteShellTool(tool)
 		}
 	}
 }

@@ -861,6 +861,10 @@ func (a *App) changeDir(args string) {
 	a.model.ContextSize = 0
 	a.model.Cost = 0
 	a.model.Skills = nil
+	a.model.Shells = nil
+	a.model.ShellOrder = nil
+	a.shellsOpen, a.shellsActive, a.shellDetail = false, "", ""
+	a.shellFollow++
 	a.catalogDone = false
 	a.historyActive = false
 	a.historyIdx = 0
@@ -868,6 +872,7 @@ func (a *App) changeDir(args string) {
 	a.reportCwd()
 	go a.loadCatalog()
 	go a.loadFiles()
+	go a.refreshShells()
 	a.render()
 	a.notice("Switched to " + path + " — fresh session there; the old one stays resumable via /resume.")
 }

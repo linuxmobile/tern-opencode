@@ -94,6 +94,8 @@ type handlers struct {
 	resumeSelect  func(id string)
 	openChild     func(toolID string)
 	openDetail    func(toolID string)
+	openShell     func(shellID string)
+	stopShell     func(shellID string)
 	closeChild    func()
 	reconnect     func()
 	compSel       string
@@ -115,6 +117,8 @@ type handlers struct {
 	modeOpen      bool
 	modeActive    string
 	plusActive    string
+	shellsOpen    bool
+	shellsActive  string
 	sendNow       func()
 	stopTurn      func()
 	cycleMode     func()
@@ -464,6 +468,10 @@ func toolElement(t *Tool, h handlers, collapsed bool) tern.Element {
 	if target == "" {
 		target = t.DiffPath
 	}
+	status := toolStatus(t.Status)
+	if t.ShellRunning {
+		status = ui.Running
+	}
 	tool := ui.Tool{
 		CommonWithoutTitle: ui.CommonWithoutTitle{
 			Key:   "tool-" + t.ID,
@@ -484,6 +492,16 @@ func toolElement(t *Tool, h handlers, collapsed bool) tern.Element {
 						h.openChild(t.ID)
 					}
 				},
+				"shell": func(*tern.Action) {
+					if h.openShell != nil {
+						h.openShell(t.ShellID)
+					}
+				},
+				"stop-shell": func(*tern.Action) {
+					if h.stopShell != nil {
+						h.stopShell(t.ShellID)
+					}
+				},
 			},
 			OnActivate: func(ev *tern.Activate) {
 				switch ev.Item {
@@ -493,6 +511,14 @@ func toolElement(t *Tool, h handlers, collapsed bool) tern.Element {
 					if h.openDetail != nil {
 						h.openDetail(t.ID)
 					}
+				case "shell":
+					if h.openShell != nil {
+						h.openShell(t.ShellID)
+					}
+				case "stop-shell":
+					if h.stopShell != nil {
+						h.stopShell(t.ShellID)
+					}
 				}
 			},
 		},
@@ -500,7 +526,7 @@ func toolElement(t *Tool, h handlers, collapsed bool) tern.Element {
 		Title:       ui.T(title),
 		Target:      ui.T(target),
 		TargetKind:  targetKind,
-		Status:      toolStatus(t.Status),
+		Status:      status,
 		Collapsible: true,
 		Collapsed:   &collapsed,
 		Approved:    approvedChip(t),
@@ -513,20 +539,34 @@ func toolElement(t *Tool, h handlers, collapsed bool) tern.Element {
 	if t.HasExit && t.Exit != 0 {
 		tool.Exit = t.Exit
 	}
-	switch t.Status {
-	case "completed", "failed", "cancelled":
-		if t.TookMs > 0 {
-			took := float64(t.TookMs)
-			tool.Took = &took
-		}
-	default:
+	switch {
+	case t.ShellRunning:
 		if t.StartedMs > 0 {
 			age := float64(max(0, time.Now().UnixMilli()-t.StartedMs))
 			tool.Age = &age
 		}
+	default:
+		switch t.Status {
+		case "completed", "failed", "cancelled":
+			if t.TookMs > 0 {
+				took := float64(t.TookMs)
+				tool.Took = &took
+			}
+		default:
+			if t.StartedMs > 0 {
+				age := float64(max(0, time.Now().UnixMilli()-t.StartedMs))
+				tool.Age = &age
+			}
+		}
 	}
 	if t.ChildID != "" {
 		tool.Tools = append(tool.Tools, ui.PickerAction{ID: "child", Label: "Subagent"})
+	}
+	if t.ShellID != "" {
+		tool.Tools = append(tool.Tools, ui.PickerAction{ID: "shell", Label: "Shell output"})
+		if t.ShellRunning {
+			tool.Tools = append(tool.Tools, ui.PickerAction{ID: "stop-shell", Label: "Stop shell", Danger: true})
+		}
 	}
 	tool.Tools = append(tool.Tools, ui.PickerAction{ID: "detail", Label: "Details"})
 	if t.Awaiting {
@@ -1388,6 +1428,9 @@ func barNode(m *Model, h handlers, sendable bool) tern.Element {
 	children := []tern.Element{plusMenu(h)}
 	children = append(children, modelButton(m, h)...)
 	children = append(children, modeMenu(m, h))
+	if menu := shellsMenu(m, h); menu != nil {
+		children = append(children, menu)
+	}
 	children = append(children, ui.Text{Common: ui.Common{Key: "bar-spacer", Grow: 1}})
 	children = append(children, ui.Spinner{Common: ui.Common{Role: "omp.composer.working", Hidden: !m.Working}})
 	children = append(children, sendBarButton(m, sendable, h))
@@ -1828,7 +1871,7 @@ func (a *App) tryTypingOps() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.surface == nil || a.picker != nil || a.modelPicker != nil ||
-		a.frontQuestionLocked() != nil || a.plusOpen || a.modeOpen {
+		a.frontQuestionLocked() != nil || a.plusOpen || a.modeOpen || a.shellsOpen {
 		return false
 	}
 	h := handlers{compDismiss: a.compDismiss, compSel: a.compSel}
