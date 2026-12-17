@@ -156,8 +156,6 @@ type Model struct {
 	dirtyFrom       int
 	tailLen         int
 	tailAt          int
-	tailRun         []entryAttachment
-	tailGallery     int
 	tailSeen        map[string]int
 	Mode            string
 	Model           string

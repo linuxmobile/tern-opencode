@@ -30,8 +30,6 @@ func freshModel(m *Model) *Model {
 	c.dirtyFrom = 0
 	c.tailLen = 0
 	c.tailAt = 0
-	c.tailRun = nil
-	c.tailGallery = 0
 	c.tailSeen = nil
 	return &c
 }

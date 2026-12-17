@@ -645,76 +645,6 @@ func welcomeNode(m *Model, h handlers) tern.Element {
 	}
 }
 
-// galleryNode renders one run's tool-result media as the reads
-// gallery: pictures as blob images in a wrapping row, files as
-// chips. Tern draws the pictures over the run's fold head.
-func galleryNode(idx int, media []entryAttachment) tern.Element {
-	pics := []tern.Element{}
-	files := []tern.Element{}
-	seen := map[string]bool{}
-	for _, att := range media {
-		dedupeKey := att.Path
-		if dedupeKey == "" {
-			dedupeKey = att.Blob
-		}
-		if dedupeKey == "" {
-			dedupeKey = att.Name + "|" + att.Mime
-		}
-		if dedupeKey != "|" && seen[dedupeKey] {
-			continue
-		}
-		seen[dedupeKey] = true
-		key := fmt.Sprintf("reads%d-%d", idx, len(pics)+len(files))
-		if att.Blob != "" && strings.HasPrefix(att.Mime, "image/") {
-			caption := att.Path
-			if caption == "" {
-				caption = att.Name
-			}
-			peek := ui.Hovercard{Element: ui.Col{
-				Common: ui.Common{Role: "omp.reads.peek"},
-				Children: ui.Nodes(
-					ui.Image{Blob: att.Blob, Alt: att.Name, W: float64(att.W), H: float64(att.H)},
-					ui.Text{Text: caption, Truncate: ui.TruncateMiddle},
-				),
-			}}
-			pics = append(pics, ui.Image{
-				Common: ui.Common{Key: key, Role: "omp.reads.image", Max: &ui.Bounds{H: ui.Lines(6)}, Hovercard: peek},
-				Blob:   att.Blob,
-				Alt:    att.Name,
-				Path:   att.Path,
-				W:      float64(att.W),
-				H:      float64(att.H),
-			})
-		} else {
-			files = append(files, attachmentNode(key, att))
-		}
-	}
-	children := []tern.Element{}
-	if len(pics) > 0 {
-		children = append(children, ui.Row{
-			Common:   ui.Common{Key: fmt.Sprintf("reads%d-images", idx), Role: "omp.reads.images"},
-			Wrap:     true,
-			Children: ui.Nodes(pics...),
-		})
-	}
-	if len(files) > 0 {
-		children = append(children, ui.Row{
-			Common:   ui.Common{Key: fmt.Sprintf("reads%d-files", idx), Role: "omp.reads.files"},
-			Gap:      ui.GapSM,
-			Wrap:     true,
-			Children: ui.Nodes(files...),
-		})
-	}
-	return ui.Col{
-		Common: ui.Common{
-			Key:  fmt.Sprintf("reads%d", idx),
-			Role: "omp.reads",
-		},
-		Gap:      ui.GapSM,
-		Children: ui.Nodes(children...),
-	}
-}
-
 func transcript(m *Model, h handlers) []tern.Element {
 	if len(m.Entries) == 0 {
 		m.dirtyFrom = 0
@@ -724,16 +654,12 @@ func transcript(m *Model, h handlers) []tern.Element {
 		return m.transcriptCache
 	}
 	nodes := make([]tern.Element, 0, len(m.Entries))
-	var runMedia []entryAttachment
-	galleryIdx := 0
 	seenKeys := map[string]int{}
 	from := 0
 	if m.dirtyFrom > 0 && m.dirtyFrom == len(m.Entries)-1 && m.tailLen == len(m.Entries) &&
 		m.transcriptCache != nil && m.tailAt <= len(m.transcriptCache) {
 		from = m.dirtyFrom
 		nodes = append(nodes, m.transcriptCache[:m.tailAt]...)
-		runMedia = append(runMedia, m.tailRun...)
-		galleryIdx = m.tailGallery
 		seenKeys = maps.Clone(m.tailSeen)
 		if seenKeys == nil {
 			seenKeys = map[string]int{}
@@ -741,27 +667,12 @@ func transcript(m *Model, h handlers) []tern.Element {
 	}
 	foldPrompt := h.foldPrompt && from == 0
 	tailAt := len(nodes)
-	var tailRun []entryAttachment
-	tailGallery := galleryIdx
 	var tailSeen map[string]int
-	flushSibling := func() {
-		if len(runMedia) == 0 {
-			return
-		}
-		nodes = append(nodes, galleryNode(galleryIdx, runMedia))
-		galleryIdx++
-		runMedia = nil
-	}
 	for i := from; i < len(m.Entries); i++ {
 		e := m.Entries[i]
 		if i == len(m.Entries)-1 {
 			tailAt = len(nodes)
-			tailRun = append([]entryAttachment(nil), runMedia...)
-			tailGallery = galleryIdx
 			tailSeen = maps.Clone(seenKeys)
-		}
-		if e.Kind == EntryTool && e.Tool != nil {
-			runMedia = append(runMedia, e.Tool.Media...)
 		}
 		eh := h
 		eh.foldPrompt = false
@@ -770,21 +681,6 @@ func transcript(m *Model, h handlers) []tern.Element {
 			foldPrompt = false
 		}
 		node := entryNode(i, e, eh, m.Dir)
-		if len(runMedia) > 0 && (e.Kind == EntryReply || e.Kind == EntryUser) {
-			gallery := galleryNode(galleryIdx, runMedia)
-			galleryIdx++
-			runMedia = nil
-			if e.Kind == EntryReply {
-				if msg, ok := node.(ui.Message); ok {
-					msg.Children = append([]tern.Element{gallery}, msg.Children...)
-					node = msg
-				} else {
-					nodes = append(nodes, gallery)
-				}
-			} else {
-				nodes = append(nodes, gallery)
-			}
-		}
 		if key := nodeKeyOf(node); key != "" {
 			if n := seenKeys[key]; n > 0 {
 				node = withNodeKey(node, fmt.Sprintf("%s#%d", key, n+1))
@@ -793,13 +689,10 @@ func transcript(m *Model, h handlers) []tern.Element {
 		}
 		nodes = append(nodes, node)
 	}
-	flushSibling()
 	m.transcriptCache = nodes
 	m.transcriptSeq = m.entriesSeq
 	m.tailLen = len(m.Entries)
 	m.tailAt = tailAt
-	m.tailRun = tailRun
-	m.tailGallery = tailGallery
 	m.tailSeen = tailSeen
 	m.dirtyFrom = len(m.Entries)
 	return nodes

@@ -547,6 +547,7 @@ superseded ones get a strike-through note pointing at the replacement.
   harness; it renders inline. Moving the gallery inside the
   ending reply (omp's structure) is queued with the native
   audit batch 4.
+  > The reads gallery was removed by D72; media stays on its tool.
 
 ## D28. Native editing is applied by the protocol, not around it
 
@@ -614,6 +615,7 @@ superseded ones get a strike-through note pointing at the replacement.
   dedupe/picture-before-answer behavior identical, with
   natural sizes for Tern's own layout; chasing the extraction
   trigger further without the missing SDK props is guessing.
+  > The reads gallery was removed by D72; media stays on its tool.
 
 ## D31. Identity and anchoring: stable keys, native anchored sheet
 
@@ -1376,3 +1378,19 @@ superseded ones get a strike-through note pointing at the replacement.
   service: the bar showed `1 shell`, the modal streamed output, Stop
   killed the shell while keeping its output, and a relaunch restored
   the chip from the running list.
+
+## D72. Tool media stays on its tool; no pooled reads gallery
+
+- **Decision:** The transcript no longer accumulates tool media into
+  an `omp.reads` gallery at replies or the end. Each tool renders its
+  own pictures and attachments in its body, and Tern's work fold
+  previews tool pictures natively. The gallery node and its tail
+  accumulators are removed; the transcript cache keeps only the entry
+  prefix, seen-key counters, and frozen nodes.
+- **Why:** Pooling every image read since the previous reply flushed
+  all of them together at the bottom, so old images resurfaced at the
+  end after 20 image-free messages and duplicated the inline preview.
+  Supersedes the gallery placement in D27 and D30.
+- **Verified:** unit test shows tool media stays inline, a reply gets
+  only its body, and no trailing gallery is emitted; `go test ./...`
+  and `go vet ./...` pass.

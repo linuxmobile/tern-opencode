@@ -76,34 +76,45 @@ func TestToolMediaNonImageRendersAttachment(t *testing.T) {
 	}
 }
 
-func TestTranscriptGalleryGroupsToolMedia(t *testing.T) {
-	tool := &Tool{ID: "c1", Name: "read", Status: "completed", Media: []entryAttachment{{Name: "shot.png", Mime: "image/png", Blob: "deadbeef"}}}
+func TestTranscriptKeepsToolMediaInline(t *testing.T) {
+	tool := &Tool{ID: "c1", Name: "read", Status: "completed", Media: []entryAttachment{{Name: "a.png", Mime: "image/png", Blob: "b1"}, {Name: "b.png", Mime: "image/png", Blob: "b2"}}}
 	m := &Model{Entries: []Entry{
 		{Kind: EntryTool, ID: "c1", Tool: tool},
 		{Kind: EntryReply, Text: "seen it"},
+		{Kind: EntryUser, Text: "next"},
+		{Kind: EntryReply, Text: "later"},
+		{Kind: EntryTool, ID: "c2", Tool: &Tool{ID: "c2", Name: "read", Status: "completed", Media: []entryAttachment{{Name: "c.png", Mime: "image/png", Blob: "b3"}}}},
 	}}
 	h := handlers{approve: func(string, string, string) {}, openChild: func(string) {}}
 	nodes := transcript(m, h)
-	if len(nodes) != 2 {
-		t.Fatalf("nodes = %+v, want tool + reply", nodes)
+	if len(nodes) != 5 {
+		t.Fatalf("nodes = %d, want one per entry with no pooled gallery", len(nodes))
 	}
 	msg, ok := nodes[1].(ui.Message)
-	if !ok || len(msg.Children) != 2 {
-		t.Fatalf("reply = %T %+v, want gallery + body", nodes[1], nodes[1])
+	if !ok || len(msg.Children) != 1 {
+		t.Fatalf("reply = %T %+v, want its markdown body only", nodes[1], nodes[1])
 	}
-	gallery, ok := msg.Children[0].(ui.Col)
-	if !ok || gallery.Role != "omp.reads" {
-		t.Fatalf("first reply child = %T %+v, want omp.reads gallery", msg.Children[0], msg.Children[0])
+	toolNode, ok := nodes[0].(ui.Tool)
+	if !ok {
+		t.Fatalf("tool node = %T", nodes[0])
 	}
-	if len(gallery.Children) != 1 {
-		t.Fatalf("gallery children = %+v, want images row", gallery.Children)
+	pictures := 0
+	for _, ch := range toolNode.Children {
+		if _, ok := ch.(ui.Image); ok {
+			pictures++
+		}
 	}
-	row, ok := gallery.Children[0].(ui.Row)
-	if !ok || len(row.Children) != 1 {
-		t.Fatalf("images row = %+v", gallery.Children[0])
+	if pictures != 2 {
+		t.Fatalf("tool inline pictures = %d, want 2", pictures)
 	}
-	if _, ok := row.Children[0].(ui.Image); !ok {
-		t.Fatalf("gallery picture = %T, want ui.Image", row.Children[0])
+	last, ok := nodes[4].(ui.Tool)
+	if !ok {
+		t.Fatalf("trailing node = %T, want the last tool alone", nodes[4])
+	}
+	for _, ch := range last.Children {
+		if _, ok := ch.(ui.Col); ok {
+			t.Fatalf("trailing tool carries pooled gallery: %+v", ch)
+		}
 	}
 }
 
