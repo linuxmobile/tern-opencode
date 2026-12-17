@@ -433,3 +433,26 @@ func TestSurfaceCSS(t *testing.T) {
 		}
 	}
 }
+
+func TestQueuePillsDoNotRepeatPromptText(t *testing.T) {
+	q := []queuedPrompt{
+		{text: "first long prompt", entryID: "queued-1"},
+		{text: "second prompt", entryID: "queued-2"},
+	}
+	row, ok := queueNode(q, handlers{}).(ui.Row)
+	if !ok || len(row.Children) != 2 {
+		t.Fatalf("queue node = %T", queueNode(q, handlers{}))
+	}
+	for i, child := range row.Children {
+		b, ok := child.(ui.Button)
+		if !ok {
+			t.Fatalf("pill %d = %T", i, child)
+		}
+		if want := []string{"1", "2"}[i]; b.Text != want {
+			t.Fatalf("pill %d text = %q, want %q", i, b.Text, want)
+		}
+		if strings.Contains(b.Text, "prompt") {
+			t.Fatalf("pill %d repeats the prompt text: %q", i, b.Text)
+		}
+	}
+}

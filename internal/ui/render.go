@@ -1205,20 +1205,23 @@ func queueNode(queue []queuedPrompt, h handlers) tern.Element {
 		return nil
 	}
 	pills := []tern.Element{}
-	for i, p := range queue {
-		ref := p.entryID
-		label := truncateRunes(strings.Join(strings.Fields(p.text), " "), 48)
+	for i := range queue {
+		ref := queue[i].entryID
+		n := fmt.Sprintf("%d", i+1)
 		pills = append(pills, ui.Button{
 			Common: ui.Common{
 				Key:   fmt.Sprintf("queue-%d", i),
-				Title: "Queued — click to remove",
+				Title: "Queued message " + n + " — click to remove",
 				OnClick: func(*tern.Action) {
 					if h.dequeue != nil {
 						h.dequeue(ref)
 					}
 				},
 			},
-			Text: label,
+			Icon:    ui.IconX,
+			Text:    n,
+			Variant: ui.ButtonQuiet,
+			Size:    ui.SizeSM,
 		})
 	}
 	return ui.Row{
@@ -1861,13 +1864,7 @@ func (a *App) tryTypingOps() bool {
 		ops = append(ops, tern.OpSet(composerFocusID, map[string]any{"cursor": displayCursor}))
 	}
 	textOps := 0
-	switch {
-	case a.sentDraft != "" && strings.HasPrefix(displayText, a.sentDraft):
-		if suffix := displayText[len(a.sentDraft):]; suffix != "" {
-			ops = append(ops, tern.OpText(composerFocusID, "append", suffix))
-			textOps++
-		}
-	case displayText != a.sentDraft:
+	if displayText != a.sentDraft {
 		ops = append(ops, tern.OpText(composerFocusID, "replace", displayText))
 		textOps++
 	}
@@ -1883,6 +1880,13 @@ func (a *App) tryTypingOps() bool {
 	a.sentCursor16 = displayCursor
 	if textOps > 0 {
 		a.fastDirty = true
+		// Raw text ops keep the frontend's typed-ahead draw alive and
+		// can be dropped while it lasts, so settle the editor with one
+		// coalesced full render once the burst stops.
+		if a.draftTimer != nil {
+			a.draftTimer.Stop()
+		}
+		a.draftTimer = time.AfterFunc(120*time.Millisecond, a.render)
 	}
 	return true
 }

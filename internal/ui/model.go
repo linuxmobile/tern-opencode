@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/linuxmobile/tern-opencode/internal/acp"
@@ -735,6 +736,62 @@ func (m *Model) DeleteForward() {
 // Move moves the caret by delta runes.
 func (m *Model) Move(delta int) {
 	m.Cursor = clamp(m.Cursor+delta, 0, len(m.Runes()))
+}
+
+// isWordRune reports whether r belongs to a word for word-wise editing.
+func isWordRune(r rune) bool {
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
+}
+
+// wordBack returns the start of the word left of i, separators skipped.
+func wordBack(r []rune, i int) int {
+	i = clamp(i, 0, len(r))
+	for i > 0 && !isWordRune(r[i-1]) {
+		i--
+	}
+	for i > 0 && isWordRune(r[i-1]) {
+		i--
+	}
+	return i
+}
+
+// wordForward returns the end of the word right of i, separators skipped.
+func wordForward(r []rune, i int) int {
+	i = clamp(i, 0, len(r))
+	for i < len(r) && !isWordRune(r[i]) {
+		i++
+	}
+	for i < len(r) && isWordRune(r[i]) {
+		i++
+	}
+	return i
+}
+
+// WordLeft moves the caret to the start of the word before it.
+func (m *Model) WordLeft() {
+	m.Cursor = wordBack(m.Runes(), m.Cursor)
+}
+
+// WordRight moves the caret past the word after it.
+func (m *Model) WordRight() {
+	m.Cursor = wordForward(m.Runes(), m.Cursor)
+}
+
+// DeleteWordBackward deletes the word before the caret.
+func (m *Model) DeleteWordBackward() {
+	r := m.Runes()
+	at := clamp(m.Cursor, 0, len(r))
+	from := wordBack(r, at)
+	m.Draft = string(append(r[:from], r[at:]...))
+	m.Cursor = from
+}
+
+// DeleteWordForward deletes the word after the caret.
+func (m *Model) DeleteWordForward() {
+	r := m.Runes()
+	at := clamp(m.Cursor, 0, len(r))
+	to := wordForward(r, at)
+	m.Draft = string(append(r[:at], r[to:]...))
 }
 
 // draftState is one undo step for the composer draft. Cursor is a

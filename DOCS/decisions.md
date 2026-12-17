@@ -1463,3 +1463,25 @@ superseded ones get a strike-through note pointing at the replacement.
   transitions, TTL resolution, chip labels (warm/cold/unknown),
   `/usage` opening the sheet with no transcript entry, and the
   published state file's schema, expiry, and deletion.
+
+## D76. Composer input: word keys, compact queue pills, settled typed-ahead text
+
+- **Decision:** Ctrl/Alt+Backspace, Ctrl/Alt+Delete, Ctrl/Alt+←/→
+  (and Ctrl+W, Alt+B/F) edit or move by word, Ctrl+Home/End jump to
+  the text's ends; a word is a letter/digit/underscore run, separators
+  skipped. Queue pills show only an × and their index: the queued
+  prompt already has its transcript bubble (D54). Raw editor text ops
+  keep a 120 ms debounce that ends the burst with one coalesced full
+  render, and every full render whose snapshot draft moved underneath
+  it ends with an authoritative text+cursor replace.
+- **Why:** Ctrl+Backspace/← reached the app and were swallowed; the
+  pill repeated the bubble's text (a screenshot showed the same path
+  twice); Tern draws typed-ahead text until a full frame shows it, so
+  raw-op-only frames left the ahead text drawn over text the app had
+  already read, and a render built from a stale draft could rewind the
+  editor. The debounce settles the editor after each burst without a
+  render per keystroke.
+- **Verified:** unit tests for word edit/move/delete and compact pill
+  labels; headless serve with a deliberately slow app: the typed-ahead
+  span stayed drawn past 7 s before, and is gone 1 s after the burst
+  with the editor holding the full draft after.

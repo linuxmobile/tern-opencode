@@ -152,6 +152,7 @@ type App struct {
 	sentDraft          string
 	sentCursor16       int
 	fastDirty          bool
+	draftTimer         *time.Timer
 	thoughtOpen        map[string]bool
 	lastTitle          string
 	logoBlob           string
@@ -403,8 +404,9 @@ func (a *App) renderLoop(ctx context.Context) {
 			// nothing (submit-clear) or append the same text
 			// again, so always end with one authoritative
 			// replace of the draft as it stands now.
-			curText, curCursor := editorDisplay(&a.model, handlers{compDismiss: a.compDismiss, compSel: a.compSel})
-			if a.fastDirty {
+			curText, curCursor := editorDisplay(&a.model, h)
+			_, _, compShown := completionShown(&a.model, h)
+			if (a.fastDirty || curText != sentDraft) && !compShown && !a.compMounted {
 				_ = surface.Send(
 					tern.OpText(composerFocusID, "replace", curText),
 					tern.OpSet(composerFocusID, map[string]any{"cursor": curCursor}),
@@ -2498,6 +2500,23 @@ func (a *App) onKey(k tern.Key) error {
 		return nil
 	}
 
+	if alt && !ctrl {
+		switch name {
+		case "backspace":
+			a.editDraft((*Model).DeleteWordBackward)
+			return nil
+		case "delete", "d":
+			a.editDraft((*Model).DeleteWordForward)
+			return nil
+		case "left", "b":
+			a.editDraft((*Model).WordLeft)
+			return nil
+		case "right", "f":
+			a.editDraft((*Model).WordRight)
+			return nil
+		}
+	}
+
 	if ctrl {
 		switch name {
 		case "c":
@@ -2520,6 +2539,24 @@ func (a *App) onKey(k tern.Key) error {
 			go a.pasteClipboard()
 		case "u":
 			go a.stageClipboardImage()
+			return nil
+		case "backspace", "w":
+			a.editDraft((*Model).DeleteWordBackward)
+			return nil
+		case "delete":
+			a.editDraft((*Model).DeleteWordForward)
+			return nil
+		case "left":
+			a.editDraft((*Model).WordLeft)
+			return nil
+		case "right":
+			a.editDraft((*Model).WordRight)
+			return nil
+		case "home":
+			a.editDraft(func(m *Model) { m.Cursor = 0 })
+			return nil
+		case "end":
+			a.editDraft(func(m *Model) { m.Cursor = len(m.Runes()) })
 			return nil
 		}
 		return nil
@@ -2605,6 +2642,15 @@ func (a *App) onKey(k tern.Key) error {
 		a.renderDraft()
 	}
 	return nil
+}
+
+// editDraft applies one composer edit as an undoable step and redraws.
+func (a *App) editDraft(f func(m *Model)) {
+	a.mu.Lock()
+	a.pushUndoLocked()
+	f(&a.model)
+	a.mu.Unlock()
+	a.renderDraft()
 }
 
 // turnGen is the generation of the prompt now running.

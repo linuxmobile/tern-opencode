@@ -20,6 +20,82 @@ func TestShiftEnterInsertsNewline(t *testing.T) {
 	}
 }
 
+func TestWordEditing(t *testing.T) {
+	m := &Model{}
+	m.SetDraft("alpha beta/gamma")
+	m.WordLeft()
+	if m.Cursor != 11 {
+		t.Fatalf("word left = %d, want 11", m.Cursor)
+	}
+	m.WordLeft()
+	if m.Cursor != 6 {
+		t.Fatalf("second word left = %d, want 6", m.Cursor)
+	}
+	m.WordRight()
+	if m.Cursor != 10 {
+		t.Fatalf("word right = %d, want 10", m.Cursor)
+	}
+	m.DeleteWordBackward()
+	if m.Draft != "alpha /gamma" || m.Cursor != 6 {
+		t.Fatalf("delete word = %q cursor %d", m.Draft, m.Cursor)
+	}
+	m.DeleteWordForward()
+	if m.Draft != "alpha " || m.Cursor != 6 {
+		t.Fatalf("delete forward word = %q cursor %d", m.Draft, m.Cursor)
+	}
+	m.DeleteWordBackward()
+	if m.Draft != "" || m.Cursor != 0 {
+		t.Fatalf("final delete word = %q cursor %d", m.Draft, m.Cursor)
+	}
+	m.SetDraft("one two")
+	m.Cursor = 0
+	m.DeleteWordForward()
+	if m.Draft != " two" {
+		t.Fatalf("delete forward = %q", m.Draft)
+	}
+}
+
+func TestCtrlAndAltKeysEditWords(t *testing.T) {
+	app := testApp()
+	app.model.SetDraft("hello world")
+	for _, k := range []tern.Key{
+		{Name: "backspace", Ctrl: true},
+		{Name: "backspace", Ctrl: true},
+	} {
+		if err := app.onKey(k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if app.model.Draft != "" {
+		t.Fatalf("ctrl+backspace draft = %q", app.model.Draft)
+	}
+	app.model.SetDraft("one two three")
+	if err := app.onKey(tern.Key{Name: "left", Ctrl: true}); err != nil {
+		t.Fatal(err)
+	}
+	if app.model.Cursor != len([]rune("one two ")) {
+		t.Fatalf("ctrl+left cursor = %d", app.model.Cursor)
+	}
+	if err := app.onKey(tern.Key{Name: "backspace", Alt: true}); err != nil {
+		t.Fatal(err)
+	}
+	if app.model.Draft != "one three" {
+		t.Fatalf("alt+backspace draft = %q", app.model.Draft)
+	}
+	if err := app.onKey(tern.Key{Name: "home", Ctrl: true}); err != nil {
+		t.Fatal(err)
+	}
+	if app.model.Cursor != 0 {
+		t.Fatalf("ctrl+home cursor = %d", app.model.Cursor)
+	}
+	if err := app.onKey(tern.Key{Name: "end", Ctrl: true}); err != nil {
+		t.Fatal(err)
+	}
+	if app.model.Cursor != len([]rune(app.model.Draft)) {
+		t.Fatalf("ctrl+end cursor = %d", app.model.Cursor)
+	}
+}
+
 func TestEditMismatchForcesResync(t *testing.T) {
 	app := testApp()
 	app.model.SetDraft("abc")
