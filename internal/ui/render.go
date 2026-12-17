@@ -340,13 +340,16 @@ func entryNode(i int, e Entry, h handlers, cwd string) tern.Element {
 			wrapProps["at"] = e.StartedMs
 		}
 		key := entryKey("t", e, i)
-		open := true
+		open := false
 		if v, ok := h.thoughtOpen[key]; ok {
 			open = v
 		}
 		label := "Thought"
 		if e.StartedMs > 0 && e.FinishedMs >= e.StartedMs {
 			label += fmt.Sprintf(" \u00b7 %.1fs", float64(e.FinishedMs-e.StartedMs)/1000)
+		}
+		if first := firstLine(e.Text); first != "" {
+			label += " \u00b7 " + first
 		}
 		head := ui.Button{
 			Common: ui.Common{

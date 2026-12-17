@@ -1274,6 +1274,8 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Verified:** headless Tern: the head reads `Thought · 2.6s`; a click
   hides the section, another brings the whole 211 px body back. Unit
   tests cover the head, the closed state and the default-open body.
+  > Default-open is superseded by D73: thoughts fold by default and
+  > show their first line in the head.
 
 ## D66. Tool details float over the chat
 
@@ -1394,3 +1396,17 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Verified:** unit test shows tool media stays inline, a reply gets
   only its body, and no trailing gallery is emitted; `go test ./...`
   and `go vet ./...` pass.
+
+## D73. Thoughts fold by default and preview their first line
+
+- **Decision:** A thought starts closed unless the app's per-thought
+  open map explicitly says otherwise; the toggle defaults to closed, so
+  the first click opens it. The head keeps `Thought · elapsed` and
+  appends the first non-empty line (truncated like the task prompt
+  head), so a folded thought still says what it was about.
+- **Why:** Thoughts rendered fully open by default, flooding the chat;
+  folding them matches Tern's Fold thinking on behavior while the first
+  line keeps them scannable without clicking.
+- **Verified:** unit tests cover default-closed rendering, the first-line
+  preview, explicit open/closed overrides, and the first toggle opening
+  the thought.

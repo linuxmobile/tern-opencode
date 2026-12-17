@@ -2008,11 +2008,7 @@ func (a *App) toggleThought(key string) {
 	if a.thoughtOpen == nil {
 		a.thoughtOpen = map[string]bool{}
 	}
-	open, ok := a.thoughtOpen[key]
-	if !ok {
-		open = true
-	}
-	a.thoughtOpen[key] = !open
+	a.thoughtOpen[key] = !a.thoughtOpen[key]
 	a.model.touchEntries()
 	a.mu.Unlock()
 	a.render()

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/linuxmobile/tern-opencode/internal/acp"
@@ -36,14 +37,17 @@ func TestChatPartMarkers(t *testing.T) {
 }
 
 func TestThoughtBodyIsPlainMarkdown(t *testing.T) {
-	h := handlers{}
-	live := entryNode(0, Entry{Kind: EntryThought, Text: "**Checking** the cache", Streaming: true}, h, "/tmp/ws").(ui.Col)
+	h := handlers{thoughtOpen: map[string]bool{"t0": true}}
+	live := entryNode(0, Entry{Kind: EntryThought, Text: "**Checking** the cache\nmore detail", Streaming: true}, h, "/tmp/ws").(ui.Col)
 	if live.Props["chatPart"] != "reply" || len(live.Children) != 2 {
 		t.Fatalf("thought wrapper = %+v", live)
 	}
 	head, ok := live.Children[0].(ui.Button)
 	if !ok || head.Key != "head" || head.Role != "topencode.thinking.head" || head.Icon != ui.IconChev {
 		t.Fatalf("thought head = %T %+v", live.Children[0], live.Children[0])
+	}
+	if head.Text != "Thought \u00b7 **Checking** the cache" {
+		t.Fatalf("thought head text = %q, want first-line preview", head.Text)
 	}
 	body, ok := live.Children[1].(ui.Col)
 	if !ok {
@@ -57,7 +61,8 @@ func TestThoughtBodyIsPlainMarkdown(t *testing.T) {
 		t.Fatalf("thought body child = %T %+v", body.Children[0], body.Children[0])
 	}
 
-	done := entryNode(1, Entry{Kind: EntryThought, Text: "settled"}, h, "").(ui.Col)
+	doneH := handlers{thoughtOpen: map[string]bool{"t1": true}}
+	done := entryNode(1, Entry{Kind: EntryThought, Text: "settled"}, doneH, "").(ui.Col)
 	body = done.Children[1].(ui.Col)
 	if body.Props["live"] != nil {
 		t.Fatalf("settled thought live = %v", body.Props)
@@ -67,22 +72,40 @@ func TestThoughtBodyIsPlainMarkdown(t *testing.T) {
 	}
 }
 
-func TestThoughtToggleHidesBody(t *testing.T) {
-	h := handlers{thoughtOpen: map[string]bool{"t-m1": false}}
-	closed := entryNode(0, Entry{Kind: EntryThought, ID: "m1", Text: "hidden"}, h, "").(ui.Col)
+func TestThoughtFoldsByDefault(t *testing.T) {
+	closed := entryNode(0, Entry{Kind: EntryThought, ID: "m1", Text: "first line\nsecond line"}, handlers{}, "").(ui.Col)
 	if len(closed.Children) != 1 {
-		t.Fatalf("closed thought children = %+v, want only the head", closed.Children)
+		t.Fatalf("default thought children = %+v, want only the head", closed.Children)
 	}
 	head, ok := closed.Children[0].(ui.Button)
 	if !ok || head.Icon != ui.IconChevR {
 		t.Fatalf("closed head = %T %+v, want the right chevron", closed.Children[0], closed.Children[0])
 	}
-	open := entryNode(0, Entry{Kind: EntryThought, ID: "m1", Text: "shown"}, handlers{}, "").(ui.Col)
+	if !strings.Contains(head.Text, "first line") || strings.Contains(head.Text, "second line") {
+		t.Fatalf("head text = %q, want only the first line preview", head.Text)
+	}
+	open := entryNode(0, Entry{Kind: EntryThought, ID: "m1", Text: "shown"}, handlers{thoughtOpen: map[string]bool{"t-m1": true}}, "").(ui.Col)
 	if len(open.Children) != 2 {
 		t.Fatalf("open thought children = %+v, want head and body", open.Children)
 	}
 	if _, ok := open.Children[1].(ui.Col); !ok {
 		t.Fatalf("open body = %T, want the markdown body", open.Children[1])
+	}
+	hidden := entryNode(0, Entry{Kind: EntryThought, ID: "m1", Text: "hidden"}, handlers{thoughtOpen: map[string]bool{"t-m1": false}}, "").(ui.Col)
+	if len(hidden.Children) != 1 {
+		t.Fatalf("explicit closed thought children = %+v, want only the head", hidden.Children)
+	}
+}
+
+func TestToggleThoughtStartsClosed(t *testing.T) {
+	app := testApp()
+	app.toggleThought("t1")
+	if !app.thoughtOpen["t1"] {
+		t.Fatal("first toggle must open a default-folded thought")
+	}
+	app.toggleThought("t1")
+	if app.thoughtOpen["t1"] {
+		t.Fatal("second toggle must close it again")
 	}
 }
 
@@ -102,7 +125,7 @@ func TestEntryTiming(t *testing.T) {
 		t.Fatalf("reply timing = %+v", reply)
 	}
 
-	node := entryNode(0, thought, handlers{}, "").(ui.Col)
+	node := entryNode(0, thought, handlers{thoughtOpen: map[string]bool{"t-m1": true}}, "").(ui.Col)
 	if node.Props["at"] != thought.StartedMs {
 		t.Fatalf("wrapper at = %v", node.Props)
 	}
