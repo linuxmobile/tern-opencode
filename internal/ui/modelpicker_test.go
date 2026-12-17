@@ -303,6 +303,20 @@ func TestApplyModelEffortWithoutSessionQueues(t *testing.T) {
 	}
 }
 
+func TestModelPickRefreshesContextSize(t *testing.T) {
+	app := pickerFixtureApp()
+	app.model.ContextSize = 4_194_304
+	app.model.ContextUsed = 1_500_000
+	app.modelPicker = &modelPickerView{current: app.model.Model}
+	app.applyModelEffort("openrouter/openai/gpt-x", "high")
+	if app.model.Model != "openrouter/openai/gpt-x" {
+		t.Fatalf("model = %q", app.model.Model)
+	}
+	if app.model.ContextSize != 1_000_000 || app.model.ContextUsed != 1_000_000 {
+		t.Fatalf("context = used %d size %d, want 1000000 clamped", app.model.ContextUsed, app.model.ContextSize)
+	}
+}
+
 func TestModelEffortSurvivesRowSelection(t *testing.T) {
 	mv := &modelPickerView{
 		items: []modelOption{

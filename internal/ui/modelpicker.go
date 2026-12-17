@@ -696,6 +696,7 @@ func (a *App) applyModelEffort(model, effort string) {
 			a.pendingEffort = effort
 			a.model.Effort = effort
 		}
+		a.refreshContextSizeLocked()
 		a.mu.Unlock()
 		a.render()
 		return
@@ -717,6 +718,7 @@ func (a *App) applyModelEffort(model, effort string) {
 			} else if ref.Variant != "" {
 				a.model.Effort = ref.Variant
 			}
+			a.refreshContextSizeLocked()
 			a.mu.Unlock()
 			a.render()
 			a.notice("model set to " + model)
@@ -747,6 +749,7 @@ func (a *App) applyModelEffort(model, effort string) {
 			a.model.Effort = effort
 		}
 		a.effortChoicesFor()
+		a.refreshContextSizeLocked()
 		a.mu.Unlock()
 		a.render()
 		a.notice("model set to " + model)

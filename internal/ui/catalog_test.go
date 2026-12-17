@@ -104,6 +104,41 @@ func TestSessionRecordBackfillsUsage(t *testing.T) {
 	}
 }
 
+func TestModelSwitchRefreshesContextSize(t *testing.T) {
+	app := testApp()
+	app.catalogModels = []catalogModel{
+		{ProviderID: "p", ID: "big", Enabled: true, Limit: &catalogLimit{Context: 4_194_304}},
+		{ProviderID: "p", ID: "small", Enabled: true, Limit: &catalogLimit{Context: 200_000}},
+	}
+	app.model.Model = "p/big"
+	app.model.ContextSize = 4_194_304
+	app.model.ContextUsed = 900_000
+	app.setConfigArg("model", "p/small")
+	if app.model.ContextSize != 200_000 || app.model.ContextUsed != 200_000 {
+		t.Fatalf("/model switch: size %d used %d, want 200000 clamped", app.model.ContextSize, app.model.ContextUsed)
+	}
+
+	app.model.ContextSize = 4_194_304
+	app.model.ContextUsed = 150_000
+	sess := &opserver.Session{Model: &opserver.ModelRef{ProviderID: "p", ID: "big"}}
+	app.mu.Lock()
+	app.applySessionFieldsLocked(sess)
+	app.mu.Unlock()
+	if app.model.ContextSize != 4_194_304 || app.model.ContextUsed != 150_000 {
+		t.Fatalf("session record: size %d used %d, want 4194304", app.model.ContextSize, app.model.ContextUsed)
+	}
+
+	late := testApp()
+	late.sessionConfig = true
+	late.model.Model = "p/small"
+	late.model.ContextSize = 999
+	late.model.ContextUsed = 500_000
+	late.applyCatalog(&catalogData{Models: app.catalogModels})
+	if late.model.ContextSize != 200_000 || late.model.ContextUsed != 200_000 {
+		t.Fatalf("catalog refresh: size %d used %d, want 200000 clamped", late.model.ContextSize, late.model.ContextUsed)
+	}
+}
+
 func TestFetchCatalogSvc(t *testing.T) {
 	var sawLocation string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

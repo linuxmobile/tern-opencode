@@ -379,11 +379,17 @@ func (a *App) applyServiceEvent(ev server.Event) {
 			if d.Model.Variant != "" {
 				target.Effort = d.Model.Variant
 			}
+			if target == &a.model {
+				a.refreshContextSizeLocked()
+			}
 		}
 	case "session.step.started":
 		var d textEventData
 		if err := json.Unmarshal(ev.Data, &d); err == nil && d.Model != nil {
 			target.Model = d.Model.String()
+			if target == &a.model {
+				a.refreshContextSizeLocked()
+			}
 		}
 	case "permission.asked":
 		a.applyPermissionAskedLocked(target, ev.Data)

@@ -99,6 +99,30 @@ func TestServiceContextFollowsAssistantSteps(t *testing.T) {
 	}
 }
 
+func TestServiceModelEventsRefreshContextSize(t *testing.T) {
+	app := testApp()
+	app.setSession("ses_1")
+	app.svcMode = true
+	app.toolInputs = map[string]string{}
+	app.catalogModels = []catalogModel{
+		{ProviderID: "p", ID: "big", Enabled: true, Limit: &catalogLimit{Context: 4_194_304}},
+		{ProviderID: "p", ID: "small", Enabled: true, Limit: &catalogLimit{Context: 200_000}},
+	}
+	app.model.Model = "p/big"
+	app.model.ContextSize = 4_194_304
+	app.model.ContextUsed = 3_000_000
+	app.applyServiceEvent(svcEvent("session.model.selected", `{"sessionID":"ses_1","model":{"id":"small","providerID":"p"}}`))
+	if app.model.Model != "p/small" || app.model.ContextSize != 200_000 || app.model.ContextUsed != 200_000 {
+		t.Fatalf("model.selected: model %q used %d size %d", app.model.Model, app.model.ContextUsed, app.model.ContextSize)
+	}
+	app.model.ContextSize = 200_000
+	app.model.ContextUsed = 100_000
+	app.applyServiceEvent(svcEvent("session.step.started", `{"sessionID":"ses_1","model":{"id":"big","providerID":"p"}}`))
+	if app.model.Model != "p/big" || app.model.ContextSize != 4_194_304 {
+		t.Fatalf("step.started: model %q size %d", app.model.Model, app.model.ContextSize)
+	}
+}
+
 func TestServicePermissionAndFormEvents(t *testing.T) {
 	app := testApp()
 	app.setSession("ses_1")

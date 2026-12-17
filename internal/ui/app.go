@@ -557,18 +557,29 @@ func (a *App) startClient(ctx context.Context) {
 	a.attach(ctx, client)
 }
 
+// refreshContextSizeLocked sets the window size for the current model
+// from the catalog and clamps used tokens to it. Caller holds mu.
+func (a *App) refreshContextSizeLocked() {
+	size := 0
+	if a.model.Model != "" {
+		if cm := findCatalogModel(a.catalogModels, providerOf(a.model.Model), modelIDOf(a.model.Model)); cm != nil && cm.Limit != nil && cm.Limit.Context > 0 {
+			size = int(cm.Limit.Context)
+		}
+	}
+	a.model.ContextSize = size
+	if size > 0 && a.model.ContextUsed > size {
+		a.model.ContextUsed = size
+	}
+}
+
 // backfillContextLocked folds a session record's token/cost totals
 // into the usage fields, taking the window size from the catalog
-// model's limit when known. Caller holds mu.
+// model's limit. Caller holds mu.
 func (a *App) backfillContextLocked(sess *opserver.Session) {
 	if sess != nil && sess.Cost > 0 {
 		a.model.Cost = sess.Cost
 	}
-	if a.model.ContextSize == 0 && a.model.Model != "" {
-		if cm := findCatalogModel(a.catalogModels, providerOf(a.model.Model), modelIDOf(a.model.Model)); cm != nil && cm.Limit != nil && cm.Limit.Context > 0 {
-			a.model.ContextSize = int(cm.Limit.Context)
-		}
-	}
+	a.refreshContextSizeLocked()
 }
 
 func providerOf(advertised string) string {
@@ -674,6 +685,7 @@ func (a *App) ensureSessionSvc(ctx context.Context) (string, error) {
 			if pendingEffort != "" {
 				a.model.Effort = pendingEffort
 			}
+			a.refreshContextSizeLocked()
 			a.mu.Unlock()
 		}
 	} else if pendingEffort != "" {
@@ -818,6 +830,7 @@ func (a *App) replayPendingConfig(ctx context.Context, client *acp.Client, sid, 
 	if mode != "" {
 		a.model.Mode = mode
 	}
+	a.refreshContextSizeLocked()
 	a.mu.Unlock()
 	a.render()
 }
@@ -968,6 +981,7 @@ func (a *App) onUpdate(u acp.Update) {
 		if !isChild {
 			a.sessionConfig = true
 			applyConfigTo(m, b.ConfigOptions)
+			a.refreshContextSizeLocked()
 		}
 	case "current_mode_update":
 		if !isChild && b.CurrentModeID != "" {
@@ -1567,6 +1581,7 @@ func (a *App) insertText(s string) {
 func (a *App) applyConfig(opts []acp.ConfigOption) {
 	a.sessionConfig = true
 	applyConfigTo(&a.model, opts)
+	a.refreshContextSizeLocked()
 }
 
 // rebuildEffortLocked re-derives the effort choices for the current
@@ -1652,8 +1667,8 @@ func (a *App) applyCatalog(cat *catalogData) {
 		}
 	} else {
 		a.effortChoicesFor()
-		a.backfillContextLocked(nil)
 	}
+	a.refreshContextSizeLocked()
 	a.mu.Unlock()
 	a.render()
 }

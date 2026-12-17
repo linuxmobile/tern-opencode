@@ -929,6 +929,7 @@ func (a *App) setConfigArg(name, args string) {
 			a.model.Model = args
 			a.rebuildEffortLocked()
 			a.pendingEffort = ""
+			a.refreshContextSizeLocked()
 		} else {
 			a.pendingEffort = args
 			a.model.Effort = args
@@ -962,6 +963,7 @@ func (a *App) setConfigArg(name, args string) {
 				if ref.Variant != "" {
 					a.model.Effort = ref.Variant
 				}
+				a.refreshContextSizeLocked()
 			} else {
 				a.model.Effort = args
 			}
@@ -989,6 +991,7 @@ func (a *App) setConfigArg(name, args string) {
 		a.mu.Lock()
 		if name == "model" {
 			a.model.Model = args
+			a.refreshContextSizeLocked()
 		} else {
 			a.model.Effort = args
 		}

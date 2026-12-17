@@ -1410,3 +1410,18 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Verified:** unit tests cover default-closed rendering, the first-line
   preview, explicit open/closed overrides, and the first toggle opening
   the thought.
+
+## D74. The context window follows the active model
+
+- **Decision:** `ContextSize` is refreshed from the catalog model's
+  `limit.context` whenever the active model changes or the catalog
+  arrives: model picker, `/model`, session record load, `config_option_update`,
+  `session.model.selected`, `session.step.started`, and ACP session loads.
+  `ContextUsed` clamps to the new window; an unknown model clears the
+  window instead of keeping the previous model's size.
+- **Why:** `ContextSize` was only filled when zero or from ACP
+  `usage_update`, so switching from a 4.2M model to a 200k model kept
+  showing `/ 4.2M`; service steps report usage without a size.
+- **Verified:** unit tests cover `/model` selection, picker selection,
+  session record backfill, late catalog arrival, and service
+  `session.model.selected` / `session.step.started` clamping.
