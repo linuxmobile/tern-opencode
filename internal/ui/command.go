@@ -498,7 +498,7 @@ func (a *App) exportMarkdownLocked() string {
 		case EntryUser:
 			fmt.Fprintf(&b, "## You\n\n%s\n\n", e.Text)
 		case EntryReply:
-			fmt.Fprintf(&b, "%s\n\n", e.Text)
+			fmt.Fprintf(&b, "%s\n\n", stripBackgroundWait(e.Text, false))
 		case EntryThought:
 			fmt.Fprintf(&b, "> %s\n\n", strings.ReplaceAll(e.Text, "\n", "\n> "))
 		case EntryTool:
@@ -571,7 +571,7 @@ func (a *App) copyLastReply() {
 	text := ""
 	for i := len(a.model.Entries) - 1; i >= 0; i-- {
 		if a.model.Entries[i].Kind == EntryReply && a.model.Entries[i].Text != "" {
-			text = a.model.Entries[i].Text
+			text = stripBackgroundWait(a.model.Entries[i].Text, false)
 			break
 		}
 	}
@@ -803,7 +803,11 @@ func (a *App) transcriptExcerpt(max int) string {
 		if b.Len() > 0 {
 			b.WriteString("\n")
 		}
-		b.WriteString(e.Text)
+		if e.Kind == EntryReply {
+			b.WriteString(stripBackgroundWait(e.Text, false))
+		} else {
+			b.WriteString(e.Text)
+		}
 		if len([]rune(b.String())) >= max {
 			break
 		}

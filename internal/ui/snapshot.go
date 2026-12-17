@@ -73,7 +73,8 @@ func buildSnapshot(m *Model, msgs []server.Message) {
 						StartedMs: partStart(part, msg), FinishedMs: partEnd(part, msg),
 					})
 				case "text":
-					if part.Text == "" {
+					text := stripBackgroundWait(part.Text, false)
+					if text == "" {
 						continue
 					}
 					id := part.ID
@@ -81,7 +82,7 @@ func buildSnapshot(m *Model, msgs []server.Message) {
 						id = msg.ID
 					}
 					m.Entries = append(m.Entries, Entry{
-						Kind: EntryReply, ID: id, Text: part.Text,
+						Kind: EntryReply, ID: id, Text: text,
 						StartedMs: partStart(part, msg), FinishedMs: partEnd(part, msg),
 					})
 				case "tool":

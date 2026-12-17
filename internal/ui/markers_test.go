@@ -8,6 +8,43 @@ import (
 	"github.com/stencil-hq/tern-sdk/go/tern/ui"
 )
 
+func TestReplyHidesBackgroundWait(t *testing.T) {
+	m := &Model{}
+	m.AppendChunk(EntryReply, "m1", "Done.\n\n<background-")
+	m.AppendChunk(EntryReply, "m1", "wait>\n</background-wait>")
+	msg := entryNode(0, m.Entries[0], handlers{}, "").(ui.Message)
+	md, ok := msg.Children[0].(ui.Md)
+	if !ok {
+		t.Fatalf("reply body = %T", msg.Children[0])
+	}
+	if md.Text != "Done." {
+		t.Fatalf("reply text = %q, want the marker hidden", md.Text)
+	}
+}
+
+func TestStripBackgroundWait(t *testing.T) {
+	cases := []struct {
+		name      string
+		text      string
+		streaming bool
+		want      string
+	}{
+		{"plain", "plain reply", false, "plain reply"},
+		{"full marker", "done\n\n<background-wait>\n</background-wait>", false, "done"},
+		{"marker only", "\n\n<background-wait>\n</background-wait>", false, ""},
+		{"split while streaming", "done\n\n<background-", true, "done"},
+		{"closing split while streaming", "done</background-wai", true, "done"},
+		{"partial settled stays", "done\n\n<background-", false, "done\n\n<background-"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := stripBackgroundWait(tc.text, tc.streaming); got != tc.want {
+				t.Fatalf("stripBackgroundWait(%q, %v) = %q, want %q", tc.text, tc.streaming, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestChatPartMarkers(t *testing.T) {
 	h := handlers{}
 	user := entryNode(0, Entry{Kind: EntryUser, Text: "hi"}, h, "").(ui.Message)

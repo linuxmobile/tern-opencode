@@ -343,9 +343,41 @@ func (m *Model) FinishStreaming() {
 	}
 }
 
+// backgroundWaitTags are the markers upstream appends to a reply while
+// background jobs keep running. They address the model, not the reader.
+var backgroundWaitTags = []string{"<background-wait>", "</background-wait>"}
+
+// stripBackgroundWait removes background-wait markers from reply text.
+// While streaming, a marker cut mid-chunk is held back as well so it
+// never flashes in the transcript.
+func stripBackgroundWait(text string, streaming bool) string {
+	original := text
+	for _, tag := range backgroundWaitTags {
+		text = strings.ReplaceAll(text, tag, "")
+	}
+	if streaming {
+		if i := strings.LastIndexByte(text, '<'); i >= 0 {
+			tail := text[i:]
+			for _, tag := range backgroundWaitTags {
+				if strings.HasPrefix(tag, tail) {
+					text = text[:i]
+					break
+				}
+			}
+		}
+	}
+	if text == original {
+		return text
+	}
+	return strings.TrimRight(text, " \t\r\n")
+}
+
 // FinishStreamingKey settles the entry of kind and id, taking text as its
 // final content when non-empty. Later entries are untouched.
 func (m *Model) FinishStreamingKey(kind, id, text string) {
+	if kind == EntryReply {
+		text = stripBackgroundWait(text, false)
+	}
 	for i := len(m.Entries) - 1; i >= 0; i-- {
 		e := &m.Entries[i]
 		if e.Kind != kind || e.ID != id {

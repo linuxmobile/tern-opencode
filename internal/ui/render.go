@@ -322,7 +322,7 @@ func entryNode(i int, e Entry, h handlers, cwd string) tern.Element {
 			Pending: e.Streaming,
 			Children: ui.Nodes(ui.Md{
 				Common: ui.Common{Key: "body"},
-				Text:   e.Text,
+				Text:   stripBackgroundWait(e.Text, e.Streaming),
 				Stream: e.Streaming,
 				Cwd:    cwd,
 			}),
