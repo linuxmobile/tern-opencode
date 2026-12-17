@@ -102,7 +102,7 @@ func cacheTTLSeconds(model, override string) int {
 			return n
 		}
 	}
-	if providerOf(model) == "anthropic" || strings.HasPrefix(modelIDOf(model), "claude") {
+	if providerOf(model) == "anthropic" || strings.HasPrefix(modelIDOf(model), "claude") || strings.Contains(modelIDOf(model), "/claude") {
 		return 300
 	}
 	return 0

@@ -161,8 +161,9 @@ func (a *App) usageNodeLocked() tern.Element {
 		default:
 			stageRow = append(stageRow,
 				ui.Elapsed{Common: ui.Common{Key: elapsedKey}, Age: float64(nowMs - m.LastAtMs), Format: ui.ElapsedClock},
-				ui.Text{Common: ui.Common{Key: "usage-stage-tail", Tone: ui.ToneMuted, Grow: 1}, Truncate: ui.TruncateEnd,
-					Text: "ago · expiry unknown (TOPENCODE_CACHE_TTL=300 to set it)"})
+				ui.Text{Common: ui.Common{Key: "usage-stage-tail", Tone: ui.ToneMuted, Grow: 1,
+					Title: "OpenCode does not report this provider's cache lifetime. Set TOPENCODE_CACHE_TTL=300 in the shell that launches opencode to assume one."}, Truncate: ui.TruncateEnd,
+					Text: "ago · expiry unknown"})
 		}
 		children = append(children, ui.Row{Common: ui.Common{Key: "usage-stage"}, Gap: ui.GapMD, Align: ui.AlignCenter, Children: ui.Nodes(stageRow...)})
 		if stage == "cold" {

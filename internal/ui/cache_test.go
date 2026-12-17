@@ -192,6 +192,12 @@ func TestCacheTTLSeconds(t *testing.T) {
 	if got := cacheTTLSeconds("opencode-go/claude-haiku-5-5", ""); got != 300 {
 		t.Fatalf("go claude ttl = %d, want 300", got)
 	}
+	if got := cacheTTLSeconds("openrouter/anthropic/claude-fable-5.2", ""); got != 300 {
+		t.Fatalf("openrouter claude ttl = %d, want 300", got)
+	}
+	if got := cacheTTLSeconds("opencode/muse-ember-1.1-free", ""); got != 0 {
+		t.Fatalf("muse ttl = %d, want 0 (unknown)", got)
+	}
 }
 
 func TestCacheChipLabels(t *testing.T) {
