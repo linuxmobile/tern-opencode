@@ -9,6 +9,12 @@ Read `DOCS/` before designing anything. `DOCS/research.md` is the landscape,
 `DOCS/architecture.md` the design, `DOCS/roadmap.md` the phases,
 `DOCS/decisions.md` why things are the way they are.
 
+For Tern APIs, check the documentation at
+<https://docs.stencil.so/tern/> (every page has a `.md` form) alongside
+the generated `tern.d.luau` / Go SDK types — never the SDK alone:
+docs are normative for behaviour (budgets, refresh rules, which half
+may do what), the types only for shapes.
+
 ## Hard rules
 
 ### Comments

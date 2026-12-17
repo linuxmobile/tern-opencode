@@ -196,6 +196,7 @@ hello reply advertises those features.
 | Plugin | Boundary |
 | --- | --- |
 | `tern-quotadeck` | Owns quota segment/detail. We render no quota. |
+| `tern-opencode-usage` | Sibling Luau plugin: reads the companion's per-pane cache state files (`plugin-data/opencode-usage/panes/`, D75) for its status segment/widget/canvas, and polls the local service itself for Go windows and range stats. We publish facts only; it derives stages and renders quota. |
 | `tern-projects` | Owns history index/search/resume-by-panel. Our resume picker lists via ACP for in-chat use; launching from Projects opens stock `opencode --session`, which the shim then upgrades — paths agree because sessions are shared. |
 | `tern-agent-resume` | Owns restart-typing for stock TUI panes. Our `reopen` return must be the signal that makes it deregister our panes (its documented behaviour); verify in the spike. If both fire, reopen wins and typing is cancelled by its "whatever starts first" rule. |
 | `tern-agents` | If installed, its `plugins.agents.launch{agent="opencode"}` types prompts into the stock TUI. Users who want native should launch via our commands or type `opencode`; document, don't fight. |

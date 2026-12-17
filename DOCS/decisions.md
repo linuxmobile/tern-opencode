@@ -1425,3 +1425,41 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Verified:** unit tests cover `/model` selection, picker selection,
   session record backfill, late catalog arrival, and service
   `session.model.selected` / `session.step.started` clamping.
+
+## D75. Prompt-cache meter in the companion; usage is a floating sheet
+
+- **Decision:** The companion tracks per-step and session-cumulative
+  prompt tokens (`input`, `cache.read`, `cache.write`): seeded from the
+  session record, summed over snapshot messages, and accumulated from
+  `session.step.ended`. A ⛁ chip beside the context meter (foldable
+  `extras` part) shows the last request's hit rate with the expiry
+  countdown when a TTL is known (env `TOPENCODE_CACHE_TTL`, anthropic
+  5-minute heuristic, unknown otherwise); `/usage` and `/context` open
+  a modal `ui.Overlay` sheet in the layer (the tool-detail pattern)
+  instead of appending a transcript card — stage, split meter, session
+  hit and list-price savings, last-eight requests, and the session
+  block. Countdowns are Tern-clocked `elapsed` nodes (negative age),
+  so the sheet needs no periodic re-render; it also closes on an
+  outside press. Facts are
+  published atomically to `<plugin-data>/opencode-usage/panes/<pane>.json`
+  (deleted on exit) for the sibling `tern-opencode-usage` plugin;
+  stage derivation stays the publisher's (raw facts, `v: 1` schema).
+  Compaction stamps `CompactedFrom/At`; the first post-compact step
+  stamps `CompactedTo`, and the compacted stage supersedes the old
+  countdown until then.
+- **Why:** Cache hit and rebuild cost change what you do next (send
+  now, wait, or `/compact` first), unlike turns/steps/TPS. The
+  meter-plus-sheet shape follows `horizon-loop/agent-cache-meter`
+  (last-request split, stage badges, pane state files for a Tern
+  window plugin); the sheet replaces the transcript card because a
+  usage lookup is not part of the conversation.
+- **Cost accepted:** the TTL is an estimate — OpenCode exposes neither
+  cache lifetime nor a warmer, so unknown-TTL providers show no
+  countdown rather than a wrong one; prices are catalog list prices
+  for the current model, so savings is an estimate after a mid-session
+  model switch. Go quota stays QuotaDeck's (D6 untouched): nothing
+  here polls a limits endpoint.
+- **Verified:** unit tests cover step/snapshot accumulation, stage
+  transitions, TTL resolution, chip labels (warm/cold/unknown),
+  `/usage` opening the sheet with no transcript entry, and the
+  published state file's schema, expiry, and deletion.

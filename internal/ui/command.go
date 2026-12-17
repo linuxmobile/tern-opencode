@@ -232,9 +232,9 @@ func (a *App) runLocal(name, args string) error {
 	case "help":
 		a.commandCard("/help", helpText())
 	case "usage":
-		a.commandCard("/usage", a.usageText(true))
+		a.openUsage("usage")
 	case "context":
-		a.commandCard("/context", a.usageText(false))
+		a.openUsage("context")
 	case "compact":
 		a.compactContext()
 	case "diff":
@@ -247,6 +247,7 @@ func (a *App) runLocal(name, args string) error {
 		a.copySessionLink()
 	case "clear":
 		a.closeToolDetail()
+		a.closeUsage()
 		a.mu.Lock()
 		a.model.Entries = nil
 		a.model.touchEntries()
@@ -255,6 +256,7 @@ func (a *App) runLocal(name, args string) error {
 		a.render()
 	case "new":
 		a.closeToolDetail()
+		a.closeUsage()
 		a.setSession("")
 		a.mu.Lock()
 		a.pendingModel, a.pendingMode, a.pendingEffort = a.model.Model, a.model.Mode, a.model.Effort
@@ -266,6 +268,7 @@ func (a *App) runLocal(name, args string) error {
 		a.model.ContextUsed = 0
 		a.model.ContextSize = 0
 		a.model.Cost = 0
+		a.model.resetCache()
 		a.mu.Unlock()
 		a.render()
 	case "fork":
@@ -365,7 +368,7 @@ func (a *App) usageText(full bool) string {
 	line("effort", m.Effort)
 	ctx := "unknown yet"
 	if m.ContextSize > 0 {
-		ctx = fmt.Sprintf("%d%% · %s of %s", m.ContextUsed*100/m.ContextSize, shortTokens(m.ContextUsed), shortTokens(m.ContextSize))
+		ctx = fmt.Sprintf("%d%% · %s of %s", m.ContextUsed*100/m.ContextSize, shortTokens(int64(m.ContextUsed)), shortTokens(int64(m.ContextSize)))
 	}
 	line("context", ctx)
 	if full {
@@ -374,6 +377,10 @@ func (a *App) usageText(full bool) string {
 			cost = fmt.Sprintf("$%.4f", m.Cost)
 		}
 		line("cost", cost)
+		if m.LastAtMs > 0 || m.CacheRead > 0 || m.CacheWrite > 0 {
+			line("cache", fmt.Sprintf("%s hit · read %s · write %s",
+				pctText(m.sessionHitPct()), shortTokens(m.CacheRead), shortTokens(m.CacheWrite)))
+		}
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
@@ -864,6 +871,7 @@ func (a *App) changeDir(args string) {
 	a.model.ContextUsed = 0
 	a.model.ContextSize = 0
 	a.model.Cost = 0
+	a.model.resetCache()
 	a.model.Skills = nil
 	a.model.Shells = nil
 	a.model.ShellOrder = nil

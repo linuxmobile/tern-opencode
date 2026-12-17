@@ -362,6 +362,7 @@ func (a *App) applyServiceEvent(ev server.Event) {
 				used = target.ContextSize
 			}
 			target.ContextUsed = used
+			target.addStepTokens(*d.Tokens, 0)
 		}
 	case "session.agent.selected":
 		var d struct {
@@ -481,7 +482,7 @@ func (a *App) svcUsageNoticeLocked() string {
 	}
 	u := a.lastStepUsage
 	return fmt.Sprintf("turn done · %s in, %s out, %s cached",
-		shortTokens(int(u.Input)), shortTokens(int(u.Output)), shortTokens(int(u.Cache.Read)))
+		shortTokens(u.Input), shortTokens(u.Output), shortTokens(u.Cache.Read))
 }
 
 // contextTokens sizes the context a step leaves behind, as Tern's own
@@ -537,6 +538,9 @@ func (a *App) applyCompactionLocked(m *Model, ev server.Event) {
 			summary = a.compactionBuf
 		}
 		a.compactionBuf = ""
+		m.CompactedFrom = m.ContextUsed
+		m.CompactedAtMs = timeNowMs()
+		m.CompactedTo = 0
 		// The context the next request opens with is the summary plus
 		// the kept tail; the compaction's own usage is not it.
 		m.ContextUsed = 0

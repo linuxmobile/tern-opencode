@@ -60,7 +60,7 @@ func compactionNotice(m *Model, kind, summary string) string {
 		return "Context compacted."
 	}
 	if m != nil && m.ContextSize > 0 {
-		return fmt.Sprintf("Compacting context… (was %d%% · %s)", m.ContextUsed*100/m.ContextSize, shortTokens(m.ContextUsed))
+		return fmt.Sprintf("Compacting context… (was %d%% · %s)", m.ContextUsed*100/m.ContextSize, shortTokens(int64(m.ContextUsed)))
 	}
 	return "Compacting context…"
 }

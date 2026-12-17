@@ -163,6 +163,19 @@ type Model struct {
 	ContextUsed     int
 	ContextSize     int
 	Cost            float64
+	TokInput        int64
+	TokOutput       int64
+	TokReasoning    int64
+	CacheRead       int64
+	CacheWrite      int64
+	LastInput       int64
+	LastRead        int64
+	LastWrite       int64
+	LastAtMs        int64
+	CacheHistory    []cacheReq
+	CompactedAtMs   int64
+	CompactedFrom   int
+	CompactedTo     int
 	Working         bool
 	Commands        []string
 	Files           []string

@@ -117,6 +117,9 @@ type App struct {
 
 	childSurface       *tern.Surface
 	detailToolID       string
+	usageOpen          bool
+	usageTitle         string
+	cacheSig           string
 	childModel         Model
 	replay             *Model
 	viewingChild       string
@@ -277,6 +280,7 @@ func Run(ctx context.Context, sess *tern.Session, opts Options) error {
 		go app.startServiceLoops(ctx)
 	}
 	err = sess.Run(ctx, app.handle)
+	app.deleteCacheState()
 	app.mu.Lock()
 	app.appDead = true
 	app.mu.Unlock()
@@ -359,6 +363,8 @@ func (a *App) renderLoop(ctx context.Context) {
 				focusEditor:   a.focusEditor,
 				toggleThought: a.toggleThought,
 				thoughtOpen:   a.thoughtOpen,
+				openUsage:     func() { a.openUsage("usage") },
+				usage:         a.usageNodeLocked(),
 				detail:        a.detailNodeLocked(),
 				version:       a.opts.Version,
 				logoBlob:      a.logoBlob,
@@ -376,10 +382,14 @@ func (a *App) renderLoop(ctx context.Context) {
 			if changed {
 				a.lastTitle = title
 			}
-			modalOpen := qv != nil || pv != nil || mv != nil || a.viewingChild != "" || a.detailToolID != ""
+			modalOpen := qv != nil || pv != nil || mv != nil || a.viewingChild != "" || a.detailToolID != "" || a.usageOpen
 			wantFocus := !modalOpen && a.focusPending
 			if wantFocus {
 				a.focusPending = false
+			}
+			if sig := a.model.cacheSignature(); sig != a.cacheSig {
+				a.cacheSig = sig
+				a.publishCacheState()
 			}
 			surface := a.surface
 			a.mu.Unlock()
@@ -578,6 +588,9 @@ func (a *App) refreshContextSizeLocked() {
 func (a *App) backfillContextLocked(sess *opserver.Session) {
 	if sess != nil && sess.Cost > 0 {
 		a.model.Cost = sess.Cost
+	}
+	if sess != nil {
+		a.model.seedTokens(sess.Tokens)
 	}
 	a.refreshContextSizeLocked()
 }
@@ -2335,7 +2348,14 @@ func (a *App) onKey(k tern.Key) error {
 	viewing := a.viewingChild != ""
 	detailing := a.detailToolID != "" || a.shellDetail != ""
 	toolDetail := a.detailToolID != ""
+	usageSheet := a.usageOpen
 	a.mu.Unlock()
+	if usageSheet && !detailing {
+		if name == "escape" {
+			a.closeUsage()
+		}
+		return nil
+	}
 	if detailing {
 		if name == "escape" {
 			if toolDetail {
@@ -3022,6 +3042,17 @@ func (a *App) runPrompt(blocks []acp.Block) {
 		return
 	}
 	msg := usageNotice(res)
+	if res != nil && res.Usage != nil {
+		u := res.Usage
+		var tu opserver.TokenUsage
+		tu.Input = int64(u.InputTokens)
+		tu.Output = int64(u.OutputTokens)
+		tu.Reasoning = int64(u.ThoughtTokens)
+		tu.Cache.Read = int64(u.CachedReadTokens)
+		a.mu.Lock()
+		a.model.addStepTokens(tu, 0)
+		a.mu.Unlock()
+	}
 	a.finishPrompt(msg)
 }
 

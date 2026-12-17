@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -125,6 +126,8 @@ type handlers struct {
 	focusEditor   func(id string)
 	thoughtOpen   map[string]bool
 	toggleThought func(key string)
+	openUsage     func()
+	usage         tern.Element
 	detail        tern.Element
 	version       string
 	logoBlob      string
@@ -808,7 +811,9 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 		})
 	}
 	if meter := contextMeter(m); meter != nil {
-		children = append(children, meter)
+		children = append(children, meterRow(m, meter, h))
+	} else if chip := cacheChip(m, h); chip != nil {
+		children = append(children, chip)
 	}
 	displayText, cursor16 := editorDisplay(m, h)
 	children = append(children,
@@ -1255,17 +1260,87 @@ func contextMeter(m *Model) tern.Element {
 		frac = 1
 	}
 	warn, bad := 0.75, 0.9
+	title := fmt.Sprintf("%s / %s tokens · /compact to free context", shortTokens(int64(m.ContextUsed)), shortTokens(int64(m.ContextSize)))
+	if m.LastAtMs > 0 || m.CacheRead > 0 || m.CacheWrite > 0 {
+		title += fmt.Sprintf(" · cache %s hit (session)", pctText(m.sessionHitPct()))
+	}
 	return ui.Meter{
 		Common: ui.Common{
 			Key:   "context",
 			Role:  "omp.composer.context",
-			Title: fmt.Sprintf("%s / %s tokens · /compact to free context", shortTokens(m.ContextUsed), shortTokens(m.ContextSize)),
+			Title: title,
 			Props: map[string]any{"composerPart": "usage"},
 		},
 		Value:      &frac,
 		Thresholds: &ui.Thresholds{Warn: &warn, Bad: &bad},
-		Label:      ui.T(shortTokens(m.ContextUsed)),
-		Total:      ui.T("/ " + shortTokens(m.ContextSize)),
+		Label:      ui.T(shortTokens(int64(m.ContextUsed))),
+		Total:      ui.T("/ " + shortTokens(int64(m.ContextSize))),
+	}
+}
+
+// cacheChip renders the prompt-cache glance chip beside the context
+// meter: stage countdown or hit rate, opening the usage sheet.
+func cacheChip(m *Model, h handlers) tern.Element {
+	if m.LastAtMs <= 0 && m.CacheRead <= 0 && m.CacheWrite <= 0 {
+		return nil
+	}
+	ttlSeconds := int64(cacheTTLSeconds(m.Model, os.Getenv("TOPENCODE_CACHE_TTL")))
+	stage, leftMs := cacheStage(m, ttlSeconds, timeNowMs())
+	last := cacheReq{Input: m.LastInput, Read: m.LastRead, Write: m.LastWrite}
+	hit := pctText(last.hitPct())
+	if m.LastAtMs <= 0 {
+		hit = pctText(m.sessionHitPct())
+	}
+	label := "⛁ " + hit
+	tone := ui.ToneMuted
+	switch stage {
+	case "warm":
+		label = "⛁ " + cacheClock(leftMs) + " · " + hit
+		tone = ui.ToneSuccess
+	case "expiring":
+		label = "⛁ " + cacheClock(leftMs) + " · " + hit
+		tone = ui.ToneWarning
+	case "cold":
+		label = "⛁ cold"
+		tone = ui.ToneError
+	case "compacted":
+		label = "⛁ compacted"
+		tone = ui.ToneAccent
+	}
+	title := fmt.Sprintf("Prompt cache: last request read %s · wrote %s · new %s · session hit %s — open usage",
+		shortTokens(m.LastRead), shortTokens(m.LastWrite), shortTokens(m.LastInput), pctText(m.sessionHitPct()))
+	return ui.Badge{
+		Common: ui.Common{
+			Key:   "cache-chip",
+			Role:  "topencode.composer.cache",
+			Title: title,
+			Tone:  tone,
+			Props: map[string]any{"composerPart": "extras"},
+			OnClick: func(*tern.Action) {
+				if h.openUsage != nil {
+					h.openUsage()
+				}
+			},
+		},
+		Text: label,
+	}
+}
+
+// meterRow lays the context meter and cache chip on one row.
+func meterRow(m *Model, meter tern.Element, h handlers) tern.Element {
+	chip := cacheChip(m, h)
+	if chip == nil {
+		return meter
+	}
+	mt, ok := meter.(ui.Meter)
+	if !ok {
+		return meter
+	}
+	mt.Common.Grow = 1
+	return ui.Row{
+		Common:   ui.Common{Key: "meter-row"},
+		Align:    ui.AlignCenter,
+		Children: ui.Nodes(mt, chip),
 	}
 }
 
@@ -1336,7 +1411,7 @@ func barNode(m *Model, h handlers, sendable bool) tern.Element {
 	}
 }
 
-func shortTokens(n int) string {
+func shortTokens(n int64) string {
 	switch {
 	case n >= 1_000_000:
 		s := strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1_000_000), ".0")
@@ -1725,6 +1800,8 @@ func render(m *Model, q *questionView, rv *resumeView, mv *modelPickerView, send
 		layer = resumePicker(rv, h)
 	case mv != nil:
 		layer = modelPickerPanel(mv, h)
+	case h.usage != nil:
+		layer = h.usage
 	default:
 		layer = completionPicker(m, h)
 	}
@@ -1766,7 +1843,7 @@ func (a *App) renderDraft() {
 func (a *App) tryTypingOps() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.surface == nil || a.picker != nil || a.modelPicker != nil ||
+	if a.surface == nil || a.picker != nil || a.modelPicker != nil || a.usageOpen ||
 		a.frontQuestionLocked() != nil || a.plusOpen || a.modeOpen || a.shellsOpen {
 		return false
 	}
@@ -1819,5 +1896,5 @@ func usageNotice(res *acp.PromptResult) string {
 		return ""
 	}
 	return fmt.Sprintf("turn done · %s in, %s out, %s cached",
-		shortTokens(u.InputTokens), shortTokens(u.OutputTokens), shortTokens(u.CachedReadTokens))
+		shortTokens(int64(u.InputTokens)), shortTokens(int64(u.OutputTokens)), shortTokens(int64(u.CachedReadTokens)))
 }

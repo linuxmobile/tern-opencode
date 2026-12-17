@@ -297,6 +297,7 @@ func (a *App) loadSessionByIDSvc(id string) {
 		a.model.Title = tmp.Title
 	}
 	a.model.ContextUsed = tmp.ContextUsed
+	a.model.copyCacheFrom(tmp)
 	if tmp.ContextSize > 0 {
 		a.model.ContextSize = tmp.ContextSize
 		a.model.Cost = tmp.Cost
@@ -491,6 +492,7 @@ func (a *App) loadSessionByID(id string) {
 		a.model.ContextSize = tmp.ContextSize
 		a.model.Cost = tmp.Cost
 	}
+	a.model.copyCacheFrom(tmp)
 	a.applyConfig(opts)
 	a.model.FinishStreaming()
 	a.mu.Unlock()

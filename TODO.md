@@ -1,8 +1,16 @@
 ## Todo
 
+- [ ] tern-opencode-usage: finish the sibling plugin (see its TODO.md) —
+  host poller for Go limits/stats, widget, canvas, report detail block
+
 ## Doing
 
 ## Done
+
+- [x] Prompt-cache meter: ⛁ chip by the context meter (last hit %,
+  expiry countdown when TTL known), `/usage` + `/context` as a floating
+  sheet instead of a transcript card, per-pane cache state files for
+  tern-opencode-usage (D75)
 
 - [x] The tought in split window doesn't show
 - [x] I can't open the tought <details>. It open but never show the content again

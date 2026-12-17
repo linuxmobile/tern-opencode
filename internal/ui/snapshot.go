@@ -15,6 +15,7 @@ import (
 // provider content) produce no entry.
 func buildSnapshot(m *Model, msgs []server.Message) {
 	m.Entries = nil
+	m.resetCache()
 	for _, msg := range msgs {
 		switch msg.Type {
 		case "user":
@@ -58,6 +59,11 @@ func buildSnapshot(m *Model, msgs []server.Message) {
 			if used := contextTokens(msg.Tokens); used > 0 {
 				m.ContextUsed = used
 			}
+			at := msg.Time.Completed
+			if at <= 0 {
+				at = msg.Time.Created
+			}
+			m.addStepTokens(msg.Tokens, at)
 			for _, part := range msg.Content {
 				switch part.Type {
 				case "reasoning":
@@ -92,6 +98,11 @@ func buildSnapshot(m *Model, msgs []server.Message) {
 		case "compaction":
 			switch msg.Status {
 			case "completed":
+				m.CompactedFrom = m.ContextUsed
+				m.CompactedAtMs = msg.Time.Completed
+				if m.CompactedAtMs <= 0 {
+					m.CompactedAtMs = msg.Time.Created
+				}
 				m.ContextUsed = 0
 				m.AddNotice(compactionNotice(m, "session.compaction.ended", msg.Summary))
 			case "running":

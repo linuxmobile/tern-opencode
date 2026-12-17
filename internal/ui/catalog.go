@@ -29,8 +29,28 @@ type catalogModel struct {
 }
 
 type catalogCost struct {
-	Input  float64 `json:"input"`
-	Output float64 `json:"output"`
+	Input      float64 `json:"input"`
+	Output     float64 `json:"output"`
+	CacheRead  float64 `json:"cache_read"`
+	CacheWrite float64 `json:"cache_write"`
+	Cache      struct {
+		Read  float64 `json:"read"`
+		Write float64 `json:"write"`
+	} `json:"cache"`
+}
+
+func (c catalogCost) cacheReadPrice() float64 {
+	if c.Cache.Read > 0 {
+		return c.Cache.Read
+	}
+	return c.CacheRead
+}
+
+func (c catalogCost) cacheWritePrice() float64 {
+	if c.Cache.Write > 0 {
+		return c.Cache.Write
+	}
+	return c.CacheWrite
 }
 
 type catalogLimit struct {
