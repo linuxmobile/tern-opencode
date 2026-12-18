@@ -109,25 +109,35 @@ type ToolPartState struct {
 	Status   string          `json:"status"`
 	Input    json.RawMessage `json:"input"`
 	Content  []Part          `json:"content"`
+	Error    json.RawMessage `json:"error"`
 	Metadata json.RawMessage `json:"metadata"`
+}
+
+// MessageSkill is one inline skill a user message carried.
+type MessageSkill struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
 }
 
 // Message is one v2 session message (lenient subset).
 type Message struct {
-	ID      string        `json:"id"`
-	Type    string        `json:"type"`
-	Text    string        `json:"text"`
-	Agent   string        `json:"agent"`
-	Model   *ModelRef     `json:"model"`
-	Cost    float64       `json:"cost"`
-	Tokens  TokenUsage    `json:"tokens"`
-	Finish  string        `json:"finish"`
-	Status  string        `json:"status"`
-	Reason  string        `json:"reason"`
-	Summary string        `json:"summary"`
-	Content []Part        `json:"content"`
-	Files   []MessageFile `json:"files"`
-	Time    struct {
+	ID       string          `json:"id"`
+	Type     string          `json:"type"`
+	Text     string          `json:"text"`
+	Agent    string          `json:"agent"`
+	Model    *ModelRef       `json:"model"`
+	Cost     float64         `json:"cost"`
+	Tokens   TokenUsage      `json:"tokens"`
+	Finish   string          `json:"finish"`
+	Status   string          `json:"status"`
+	Reason   string          `json:"reason"`
+	Summary  string          `json:"summary"`
+	Content  []Part          `json:"content"`
+	Files    []MessageFile   `json:"files"`
+	Skills   []MessageSkill  `json:"skills"`
+	Metadata json.RawMessage `json:"metadata"`
+	Native   json.RawMessage `json:"native"`
+	Time     struct {
 		Created   int64 `json:"created"`
 		Completed int64 `json:"completed"`
 	} `json:"time"`

@@ -232,9 +232,9 @@ func (a *App) runLocal(name, args string) error {
 	case "help":
 		a.commandCard("/help", helpText())
 	case "usage":
-		a.openUsage("usage")
+		a.openCacheSheet()
 	case "context":
-		a.openUsage("context")
+		a.openContextSheet()
 	case "compact":
 		a.compactContext()
 	case "diff":
@@ -247,7 +247,7 @@ func (a *App) runLocal(name, args string) error {
 		a.copySessionLink()
 	case "clear":
 		a.closeToolDetail()
-		a.closeUsage()
+		a.closeSheets()
 		a.mu.Lock()
 		a.model.Entries = nil
 		a.model.touchEntries()
@@ -256,7 +256,7 @@ func (a *App) runLocal(name, args string) error {
 		a.render()
 	case "new":
 		a.closeToolDetail()
-		a.closeUsage()
+		a.closeSheets()
 		a.setSession("")
 		a.mu.Lock()
 		a.pendingModel, a.pendingMode, a.pendingEffort = a.model.Model, a.model.Mode, a.model.Effort

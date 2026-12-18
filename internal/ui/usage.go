@@ -10,23 +10,26 @@ import (
 	"github.com/stencil-hq/tern-sdk/go/tern/ui"
 )
 
-// openUsage floats the cache and usage sheet over the chat.
-func (a *App) openUsage(title string) {
+// openCacheSheet floats the prompt-cache sheet over the chat. It is
+// separate from the context sheet: /usage and the cache button land
+// here, /context and the gauge button land on the Rune breakdown.
+func (a *App) openCacheSheet() {
 	a.mu.Lock()
-	a.usageOpen = true
-	a.usageTitle = title
+	a.cacheOpen = true
+	a.contextOpen = false
+	a.rawOpen = false
 	a.mu.Unlock()
 	a.render()
 }
 
-// closeUsage dismisses the cache and usage sheet.
-func (a *App) closeUsage() {
+// closeCacheSheet dismisses the prompt-cache sheet.
+func (a *App) closeCacheSheet() {
 	a.mu.Lock()
-	if !a.usageOpen {
+	if !a.cacheOpen {
 		a.mu.Unlock()
 		return
 	}
-	a.usageOpen = false
+	a.cacheOpen = false
 	a.mu.Unlock()
 	a.render()
 }
@@ -61,9 +64,9 @@ func hitTone(p float64) ui.Tone {
 	}
 }
 
-// usageNodeLocked builds the floating cache and usage sheet. Caller holds mu.
-func (a *App) usageNodeLocked() tern.Element {
-	if !a.usageOpen {
+// cacheNodeLocked builds the floating prompt-cache sheet. Caller holds mu.
+func (a *App) cacheNodeLocked() tern.Element {
+	if !a.cacheOpen {
 		return nil
 	}
 	m := &a.model
@@ -76,62 +79,7 @@ func (a *App) usageNodeLocked() tern.Element {
 	last := cacheReq{AtMs: m.LastAtMs, Input: m.LastInput, Read: m.LastRead, Write: m.LastWrite}
 
 	head := "Cache & usage"
-	if a.usageTitle == "context" {
-		head = "Context & cache"
-	}
 	children := []tern.Element{}
-
-	if m.ContextSize > 0 {
-		frac := float64(m.ContextUsed) / float64(m.ContextSize)
-		if frac > 1 {
-			frac = 1
-		}
-		pct := (m.ContextUsed*100 + m.ContextSize/2) / m.ContextSize
-		warn, bad := 0.75, 0.9
-		spans := []ui.Span{
-			{T: fmt.Sprintf("%d%%", pct), S: "strong"},
-			{T: fmt.Sprintf(" · %s of %s", shortTokens(int64(m.ContextUsed)), shortTokens(int64(m.ContextSize))), S: "muted"},
-		}
-		if hasCache {
-			spans = append(spans, ui.Span{T: " · Cache hit " + pctText(m.sessionHitPct()), S: "dim"})
-		}
-		children = append(children, ui.Row{
-			Common: ui.Common{Key: "context-summary"},
-			Align:  ui.AlignCenter,
-			Gap:    ui.GapMD,
-			Children: ui.Nodes(
-				ui.Meter{
-					Common:     ui.Common{Key: "context-ring", Title: "Context used"},
-					Style:      ui.MeterRing,
-					Size:       ui.SizeMD,
-					Value:      &frac,
-					Thresholds: &ui.Thresholds{Warn: &warn, Bad: &bad},
-				},
-				ui.Col{
-					Common: ui.Common{Key: "context-summary-text", Grow: 1},
-					Children: ui.Nodes(
-						ui.Text{Common: ui.Common{Key: "context-summary-line"}, Spans: spans},
-						ui.Text{Common: ui.Common{Key: "context-free", Tone: ui.ToneMuted},
-							Text: fmt.Sprintf("Free %s · /compact frees context", shortTokens(int64(m.ContextSize-m.ContextUsed)))},
-					),
-				},
-			),
-		})
-		if prompt := m.LastInput + m.LastRead + m.LastWrite; prompt > 0 {
-			size := float64(m.ContextSize)
-			children = append(children, ui.Meter{
-				Common: ui.Common{Key: "context-split", Title: fmt.Sprintf("Last request prompt: read %s · wrote %s · new %s",
-					shortTokens(m.LastRead), shortTokens(m.LastWrite), shortTokens(m.LastInput))},
-				Parts: []ui.Part{
-					{Value: float64(m.LastRead) / size, Token: "success", Label: "read " + shortTokens(m.LastRead)},
-					{Value: float64(m.LastWrite) / size, Token: "accent", Label: "write " + shortTokens(m.LastWrite)},
-					{Value: float64(m.LastInput) / size, Token: "warning", Label: "new " + shortTokens(m.LastInput)},
-				},
-				Label: ui.T(shortTokens(prompt)),
-				Total: ui.T("/ " + shortTokens(int64(m.ContextSize))),
-			})
-		}
-	}
 
 	if !hasCache {
 		children = append(children, ui.Empty{
@@ -358,11 +306,11 @@ func (a *App) usageNodeLocked() tern.Element {
 
 	return ui.Overlay{
 		Common: ui.Common{
-			Key:     "usage",
-			Role:    roleApp + ".usage",
+			Key:     "cache",
+			Role:    roleApp + ".cache",
 			Actions: &ui.Actions{Outside: "close"},
 			OnAction: map[string]func(*tern.Action){
-				"close": func(*tern.Action) { a.closeUsage() },
+				"close": func(*tern.Action) { a.closeCacheSheet() },
 			},
 		},
 		Anchor: ui.AnchorCenter,
@@ -373,18 +321,18 @@ func (a *App) usageNodeLocked() tern.Element {
 		Meta:   ui.T(m.Model),
 		End: ui.Button{
 			Common: ui.Common{
-				Key:   "usage-close",
+				Key:   "cache-close",
 				Title: "Close",
 				OnAction: map[string]func(*tern.Action){
-					"click": func(*tern.Action) { a.closeUsage() },
+					"click": func(*tern.Action) { a.closeCacheSheet() },
 				},
 			},
 			Icon:    ui.IconX,
 			Variant: ui.ButtonQuiet,
 		},
 		Children: ui.Nodes(ui.Scroll{
-			Common:   ui.Common{Key: "usage-scroll", Grow: 1},
-			Children: ui.Nodes(children...),
+			Common:   ui.Common{Key: "cache-scroll", Grow: 1},
+			Children: ui.Nodes(ui.Col{Common: ui.Common{Key: "cache-body"}, Gap: ui.GapMD, Children: ui.Nodes(children...)}),
 		}),
 	}
 }

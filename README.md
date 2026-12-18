@@ -15,7 +15,7 @@ transcript, composer, tool cards and diffs itself, while a companion binary
 - Streaming replies and thoughts, folded like omp's.
 - Tool cards with diffs, detail views and subagent drill-in.
 - In-place permission approvals and the question form.
-- Model, effort and mode pickers, a context button and usage sheet.
+- Model, effort and mode pickers, a context breakdown (with Raw view), a prompt-cache button and sheet.
 - `@file` mentions, pasted images and other attachments.
 - Resume: the session picker, `/resume`, and per-pane state on reopen.
 - Compaction and retry notices, a reconnect pill for a dead ACP process.

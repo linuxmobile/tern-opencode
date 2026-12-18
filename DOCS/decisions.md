@@ -1569,6 +1569,8 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Verified:** unit tests (button label/title/tone and nil cases,
   bar order with the button beside send, sheet graphics counts,
   return glyph on the send button).
+  > The cache fallback in the context button and the window-first
+  > sheet are superseded by D83.
 
 ## D81. Completion elision is the picker's query anchor, not a splice
 
@@ -1605,3 +1607,74 @@ superseded ones get a strike-through note pointing at the replacement.
   placement), so the way back is always on screen.
 - **Verified:** unit test (layer holds one top-anchored non-modal
   overlay with a gapped row; transcript alone in `main`).
+
+## D83. Context is Rune's breakdown; cache stays its own sheet
+
+- **Decision:** The gauge button is context-only: the used share of
+  the window, opening a sheet built from the server's experimental
+  context endpoints (`/api/experimental/session/{id}/context/usage`
+  and `/raw?includePrompt=true`, anomalyco/opencode#68429) — the
+  same data source as Rune's `plugins/context`. The sheet mirrors
+  that plugin: ring + used-of-total + session cache-hit header with
+  Raw/export actions, segmented rail with the auto-compact tick,
+  proportional category map, Added/Total/Cache temporal chart, and
+  Session / Setup & rules ledgers with drilldown rows; `Raw` opens
+  the full-screen modal (wire tape, slot-filtered rail, per-part
+  reader with tool input/output/error sections and copy). Estimates
+  reconcile against the measured prompt exactly as Rune's
+  `analyze.js` does (scale within tolerance/drift, suppress on
+  mismatch, unattributed residual). Prompt-cache facts are not
+  folded into the context button: the separate cache button (stage
+  countdown / hit rate, `composerPart="extras"`) and `/usage` keep
+  the D75 cache sheet — stats, stage countdown, split donut,
+  request history, and session totals — while `/context` opens the
+  context sheet. Supersedes D80's combined button/sheet.
+- **Why:** The combined button conflated two questions (“what fills
+  the window?” vs “is my prefix cached?”) and the old sheet could
+  not answer the first at all: per-category attribution, growth
+  over time, and raw parts exist only behind the context endpoints,
+  probed live at server 2.5.1 (buckets, steps, prompt parts, and raw
+  text all present). The cache sheet's facts remain the local
+  per-step accounting from D75, published for tern-opencode-usage
+  unchanged.
+- **Cost accepted:** the map is a proportional flex row rather than
+  Rune's squarified treemap (Tern has no absolute box layout for
+  tiles), and older servers without the endpoints get the upgrade
+  notice with retry, matching Rune.
+- **Verified:** wire tests for both endpoints and the single-message
+  fetch; unit tests for reconciliation (scale/mismatch), formatting,
+  sheet graphics, raw-part matching, and the `/usage` vs `/context`
+  split; headless Tern against a live session for button, sheet,
+  and Raw rendering.
+
+## D84. Hover dims siblings via stylesheet; pinning dims the chart
+
+- **Decision:** Tern delivers no hover events to programs (hover
+  is the frontend's), so hover highlighting is stylesheet-driven:
+  `:has(:hover)` rules in the program sheet dim every other bucket
+  row, map tile, and Added-chart bar the instant a category row,
+  drilldown item, tile, or bar is hovered (the aggregate small tile
+  is exempt), with `Title` tooltips showing what is being checked.
+  Chart bars are matched by their title prefix (`Shell · 2.2k`),
+  scoped to Added mode via a role on the chart. Clicking also pins
+  a category — tile, rail segment, chart bars, and ledger row keep
+  their color and the rest mute program-side. Foldable bucket rows
+  carry a `›`/`⌄` glyph before the label, and drilldown items sit
+  under a `↳` guide with aligned Show-more / View-all-in-Raw
+  footers. The ledger buckets are native collapsible bare cards
+  (head row = icon, label, meter, tokens, share), so fold/unfold
+  animates with Tern's card transition instead of snapping table
+  rows in and out. Amends D83.
+- **Why:** Rune dims on hover through its framework's hover
+  callbacks; Tern keeps hover frontend-side by design, and CSS
+  `:has()` is the frontend mechanism for the same effect — instant,
+  no program round-trip. The manifest sheet did not reach this
+  surface in harness runs, so the rules live in the program sheet
+  sent at open, which always applies.
+- **Verified:** unit tests (dimming/group logic, ledger tones and
+  fold glyphs, drilldown guide rows, hover-rule generation);
+  headless Tern — hovering the Shell row fades sibling rows/tiles
+  and all 40 non-Shell chart bars to 45% opacity (layout JSON)
+  while the 8 Shell bars stay full, and hovering a Shell bar dims
+  rows/tiles in return; clicking Shell pins tile, rail, chart
+  bars, and ledger row while the rest mute.
