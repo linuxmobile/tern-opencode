@@ -27,11 +27,14 @@ var surfaceCSS = `
 // the context sheet. Tern keeps hover frontend-side (programs get no
 // hover events), so the highlight is stylesheet-driven: :has(:hover)
 // on the overlay dims sibling ledger rows, map tiles, and Added-chart
-// bars, with no program round-trip. The dim carries a 150ms
-// transition-delay (hover intent: sweeping across items never dims,
-// resting on one does) while the base transition has none, so
-// leaving restores instantly. Chart bars carry their category in
-// the title ("Shell · 2.2k"), which the selectors match.
+// bars, with no program round-trip. The dim state's transition
+// carries a 250ms delay (hover intent: sweeping across items never
+// dims, resting on one does) while the base transition has none, so
+// leaving restores instantly. The bucket base selector carries
+// `.sf-card` so it outranks the kit's card transition (box-shadow
+// only), which otherwise leaves bucket opacity untransitioned and
+// the delay dead. Chart bars carry their category in the title
+// ("Shell · 2.2k"), which the selectors match.
 func ctxHoverCSS() string {
 	cats := []string{
 		"shell", "files", "reasoning", "chat", "agents", "codemode",
@@ -39,14 +42,14 @@ func ctxHoverCSS() string {
 		"agents_local", "agents_global", "baseline", "unattributed",
 	}
 	var b strings.Builder
-	b.WriteString("[data-role='topencode.context.bucket'], .sf-card[data-id*='ctx-tile-'], [data-role='topencode.context.added'] span.b { transition: opacity .18s ease, filter .18s ease; }\n")
+	b.WriteString(".sf-card[data-role='topencode.context.bucket'], .sf-card[data-id*='ctx-tile-'], [data-role='topencode.context.added'] span.b { transition: opacity .18s ease, filter .18s ease; }\n")
 	for _, c := range cats {
 		label := ctxMeta(c).Label
 		barHover := "[data-role='topencode.context.added'] span.b[title^='" + label + " ·']:hover"
 		has := ":has([data-id$='bucket-" + c + "']:hover, [data-id*='item-" + c + "-']:hover, [data-id$='ctx-tile-" + c + "']:hover, " + barHover + ")"
 		b.WriteString("[data-role='topencode.context']" + has + " [data-role='topencode.context.bucket']:not([data-id$='bucket-" + c + "']),\n")
-		b.WriteString("[data-role='topencode.context']" + has + " .sf-card[data-id*='ctx-tile-']:not([data-id$='ctx-tile-" + c + "']):not([data-id$='ctx-tile-__small']) { opacity: .45; filter: grayscale(1); transition-delay: .15s; }\n")
-		b.WriteString("[data-role='topencode.context']" + has + " [data-role='topencode.context.added'] span.b:not([title^='" + label + " ·']) { opacity: .45; filter: grayscale(1); transition-delay: .15s; }\n")
+		b.WriteString("[data-role='topencode.context']" + has + " .sf-card[data-id*='ctx-tile-']:not([data-id$='ctx-tile-" + c + "']):not([data-id$='ctx-tile-__small']) { opacity: .45; filter: grayscale(1); transition: opacity .18s ease .25s, filter .18s ease .25s; }\n")
+		b.WriteString("[data-role='topencode.context']" + has + " [data-role='topencode.context.added'] span.b:not([title^='" + label + " ·']) { opacity: .45; filter: grayscale(1); transition: opacity .18s ease .25s, filter .18s ease .25s; }\n")
 	}
 	return b.String()
 }

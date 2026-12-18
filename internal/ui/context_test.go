@@ -219,7 +219,8 @@ func TestCtxHoverCSSCoversChartBars(t *testing.T) {
 		"[data-role='topencode.context.added'] span.b",
 		"[data-id$='bucket-shell']:hover",
 		"filter: grayscale(1)",
-		"transition-delay: .15s",
+		"opacity .18s ease .25s",
+		".sf-card[data-role='topencode.context.bucket']",
 	} {
 		if !strings.Contains(css, want) {
 			t.Fatalf("hover css missing %q", want)
