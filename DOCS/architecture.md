@@ -146,7 +146,7 @@ intro art; a screen surface loses it), `Chat: true`,
 `Role: "topencode.chat"`, sans font, title `OpenCode · <dir>` until the
 session title lands by OSC 0 after open. Regions
 `main` (transcript) / `dock` (composer: editor + model/effort chips +
-shell menu + context button) / `layer` (pickers, questions, shell view).
+shell menu + cache and context buttons) / `layer` (pickers, questions, shell view).
 Running background shells show as a `N shells` composer menu whose
 rows open a live-output modal with Stop (D71); backgrounded shell tool
 cards draw as running with Shell output / Stop actions. Transcript nodes carry both

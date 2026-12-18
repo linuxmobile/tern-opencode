@@ -72,28 +72,10 @@ func countKind(el tern.Element, counts map[string]int) {
 			countKind(c, counts)
 		}
 	case ui.Card:
+		counts["card"]++
 		for _, c := range n.Children {
 			countKind(c, counts)
 		}
-	}
-}
-
-func TestUsageSheetHasGraphics(t *testing.T) {
-	app := testApp()
-	app.model.Model = "anthropic/claude-x"
-	app.model.ContextSize = 100_000
-	app.model.ContextUsed = 5_000
-	for i := 0; i < 3; i++ {
-		app.model.addStepTokens(stepUsage(100, 900, 10), int64(1000+i*1000))
-	}
-	app.openUsage("usage")
-	app.mu.Lock()
-	node := app.usageNodeLocked()
-	app.mu.Unlock()
-	counts := map[string]int{}
-	countKind(node, counts)
-	if counts["stats"] != 1 || counts["chart"] < 1 || counts["table"] < 1 || counts["meter"] < 1 {
-		t.Fatalf("sheet graphics = %v, want stats strip, donut chart, requests and session tables, context meters", counts)
 	}
 }
 
@@ -204,33 +186,37 @@ func TestCacheTTLSeconds(t *testing.T) {
 	}
 }
 
-func TestContextButtonCacheLabels(t *testing.T) {
+func TestCacheButtonLabels(t *testing.T) {
 	noData := &Model{Model: "anthropic/claude-x"}
-	if btn := contextButton(noData, handlers{}); btn != nil {
+	if btn := cacheButton(noData, handlers{}); btn != nil {
 		t.Fatalf("button without cache data = %T, want nil", btn)
 	}
 	now := timeNowMs()
 	warm := &Model{Model: "anthropic/claude-x", LastAtMs: now, LastRead: 900, LastInput: 100}
-	btn, ok := contextButton(warm, handlers{}).(ui.Button)
+	btn, ok := cacheButton(warm, handlers{}).(ui.Button)
 	if !ok {
-		t.Fatalf("button = %T, want ui.Button", contextButton(warm, handlers{}))
+		t.Fatalf("button = %T, want ui.Button", cacheButton(warm, handlers{}))
 	}
 	if !strings.Contains(btn.Text, "90.0%") || btn.Text == "⛁ cold" {
 		t.Fatalf("warm button = %q, want countdown + 90.0%%", btn.Text)
 	}
 	cold := &Model{Model: "anthropic/claude-x", LastAtMs: now - 301_000, LastRead: 900, LastInput: 100}
-	btn = contextButton(cold, handlers{}).(ui.Button)
+	btn = cacheButton(cold, handlers{}).(ui.Button)
 	if btn.Text != "⛁ cold" {
 		t.Fatalf("cold button = %q, want ⛁ cold", btn.Text)
 	}
 	unknown := &Model{Model: "openai/gpt-x", LastAtMs: now, LastRead: 900, LastInput: 100}
-	btn = contextButton(unknown, handlers{}).(ui.Button)
+	btn = cacheButton(unknown, handlers{}).(ui.Button)
 	if btn.Text != "⛁ 90.0%" {
 		t.Fatalf("unknown-ttl button = %q, want ⛁ 90.0%%", btn.Text)
 	}
+	// The context button stays pure: cache-only data never draws it.
+	if contextButton(warm, handlers{}) != nil {
+		t.Fatal("context button drew from cache-only data")
+	}
 }
 
-func TestUsageCommandOpensSheet(t *testing.T) {
+func TestUsageCommandOpensCacheSheet(t *testing.T) {
 	app := testApp()
 	app.model.Model = "anthropic/claude-x"
 	app.model.LastAtMs = timeNowMs()
@@ -239,21 +225,21 @@ func TestUsageCommandOpensSheet(t *testing.T) {
 	if err := app.runLocal("usage", ""); err != nil {
 		t.Fatal(err)
 	}
-	if !app.usageOpen {
-		t.Fatal("/usage did not open the sheet")
+	if !app.cacheOpen || app.contextOpen {
+		t.Fatal("/usage did not open the cache sheet alone")
 	}
 	if len(app.model.Entries) != before {
 		t.Fatalf("/usage added a transcript entry (%d -> %d), want floating sheet only", before, len(app.model.Entries))
 	}
 	app.mu.Lock()
-	node := app.usageNodeLocked()
+	node := app.cacheNodeLocked()
 	app.mu.Unlock()
 	ov, ok := node.(ui.Overlay)
-	if !ok || ov.Common.Key != "usage" {
-		t.Fatalf("usage node = %T key %q, want Overlay usage", node, ov.Common.Key)
+	if !ok || ov.Common.Key != "cache" {
+		t.Fatalf("cache node = %T key %q, want Overlay cache", node, ov.Common.Key)
 	}
 	if findElapsed(node) == nil {
-		t.Fatal("usage sheet has no Tern-clocked elapsed countdown")
+		t.Fatal("cache sheet has no Tern-clocked elapsed countdown")
 	}
 	if findElapsed(node).Age >= 0 {
 		t.Fatalf("elapsed age = %v, want negative countdown for a warm anthropic cache", findElapsed(node).Age)
@@ -264,18 +250,41 @@ func TestUsageCommandOpensSheet(t *testing.T) {
 	if ov.Common.OnAction["close"] == nil {
 		t.Fatal("overlay has no close handler for the outside action")
 	}
-	h := handlers{usage: node}
+	h := handlers{cache: node}
 	view := render(&app.model, nil, nil, nil, true, h, nil)
 	nodes, ok := view.Layer.(tern.Nodes)
 	if !ok || len(nodes) != 1 {
-		t.Fatalf("layer = %T, want one usage node", view.Layer)
+		t.Fatalf("layer = %T, want one cache node", view.Layer)
 	}
-	app.closeUsage()
+	app.closeCacheSheet()
 	app.mu.Lock()
-	closed := app.usageOpen
+	closed := app.cacheOpen
 	app.mu.Unlock()
 	if closed {
-		t.Fatal("closeUsage left the sheet open")
+		t.Fatal("closeCacheSheet left the sheet open")
+	}
+}
+
+func TestContextCommandOpensContextSheet(t *testing.T) {
+	app := testApp()
+	app.setSession("ses_1")
+	app.ctx.snap = snapshotFromUsage(fakeCtxUsage(), 0)
+	if err := app.runLocal("context", ""); err != nil {
+		t.Fatal(err)
+	}
+	if !app.contextOpen || app.cacheOpen {
+		t.Fatal("/context did not open the context sheet alone")
+	}
+	app.mu.Lock()
+	node := app.contextNodeLocked()
+	app.mu.Unlock()
+	ov, ok := node.(ui.Overlay)
+	if !ok || ov.Common.Key != "context" {
+		t.Fatalf("context node = %T key %q, want Overlay context", node, ov.Common.Key)
+	}
+	app.closeContextSheet()
+	if app.contextOpen {
+		t.Fatal("closeContextSheet left the sheet open")
 	}
 }
 

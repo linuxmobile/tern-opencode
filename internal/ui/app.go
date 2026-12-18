@@ -117,8 +117,10 @@ type App struct {
 
 	childSurface       *tern.Surface
 	detailToolID       string
-	usageOpen          bool
-	usageTitle         string
+	contextOpen        bool
+	cacheOpen          bool
+	rawOpen            bool
+	ctx                ctxState
 	cacheSig           string
 	childModel         Model
 	replay             *Model
@@ -358,8 +360,11 @@ func (a *App) renderLoop(ctx context.Context) {
 				focusEditor:   a.focusEditor,
 				toggleThought: a.toggleThought,
 				thoughtOpen:   a.thoughtOpen,
-				openUsage:     func() { a.openUsage("context") },
-				usage:         a.usageNodeLocked(),
+				openContext:   a.openContextSheet,
+				openCache:     a.openCacheSheet,
+				context:       a.contextNodeLocked(),
+				cache:         a.cacheNodeLocked(),
+				rawContext:    a.rawContextNodeLocked(),
 				detail:        a.detailNodeLocked(),
 				version:       a.opts.Version,
 				logoBlob:      a.logoBlob,
@@ -376,7 +381,7 @@ func (a *App) renderLoop(ctx context.Context) {
 			if changed {
 				a.lastTitle = title
 			}
-			modalOpen := qv != nil || pv != nil || mv != nil || a.viewingChild != "" || a.detailToolID != "" || a.usageOpen
+			modalOpen := qv != nil || pv != nil || mv != nil || a.viewingChild != "" || a.detailToolID != "" || a.contextOpen || a.cacheOpen || a.rawOpen
 			wantFocus := !modalOpen && a.focusPending
 			if wantFocus {
 				a.focusPending = false
@@ -1987,6 +1992,16 @@ func (a *App) closePopups() {
 		changed = true
 	}
 	a.plusOpen, a.modeOpen, a.shellsOpen = false, false, false
+	if a.rawOpen {
+		a.rawOpen = false
+		changed = true
+	} else if a.contextOpen {
+		a.contextOpen = false
+		changed = true
+	} else if a.cacheOpen {
+		a.cacheOpen = false
+		changed = true
+	}
 	a.mu.Unlock()
 	if changed {
 		a.render()
@@ -2277,11 +2292,25 @@ func (a *App) onKey(k tern.Key) error {
 	viewing := a.viewingChild != ""
 	detailing := a.detailToolID != "" || a.shellDetail != ""
 	toolDetail := a.detailToolID != ""
-	usageSheet := a.usageOpen
+	contextSheet := a.contextOpen
+	cacheSheet := a.cacheOpen
+	rawSheet := a.rawOpen
 	a.mu.Unlock()
-	if usageSheet && !detailing {
+	if rawSheet && !detailing {
 		if name == "escape" {
-			a.closeUsage()
+			a.closeContextRaw()
+		}
+		return nil
+	}
+	if contextSheet && !detailing {
+		if name == "escape" {
+			a.closeContextSheet()
+		}
+		return nil
+	}
+	if cacheSheet && !detailing {
+		if name == "escape" {
+			a.closeCacheSheet()
 		}
 		return nil
 	}
@@ -3098,6 +3127,19 @@ func (a *App) finishPrompt(notice string) {
 	a.render()
 	a.refreshBaseline()
 	go a.loadFiles()
+	a.mu.Lock()
+	ctxOpen, rawOpen := a.contextOpen, a.rawOpen
+	if rawOpen {
+		a.ctx.raw = nil
+		a.ctx.partCache = nil
+	}
+	a.mu.Unlock()
+	if ctxOpen {
+		a.refreshContext()
+	}
+	if rawOpen {
+		a.fetchContextRaw(sid)
+	}
 	a.pumpQueue(sid)
 }
 

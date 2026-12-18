@@ -126,8 +126,11 @@ type handlers struct {
 	focusEditor   func(id string)
 	thoughtOpen   map[string]bool
 	toggleThought func(key string)
-	openUsage     func()
-	usage         tern.Element
+	openContext   func()
+	openCache     func()
+	context       tern.Element
+	cache         tern.Element
+	rawContext    tern.Element
 	detail        tern.Element
 	version       string
 	logoBlob      string
@@ -1262,69 +1265,85 @@ func planHUD(m *Model) tern.Element {
 	return nil
 }
 
-// contextButton is the bar's context-usage button, next to send: the
-// used share of the window, or the prompt-cache glance while no window
-// is known. It opens the context sheet.
+// contextButton is the bar's context button, next to send: only the
+// used share of the window. It opens the Rune-style context sheet.
+// Prompt-cache facts live on the separate cache button.
 func contextButton(m *Model, h handlers) tern.Element {
-	if !(m.ContextSize > 0 && m.ContextUsed > 0) && m.LastAtMs <= 0 && m.CacheRead <= 0 && m.CacheWrite <= 0 {
+	if m.ContextSize <= 0 || m.ContextUsed <= 0 {
 		return nil
 	}
-	label := ""
-	title := ""
+	pct := (m.ContextUsed*100 + m.ContextSize/2) / m.ContextSize
 	var tone ui.Tone
-	if m.ContextSize > 0 && m.ContextUsed > 0 {
-		pct := (m.ContextUsed*100 + m.ContextSize/2) / m.ContextSize
-		label = fmt.Sprintf("%d%%", pct)
-		title = fmt.Sprintf("Context: %s of %s tokens · cache hit %s (session) — open context",
-			shortTokens(int64(m.ContextUsed)), shortTokens(int64(m.ContextSize)), pctText(m.sessionHitPct()))
-		switch frac := float64(m.ContextUsed) / float64(m.ContextSize); {
-		case frac >= 0.9:
-			tone = ui.ToneError
-		case frac >= 0.75:
-			tone = ui.ToneWarning
-		}
-	} else {
-		ttlSeconds := int64(cacheTTLSeconds(m.Model, os.Getenv("TOPENCODE_CACHE_TTL")))
-		stage, leftMs := cacheStage(m, ttlSeconds, timeNowMs())
-		last := cacheReq{Input: m.LastInput, Read: m.LastRead, Write: m.LastWrite}
-		hit := pctText(last.hitPct())
-		if m.LastAtMs <= 0 {
-			hit = pctText(m.sessionHitPct())
-		}
-		label = "⛁ " + hit
-		tone = ui.ToneMuted
-		switch stage {
-		case "warm":
-			label = "⛁ " + cacheClock(leftMs) + " · " + hit
-			tone = ui.ToneSuccess
-		case "expiring":
-			label = "⛁ " + cacheClock(leftMs) + " · " + hit
-			tone = ui.ToneWarning
-		case "cold":
-			label = "⛁ cold"
-			tone = ui.ToneError
-		case "compacted":
-			label = "⛁ compacted"
-			tone = ui.ToneAccent
-		}
-		title = fmt.Sprintf("Prompt cache: last request read %s · wrote %s · new %s · session hit %s — open context",
-			shortTokens(m.LastRead), shortTokens(m.LastWrite), shortTokens(m.LastInput), pctText(m.sessionHitPct()))
+	switch frac := float64(m.ContextUsed) / float64(m.ContextSize); {
+	case frac >= 0.9:
+		tone = ui.ToneError
+	case frac >= 0.75:
+		tone = ui.ToneWarning
 	}
 	return ui.Button{
 		Common: ui.Common{
 			Key:   "context",
 			Role:  "topencode.composer.context",
-			Title: title,
+			Title: fmt.Sprintf("Context: %s of %s tokens — open context", shortTokens(int64(m.ContextUsed)), shortTokens(int64(m.ContextSize))),
 			Tone:  tone,
 			Props: map[string]any{"composerPart": "usage"},
 			OnClick: func(*tern.Action) {
-				if h.openUsage != nil {
-					h.openUsage()
+				if h.openContext != nil {
+					h.openContext()
+				}
+			},
+		},
+		Text:    fmt.Sprintf("%d%%", pct),
+		Icon:    ui.IconGauge,
+		Variant: ui.ButtonQuiet,
+	}
+}
+
+// cacheButton is the bar's prompt-cache button, beside the context
+// button: stage countdown or hit rate. It opens the cache sheet.
+func cacheButton(m *Model, h handlers) tern.Element {
+	if m.LastAtMs <= 0 && m.CacheRead <= 0 && m.CacheWrite <= 0 {
+		return nil
+	}
+	ttlSeconds := int64(cacheTTLSeconds(m.Model, os.Getenv("TOPENCODE_CACHE_TTL")))
+	stage, leftMs := cacheStage(m, ttlSeconds, timeNowMs())
+	last := cacheReq{Input: m.LastInput, Read: m.LastRead, Write: m.LastWrite}
+	hit := pctText(last.hitPct())
+	if m.LastAtMs <= 0 {
+		hit = pctText(m.sessionHitPct())
+	}
+	label := "⛁ " + hit
+	tone := ui.ToneMuted
+	switch stage {
+	case "warm":
+		label = "⛁ " + cacheClock(leftMs) + " · " + hit
+		tone = ui.ToneSuccess
+	case "expiring":
+		label = "⛁ " + cacheClock(leftMs) + " · " + hit
+		tone = ui.ToneWarning
+	case "cold":
+		label = "⛁ cold"
+		tone = ui.ToneError
+	case "compacted":
+		label = "⛁ compacted"
+		tone = ui.ToneAccent
+	}
+	title := fmt.Sprintf("Prompt cache: last request read %s · wrote %s · new %s · session hit %s — open cache usage",
+		shortTokens(m.LastRead), shortTokens(m.LastWrite), shortTokens(m.LastInput), pctText(m.sessionHitPct()))
+	return ui.Button{
+		Common: ui.Common{
+			Key:   "cache-chip",
+			Role:  "topencode.composer.cache",
+			Title: title,
+			Tone:  tone,
+			Props: map[string]any{"composerPart": "extras"},
+			OnClick: func(*tern.Action) {
+				if h.openCache != nil {
+					h.openCache()
 				}
 			},
 		},
 		Text:    label,
-		Icon:    ui.IconGauge,
 		Variant: ui.ButtonQuiet,
 	}
 }
@@ -1378,8 +1397,8 @@ func modelButton(m *Model, h handlers) []tern.Element {
 }
 
 // barNode renders the composer control bar: + menu, model and
-// effort button, mode, then the context button and send button
-// pinned right.
+// effort button, mode, then the cache and context buttons and the
+// send button pinned right.
 func barNode(m *Model, h handlers, sendable bool) tern.Element {
 	children := []tern.Element{plusMenu(h)}
 	children = append(children, modelButton(m, h)...)
@@ -1389,6 +1408,9 @@ func barNode(m *Model, h handlers, sendable bool) tern.Element {
 	}
 	children = append(children, ui.Text{Common: ui.Common{Key: "bar-spacer", Grow: 1}})
 	children = append(children, ui.Spinner{Common: ui.Common{Role: "omp.composer.working", Hidden: !m.Working}})
+	if btn := cacheButton(m, h); btn != nil {
+		children = append(children, btn)
+	}
 	if btn := contextButton(m, h); btn != nil {
 		children = append(children, btn)
 	}
@@ -1788,13 +1810,18 @@ func render(m *Model, q *questionView, rv *resumeView, mv *modelPickerView, send
 		layer = resumePicker(rv, h)
 	case mv != nil:
 		layer = modelPickerPanel(mv, h)
-	case h.usage != nil:
-		layer = h.usage
+	case h.context != nil:
+		layer = h.context
+	case h.cache != nil:
+		layer = h.cache
 	default:
 		layer = completionPicker(m, h)
 	}
 	if h.detail != nil {
 		layer = h.detail
+	}
+	if h.rawContext != nil {
+		layer = h.rawContext
 	}
 	if h.trayOK {
 		if cards := trayCards(m); len(cards) > 0 {
