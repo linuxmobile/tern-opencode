@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/linuxmobile/tern-opencode/internal/acp"
+	"github.com/stencil-hq/tern-sdk/go/tern"
 	"github.com/stencil-hq/tern-sdk/go/tern/ui"
 )
 
@@ -114,6 +115,44 @@ func TestUpdateChildMetaSetsTool(t *testing.T) {
 	tool := findToolIn(&app.model, "c9")
 	if tool.ChildID != "ses_kid" || tool.ChildTitle != "Worker" {
 		t.Fatalf("tool = %+v", tool)
+	}
+}
+
+func TestRenderChildBackBarFloats(t *testing.T) {
+	m := &Model{Title: "Rename leftover brand files"}
+	m.AddUser("task prompt", nil)
+	view := renderChild(m, handlers{closeChild: func() {}})
+
+	main, ok := view.Main.(tern.Nodes)
+	if !ok || len(main) != 1 {
+		t.Fatalf("main = %T (%d nodes), want the transcript alone", view.Main, len(main))
+	}
+	layer, ok := view.Layer.(tern.Nodes)
+	if !ok || len(layer) != 1 {
+		t.Fatalf("layer = %T, want one floating bar", view.Layer)
+	}
+	ov, ok := layer[0].(ui.Overlay)
+	if !ok {
+		t.Fatalf("layer[0] = %T, want ui.Overlay", layer[0])
+	}
+	if ov.Modal {
+		t.Fatal("back bar overlay is modal")
+	}
+	anchor, _ := tern.Marshal(ov.Anchor)
+	if string(anchor) != `"top"` {
+		t.Fatalf("anchor = %s, want top", anchor)
+	}
+	bar, ok := ov.Children[0].(ui.Row)
+	if !ok || bar.Gap != ui.GapMD {
+		t.Fatalf("bar = %+v, want a gapped row", ov.Children[0])
+	}
+	btn, ok := bar.Children[0].(ui.Button)
+	if !ok || len(btn.Keys) != 1 || btn.Keys[0] != "esc" {
+		t.Fatalf("back button = %+v", bar.Children[0])
+	}
+	title, ok := bar.Children[1].(ui.Text)
+	if !ok || title.Text != "Rename leftover brand files" || title.Truncate != ui.TruncateEnd {
+		t.Fatalf("title = %+v", bar.Children[1])
 	}
 }
 

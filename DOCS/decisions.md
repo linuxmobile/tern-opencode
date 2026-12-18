@@ -1591,3 +1591,17 @@ superseded ones get a strike-through note pointing at the replacement.
   keycap (`ui.Kbd`, the tern-agy shape) — a button icon, `Keys`,
   or the ⏎ text glyph all draw the same bent arrow pointing
   right at bar size, correcting D80's icon choice.
+
+## D82. Subagent back bar floats in the layer
+
+- **Decision:** The drill-in's back bar (back button + title) is a
+  non-modal top-anchored `overlay` in the child surface's layer,
+  not the first row of `main`. The row carries a standard gap and
+  the title truncates with grow.
+- **Why:** As a `main` row the bar scrolled away with a long child
+  transcript, so going back meant scrolling to the top; the row
+  also had no gap between button and title. The layer floats
+  above the scrolling transcript (the documented overlay
+  placement), so the way back is always on screen.
+- **Verified:** unit test (layer holds one top-anchored non-modal
+  overlay with a gapped row; transcript alone in `main`).

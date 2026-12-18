@@ -775,11 +775,15 @@ func childDisplayTitle(m *Model) string {
 	return m.Title
 }
 
-// renderChild builds the drill-in view: back bar plus the child transcript.
+// renderChild builds the drill-in view: the child transcript with a
+// floating back bar anchored at the top of the layer, so it stays
+// reachable however far the transcript scrolls.
 func renderChild(m *Model, h handlers) tern.View {
 	h.foldPrompt = true
-	head := ui.Row{
+	bar := ui.Row{
 		Common: ui.Common{Key: "child-head", Role: "topencode.child.head"},
+		Align:  ui.AlignCenter,
+		Gap:    ui.GapMD,
 		Children: ui.Nodes(
 			ui.Button{
 				Common: ui.Common{
@@ -791,11 +795,23 @@ func renderChild(m *Model, h handlers) tern.View {
 				Text: "← Back to chat",
 				Keys: []string{"esc"},
 			},
-			ui.Text{Common: ui.Common{Role: "topencode.child.title"}, Text: childDisplayTitle(m)},
+			ui.Text{
+				Common:   ui.Common{Key: "child-title", Role: "topencode.child.title", Grow: 1},
+				Text:     childDisplayTitle(m),
+				Truncate: ui.TruncateEnd,
+			},
 		),
 	}
-	nodes := append([]tern.Element{head}, transcript(m, h)...)
-	return tern.View{Main: ui.Nodes(nodes...)}
+	overlay := ui.Overlay{
+		Common:   ui.Common{Key: "child-bar", Role: roleApp + ".child.bar"},
+		Anchor:   ui.AnchorTop,
+		Size:     ui.SizeMD,
+		Children: ui.Nodes(bar),
+	}
+	return tern.View{
+		Main:  ui.Nodes(transcript(m, h)...),
+		Layer: ui.Nodes(overlay),
+	}
 }
 
 func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handlers, ask, readonly bool) tern.Element {
