@@ -1832,65 +1832,6 @@ func render(m *Model, q *questionView, rv *resumeView, mv *modelPickerView, send
 	return view
 }
 
-// renderDraft is the keystroke frame path: when only the draft
-// (and possibly the completion picker's query) changed, send raw
-// ops for the editor (+picker) instead of a full reconciled
-// Render, whose compile remarshals the whole transcript.
-func (a *App) renderDraft() {
-	if a.tryTypingOps() {
-		return
-	}
-	a.render()
-}
-
-func (a *App) tryTypingOps() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.surface == nil || a.picker != nil || a.modelPicker != nil || a.usageOpen ||
-		a.frontQuestionLocked() != nil || a.plusOpen || a.modeOpen || a.shellsOpen {
-		return false
-	}
-	h := handlers{compDismiss: a.compDismiss, compSel: a.compSel}
-	_, _, shown := completionShown(&a.model, h)
-	if shown || a.compMounted {
-		// Completion frames go through full renders: the
-		// frontend editor corrupts under raw text ops while its
-		// buffer holds optimistic token chars (D39/D40).
-		return false
-	}
-	displayText, displayCursor := editorDisplay(&a.model, h)
-	ops := []tern.Op{}
-	if displayCursor != a.sentCursor16 {
-		ops = append(ops, tern.OpSet(composerFocusID, map[string]any{"cursor": displayCursor}))
-	}
-	textOps := 0
-	if displayText != a.sentDraft {
-		ops = append(ops, tern.OpText(composerFocusID, "replace", displayText))
-		textOps++
-	}
-	if len(ops) == 0 {
-		a.sentDraft = displayText
-		a.sentCursor16 = displayCursor
-		return true
-	}
-	if err := a.surface.Send(ops...); err != nil {
-		return false
-	}
-	a.sentDraft = displayText
-	a.sentCursor16 = displayCursor
-	if textOps > 0 {
-		a.fastDirty = true
-		// Raw text ops keep the frontend's typed-ahead draw alive and
-		// can be dropped while it lasts, so settle the editor with one
-		// coalesced full render once the burst stops.
-		if a.draftTimer != nil {
-			a.draftTimer.Stop()
-		}
-		a.draftTimer = time.AfterFunc(120*time.Millisecond, a.render)
-	}
-	return true
-}
-
 func usageNotice(res *acp.PromptResult) string {
 	if res == nil || res.Usage == nil {
 		return ""

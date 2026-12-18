@@ -96,19 +96,15 @@ func TestCtrlAndAltKeysEditWords(t *testing.T) {
 	}
 }
 
-func TestEditMismatchForcesResync(t *testing.T) {
+func TestEditMismatchKeepsDraft(t *testing.T) {
 	app := testApp()
 	app.model.SetDraft("abc")
 	if err := app.handle(&tern.Edit{ID: composerID, From: 0, To: 0, Text: "x", Cursor: 1, Len: 99}); err != nil {
 		t.Fatal(err)
 	}
 	app.mu.Lock()
-	dirty := app.fastDirty
 	draft := app.model.Draft
 	app.mu.Unlock()
-	if !dirty {
-		t.Fatal("fastDirty = false, want a forced resync of the editor text")
-	}
 	if draft != "abc" {
 		t.Fatalf("draft = %q, want the model text kept", draft)
 	}

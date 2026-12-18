@@ -1485,3 +1485,30 @@ superseded ones get a strike-through note pointing at the replacement.
   labels; headless serve with a deliberately slow app: the typed-ahead
   span stayed drawn past 7 s before, and is gone 1 s after the burst
   with the editor holding the full draft after.
+  > The raw-op debounce and resync in this decision are removed by D77.
+
+## D77. Composer input is reconciler-only; no raw editor ops
+
+- **Decision:** Every keystroke, native edit, and undo takes the one
+  full-render path (`App.render` → `Surface.Render`). The raw-op fast
+  path (`tryTypingOps`, `renderDraft`, the post-render text replace,
+  the debounce settle) is deleted, along with its sent-tree tracking.
+  Native `edit` events keep the documented contract: apply by splice
+  only when `len` matches the held text (the spliced display text
+  while completion shows), otherwise drop the edit and let the next
+  frame resync. Supersedes the op shapes in D38–D41, the resync in
+  D64, and the debounce in D76.
+- **Why:** Raw `text`/`set` ops move the frontend editor buffer past
+  the SDK reconciler's sent tree. The next full render then diffs
+  against a tree the frontend no longer holds: an append of the same
+  suffix the frontend already drew as typed-ahead text (protocol:
+  typed text draws at once and goes when a frame shows it), or a
+  replace under completion's held query range, corrupts or doubles
+  the drawn text — the recurring "keys duplicate in the composer"
+  reports, ours alone. omp, tern-agy, and the SDK chat example all
+  use the single reconciler path (full render per key, native edits
+  spliced by `len`). The performance reason for the fast path is
+  gone: the frozen transcript (D53) brings a steady full render to
+  ~20 ms, and `renderLoop` coalesces bursts.
+- **Verified:** `go test ./...` and `go vet ./...` pass; the stale-len
+  edit case keeps the model draft (unit test).

@@ -632,7 +632,7 @@ func (a *App) pasteClipboard() {
 		a.pushUndoLocked()
 		a.model.Insert(text)
 		a.mu.Unlock()
-		a.renderDraft()
+		a.render()
 		return
 	}
 	a.stageClipboardImage()

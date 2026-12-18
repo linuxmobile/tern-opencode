@@ -147,12 +147,6 @@ type App struct {
 	turnSeq            int
 	pumping            bool
 	loadMu             sync.Mutex
-	compMounted        bool
-	compKind           string
-	sentDraft          string
-	sentCursor16       int
-	fastDirty          bool
-	draftTimer         *time.Timer
 	thoughtOpen        map[string]bool
 	lastTitle          string
 	logoBlob           string
@@ -370,7 +364,6 @@ func (a *App) renderLoop(ctx context.Context) {
 				version:       a.opts.Version,
 				logoBlob:      a.logoBlob,
 			}
-			sentDraft, sentCursor16 := editorDisplay(&a.model, h)
 			view := render(&a.model, qv, pv, mv, a.sendable && qv == nil && pv == nil && mv == nil, h, pending)
 			var childView tern.View
 			childSF := a.childSurface
@@ -397,36 +390,6 @@ func (a *App) renderLoop(ctx context.Context) {
 			if err := surface.Render(view); err != nil {
 				debugf("render: %v", err)
 			}
-			a.mu.Lock()
-			// Fast-path text ops move the frontend buffer past
-			// the SDK's sent tree, and a parted edit leaves it
-			// somewhere else entirely. The render above may emit
-			// nothing (submit-clear) or append the same text
-			// again, so always end with one authoritative
-			// replace of the draft as it stands now.
-			curText, curCursor := editorDisplay(&a.model, h)
-			_, _, compShown := completionShown(&a.model, h)
-			if (a.fastDirty || curText != sentDraft) && !compShown && !a.compMounted {
-				_ = surface.Send(
-					tern.OpText(composerFocusID, "replace", curText),
-					tern.OpSet(composerFocusID, map[string]any{"cursor": curCursor}),
-				)
-			}
-			a.fastDirty = false
-			if curText == sentDraft {
-				a.sentDraft, a.sentCursor16 = sentDraft, sentCursor16
-			} else {
-				a.sentDraft, a.sentCursor16 = curText, curCursor
-			}
-			a.compMounted = false
-			a.compKind = ""
-			if qv == nil && pv == nil && mv == nil && completionPicker(&a.model, h) != nil {
-				a.compMounted = true
-				if c, ok := activeCompletion(&a.model); ok {
-					a.compKind = c.kind
-				}
-			}
-			a.mu.Unlock()
 			if mv != nil && !mv.selReady {
 				mv.selReady = true
 				a.render()
@@ -1590,7 +1553,7 @@ func (a *App) insertText(s string) {
 	a.pushUndoLocked()
 	a.model.Insert(s)
 	a.mu.Unlock()
-	a.renderDraft()
+	a.render()
 }
 
 func (a *App) applyConfig(opts []acp.ConfigOption) {
@@ -2071,7 +2034,7 @@ func (a *App) handle(input tern.Input) error {
 		a.mu.Unlock()
 		return a.submit()
 	case *tern.Edit:
-		resync := false
+		debugf("edit: id=%q from=%d to=%d text=%q len=%d", ev.ID, ev.From, ev.To, ev.Text, ev.Len)
 		a.mu.Lock()
 		if pq := a.frontQuestionLocked(); pq != nil && strings.HasSuffix(ev.ID, ".other") {
 			key := otherItemID(pq.items, ev.ID)
@@ -2120,23 +2083,10 @@ func (a *App) handle(input tern.Input) error {
 					cursor += hidden
 				}
 				a.model.Cursor = runeIndexAtUTF16(next, cursor)
-			} else {
-				resync = true
 			}
-		} else {
-			// The frontend edited text we no longer hold: its buffer
-			// and ours have parted, so take the model's text back.
-			resync = true
-		}
-		if resync {
-			a.fastDirty = true
 		}
 		a.mu.Unlock()
-		if resync {
-			a.render()
-		} else {
-			a.renderDraft()
-		}
+		a.render()
 	case *tern.Undo:
 		a.mu.Lock()
 		if pq := a.frontQuestionLocked(); pq != nil && strings.HasSuffix(ev.ID, ".other") {
@@ -2152,7 +2102,7 @@ func (a *App) handle(input tern.Input) error {
 			a.model.Cursor = clamp(prev.cursor, 0, len(a.model.Runes()))
 		}
 		a.mu.Unlock()
-		a.renderDraft()
+		a.render()
 	case *tern.Focus:
 		debugf("focus: %q", ev.ID)
 		if ev.ID == composerID || strings.HasSuffix(ev.ID, "."+composerID) {
@@ -2531,7 +2481,7 @@ func (a *App) onKey(k tern.Key) error {
 			a.pushUndoLocked()
 			a.model.Insert("\n")
 			a.mu.Unlock()
-			a.renderDraft()
+			a.render()
 			return nil
 		case "enter":
 			return a.queueSubmit()
@@ -2581,7 +2531,7 @@ func (a *App) onKey(k tern.Key) error {
 			a.pushUndoLocked()
 			a.model.Insert("\n")
 			a.mu.Unlock()
-			a.renderDraft()
+			a.render()
 			return nil
 		}
 		return a.submit()
@@ -2590,14 +2540,14 @@ func (a *App) onKey(k tern.Key) error {
 		a.pushUndoLocked()
 		a.model.Backspace()
 		a.mu.Unlock()
-		a.renderDraft()
+		a.render()
 		return nil
 	case "delete":
 		a.mu.Lock()
 		a.pushUndoLocked()
 		a.model.DeleteForward()
 		a.mu.Unlock()
-		a.renderDraft()
+		a.render()
 		return nil
 	case "up":
 		a.historyStep(-1)
@@ -2609,25 +2559,25 @@ func (a *App) onKey(k tern.Key) error {
 		a.mu.Lock()
 		a.model.Move(-1)
 		a.mu.Unlock()
-		a.renderDraft()
+		a.render()
 		return nil
 	case "right":
 		a.mu.Lock()
 		a.model.Move(1)
 		a.mu.Unlock()
-		a.renderDraft()
+		a.render()
 		return nil
 	case "home":
 		a.mu.Lock()
 		a.model.Cursor = 0
 		a.mu.Unlock()
-		a.renderDraft()
+		a.render()
 		return nil
 	case "end":
 		a.mu.Lock()
 		a.model.Move(len(a.model.Runes()))
 		a.mu.Unlock()
-		a.renderDraft()
+		a.render()
 		return nil
 	case "tab":
 		a.cycleMode()
@@ -2639,7 +2589,7 @@ func (a *App) onKey(k tern.Key) error {
 		a.pushUndoLocked()
 		a.model.Insert(text)
 		a.mu.Unlock()
-		a.renderDraft()
+		a.render()
 	}
 	return nil
 }
@@ -2650,7 +2600,7 @@ func (a *App) editDraft(f func(m *Model)) {
 	a.pushUndoLocked()
 	f(&a.model)
 	a.mu.Unlock()
-	a.renderDraft()
+	a.render()
 }
 
 // turnGen is the generation of the prompt now running.

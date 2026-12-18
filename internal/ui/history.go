@@ -126,5 +126,5 @@ func (a *App) historyStep(dir int) {
 		a.model.SetDraft(list[idx])
 	}
 	a.mu.Unlock()
-	a.renderDraft()
+	a.render()
 }
