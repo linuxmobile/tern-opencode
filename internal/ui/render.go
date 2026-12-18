@@ -1591,7 +1591,11 @@ func preferredSelected(mv *modelPickerView, filtered []modelOption) string {
 // style picker with scope rail (providers), grouped rows
 // (Favorites, Recent, providers), fact columns, current check,
 // and a preview line under the list. Native widget selection and
-// scrolling; no anchoring involved.
+// scrolling; no anchoring involved. A click applies the model at
+// once: Tern sends select for a click and activate only for a
+// second click on the selected row, so activate alone would need
+// two clicks. Keyboard arrows bypass select (modelMove), so Enter
+// still applies the effort chosen with the arrows.
 func modelPickerPanel(mv *modelPickerView, h handlers) tern.Element {
 	filtered := filteredModels(mv)
 	var items []ui.PickerItem
@@ -1706,6 +1710,13 @@ func modelPickerPanel(mv *modelPickerView, h handlers) tern.Element {
 			Role:  "topencode.model.picker",
 			Props: props,
 			OnSelect: func(ev *tern.Select) {
+				if mv.item(ev.Item) != nil && h.modelPick != nil {
+					if ev.Item != effectiveModelSelected(mv, filtered) && h.modelSelect != nil {
+						h.modelSelect(ev.Item)
+					}
+					h.modelPick(ev.Item)
+					return
+				}
 				h.modelSelect(ev.Item)
 			},
 			OnActivate: func(ev *tern.Activate) {
@@ -1737,7 +1748,7 @@ func modelPickerPanel(mv *modelPickerView, h handlers) tern.Element {
 			previewLine,
 			ui.Text{
 				Common: ui.Common{Key: "model-panel-hints"},
-				Spans:  []ui.Span{{T: "\u2191\u2193 navigate \u00b7 \u2190\u2192 thinking \u00b7 Ctrl+F favorite \u00b7 \u21b5 done", S: "dim"}},
+				Spans:  []ui.Span{{T: "\u2191\u2193 navigate \u00b7 \u2190\u2192 thinking \u00b7 click/\u23ce pick \u00b7 Ctrl+F favorite", S: "dim"}},
 				Wrap:   ui.WrapNone,
 			},
 		),

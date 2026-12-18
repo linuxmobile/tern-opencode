@@ -163,6 +163,41 @@ func TestModelPanelSectionsAndEffortChips(t *testing.T) {
 	}
 }
 
+func TestModelPanelClickPicksInOneClick(t *testing.T) {
+	app := pickerFixtureApp()
+	app.openModelPicker()
+	if app.modelPicker == nil {
+		t.Fatal("panel did not open")
+	}
+	app.modelPicker.selReady = true
+	h := handlers{modelSelect: app.modelSelect, modelPick: app.modelActivate}
+	pk := panelPicker(t, app.modelPicker, h)
+	if pk.PickerCommon.OnSelect == nil {
+		t.Fatal("panel has no OnSelect")
+	}
+	// A scope select only filters; the panel stays open.
+	pk.PickerCommon.OnSelect(&tern.Select{Item: "openrouter"})
+	app.mu.Lock()
+	scope, open := app.modelPicker.scope, app.modelPicker != nil
+	app.mu.Unlock()
+	if !open || scope != "openrouter" {
+		t.Fatalf("scope select: open=%v scope=%q, want filtered panel", open, scope)
+	}
+	app.modelSelect("all")
+	pk = panelPicker(t, app.modelPicker, h)
+	// One click on another model applies it and closes the panel.
+	pk.PickerCommon.OnSelect(&tern.Select{Item: "openrouter/openai/gpt-x"})
+	app.mu.Lock()
+	model, pickerOpen := app.model.Model, app.modelPicker
+	app.mu.Unlock()
+	if pickerOpen != nil {
+		t.Fatal("one click must close the panel")
+	}
+	if model != "openrouter/openai/gpt-x" {
+		t.Fatalf("model after one click = %q, want picked model", model)
+	}
+}
+
 func TestModelPanelLayerPrecedence(t *testing.T) {
 	app := pickerFixtureApp()
 	app.openModelPicker()

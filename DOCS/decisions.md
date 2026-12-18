@@ -1678,3 +1678,21 @@ superseded ones get a strike-through note pointing at the replacement.
   while the 8 Shell bars stay full, and hovering a Shell bar dims
   rows/tiles in return; clicking Shell pins tile, rail, chart
   bars, and ledger row while the rest mute.
+
+## D85. Model picker applies on the first click
+
+- **Decision:** The picker's `select` event applies a model row at
+  once (select, then activate). Tern sends `select` for a click and
+  `activate` only for a second click on the selected row or a
+  double-click, so activate alone made picking take two clicks.
+  Keyboard arrows never arrive as `select` (they move via
+  `modelMove`), so Enter still applies the effort chosen with
+  ←/→; clicking the already-selected row keeps that effort instead
+  of resetting it to the model's default.
+- **Why:** Picking a model is a one-gesture choice; the two-click
+  dance read as sluggish even though each step was the widget's
+  documented event split.
+- **Verified:** unit test (one `OnSelect` on another model applies
+  it and closes; a scope select only filters); headless Tern — one
+  click on a non-selected row logged `select` + `close` and
+  dismissed the sheet.
