@@ -1528,3 +1528,19 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Verified:** unit tests (child-session `shell.created` and
   `session.shell.started` ignored and no chip; a tool-referenced
   shell stays tracked).
+
+## D79. Subagents are named by task and agent type, never session id
+
+- **Decision:** Subagent tools capture the input's agent type
+  (`Tool.Agent`, from `agent`/`subagent_type`). Every surface that
+  names a subagent — tool head verb, tray card name and doing-line,
+  drill-in title — uses description, then agent type, then a human
+  title, and never a raw `ses_…` id (a title equal to the child id
+  is discarded; tray doing-lines skip lines carrying a session id).
+  The assistant's own prose is upstream text and is not rewritten.
+- **Why:** Subagents surfaced identified by session id in the tray,
+  tool heads, and drill-in titles whenever no human title arrived
+  (service ingest never sets one), while the id is in every record
+  as the one string that must never become a display name.
+- **Verified:** unit tests (name fallback order never yields the
+  id; `agent`/`description` inputs land on the tool and its head).

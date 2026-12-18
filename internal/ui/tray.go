@@ -53,18 +53,9 @@ func trayCards(m *Model) []trayCard {
 		if ref == "" {
 			ref = t.ID
 		}
-		name := t.ChildTitle
-		if name == "" {
-			name = t.Title
-		}
-		if name == "" {
-			name = t.Intent
-		}
-		if name == "" {
-			name = t.Name
-		}
+		name := subagentName(t)
 		line := toolOutputLine(t.Output)
-		if line == "" {
+		if line == "" && !isSessionIDName(t.Title) {
 			line = t.Title
 		}
 		line = truncateRunes(line, 80)
@@ -95,7 +86,7 @@ func toolOutputLine(s string) string {
 	lines := strings.Split(s, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := strings.TrimSpace(lines[i])
-		if line == "" || isBackgroundNotice(line) {
+		if line == "" || isBackgroundNotice(line) || strings.Contains(line, "ses_") {
 			continue
 		}
 		return line

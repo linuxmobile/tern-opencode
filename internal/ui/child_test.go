@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/linuxmobile/tern-opencode/internal/acp"
+	"github.com/stencil-hq/tern-sdk/go/tern/ui"
 )
 
 func TestApplyToolChildFromRawOutput(t *testing.T) {
@@ -14,6 +15,44 @@ func TestApplyToolChildFromRawOutput(t *testing.T) {
 	tool := findToolIn(m, "c1")
 	if tool == nil || tool.ChildID != "ses_child1" {
 		t.Fatalf("tool = %+v", tool)
+	}
+}
+
+func TestSubagentNameNeverSessionID(t *testing.T) {
+	for _, tc := range []struct {
+		tool *Tool
+		want string
+	}{
+		{&Tool{Name: "task", ChildID: "ses_kid", Intent: "Audit render", Agent: "explore"}, "Audit render"},
+		{&Tool{Name: "task", ChildID: "ses_kid", Agent: "explore"}, "explore"},
+		{&Tool{Name: "subagent", ChildID: "ses_kid", ChildTitle: "Haiku"}, "Haiku"},
+		{&Tool{Name: "subagent", ChildID: "ses_kid", Title: "ses_kid"}, "subagent"},
+		{&Tool{Name: "task", ChildID: "ses_kid"}, "task"},
+	} {
+		if got := subagentName(tc.tool); got != tc.want {
+			t.Errorf("subagentName(%+v) = %q, want %q", tc.tool, got, tc.want)
+		}
+	}
+}
+
+func TestSubagentToolCapturesAgentAndHead(t *testing.T) {
+	m := &Model{Dir: "/ws"}
+	rawInput, _ := json.Marshal(map[string]any{"agent": "explore", "description": "Audit app/render", "prompt": "audit"})
+	m.ApplyTool(acp.UpdateBody{Kind: "tool_call", ToolCallID: "c1", Name: "subagent", Status: "in_progress", Title: "ses_kid", RawInput: rawInput})
+	tool := findToolIn(m, "c1")
+	if tool == nil || tool.Agent != "explore" || tool.Intent != "Audit app/render" {
+		t.Fatalf("tool = %+v", tool)
+	}
+	el := toolElement(tool, handlers{}, true)
+	head, ok := el.(ui.Tool)
+	if !ok {
+		t.Fatalf("element = %T, want ui.Tool", el)
+	}
+	if got := head.Title.String(); got != "explore" {
+		t.Fatalf("head title = %q, want agent type, never the session id", got)
+	}
+	if got := head.Target.String(); got != "Audit app/render" {
+		t.Fatalf("head target = %q, want the description", got)
 	}
 }
 

@@ -26,6 +26,29 @@ func isSubagentTool(t *Tool) bool {
 	return strings.Contains(strings.ToLower(t.Name), "subagent")
 }
 
+// isSessionIDName reports whether s is a raw session id, which
+// identifies a subagent to the machine but names nothing to a reader.
+func isSessionIDName(s string) bool {
+	return strings.HasPrefix(s, "ses_")
+}
+
+// subagentName is a subagent tool's display name: what it was asked to
+// do, else its agent type, else a human title — never a session id.
+func subagentName(t *Tool) string {
+	if t == nil {
+		return "Subagent"
+	}
+	for _, s := range []string{t.Intent, t.Agent, t.ChildTitle, t.Title} {
+		if s != "" && !isSessionIDName(s) && s != t.ChildID {
+			return s
+		}
+	}
+	if t.Name != "" {
+		return t.Name
+	}
+	return "Subagent"
+}
+
 // maybeResolveChild starts a background lookup for a finished subagent
 // tool whose session id did not arrive with its updates.
 func (a *App) maybeResolveChild(toolID string) {
@@ -108,13 +131,7 @@ func (a *App) openChild(toolID string) {
 		return
 	}
 	childID := tool.ChildID
-	title := tool.ChildTitle
-	if title == "" {
-		title = tool.Title
-	}
-	if title == "" {
-		title = tool.Name
-	}
+	title := subagentName(tool)
 	if a.viewingChild == childID || a.sess == nil {
 		a.mu.Unlock()
 		if a.sess == nil {
@@ -125,6 +142,7 @@ func (a *App) openChild(toolID string) {
 	old := a.childSurface
 	a.viewingChild = childID
 	a.childModel = Model{}
+	a.childModel.Title = title
 	a.childModel.AddNotice("Loading subagent session…")
 	a.mu.Unlock()
 
@@ -200,6 +218,9 @@ func (a *App) loadChildSvc(id string) {
 	tmp.FinishStreaming()
 	a.mu.Lock()
 	if a.viewingChild == id {
+		if title := a.childModel.Title; (tmp.Title == "" || isSessionIDName(tmp.Title)) && title != "" {
+			tmp.Title = title
+		}
 		a.childModel = *tmp
 	}
 	a.mu.Unlock()

@@ -62,6 +62,7 @@ type Tool struct {
 	Approved     string
 	ChildID      string
 	ChildTitle   string
+	Agent        string
 	ChildRunning bool
 	ShellID      string
 	ShellPID     int
@@ -306,7 +307,7 @@ func sameEntry(a, b Entry) bool {
 	if a.Tool != nil {
 		x, y := a.Tool, b.Tool
 		if x.ID != y.ID || x.Title != y.Title || x.Status != y.Status || x.Output != y.Output ||
-			x.Diff != y.Diff || x.ChildID != y.ChildID || x.Approved != y.Approved || x.Awaiting != y.Awaiting {
+			x.Diff != y.Diff || x.ChildID != y.ChildID || x.Agent != y.Agent || x.Approved != y.Approved || x.Awaiting != y.Awaiting {
 			return false
 		}
 	}
@@ -641,6 +642,11 @@ func (tool *Tool) deriveTarget(m *Model, b acp.UpdateBody) []planItem {
 	}
 	if desc := str("description"); desc != "" {
 		tool.Intent = desc
+	}
+	if isSubagentTool(tool) {
+		if ag := str("agent", "subagent_type", "subagentType"); ag != "" {
+			tool.Agent = ag
+		}
 	}
 	if c := str("content"); c != "" && strings.EqualFold(tool.Name, "write") {
 		tool.InputContent = c

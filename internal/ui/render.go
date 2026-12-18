@@ -463,6 +463,12 @@ func toolElement(t *Tool, h handlers, collapsed bool) tern.Element {
 		})
 	}
 	title := t.Title
+	if isSessionIDName(title) || (t.ChildID != "" && title == t.ChildID) {
+		title = ""
+	}
+	if isSubagentTool(t) && t.Agent != "" && !isSessionIDName(t.Agent) {
+		title = t.Agent
+	}
 	if title == "" {
 		title = t.Name
 	}
@@ -760,6 +766,15 @@ func frozenTranscript(m *Model, h handlers) []tern.Element {
 	return frozen
 }
 
+// childDisplayTitle is the drill-in head title: the child's human
+// title, never its raw session id.
+func childDisplayTitle(m *Model) string {
+	if m.Title == "" || isSessionIDName(m.Title) {
+		return "Subagent"
+	}
+	return m.Title
+}
+
 // renderChild builds the drill-in view: back bar plus the child transcript.
 func renderChild(m *Model, h handlers) tern.View {
 	h.foldPrompt = true
@@ -776,7 +791,7 @@ func renderChild(m *Model, h handlers) tern.View {
 				Text: "← Back to chat",
 				Keys: []string{"esc"},
 			},
-			ui.Text{Common: ui.Common{Role: "topencode.child.title"}, Text: m.Title},
+			ui.Text{Common: ui.Common{Role: "topencode.child.title"}, Text: childDisplayTitle(m)},
 		),
 	}
 	nodes := append([]tern.Element{head}, transcript(m, h)...)
