@@ -311,11 +311,11 @@ func TestBarOrderSendAtRightNoUsageText(t *testing.T) {
 			keys = append(keys, c.Key)
 		case ui.Text:
 			if c.Key == "bar-usage" {
-				t.Fatalf("bar must not duplicate the meter above the editor: %v", c.Spans)
+				t.Fatalf("bar must not carry usage text: %v", c.Spans)
 			}
 		}
 	}
-	want := "bar-plus,omp.composer.model,omp.composer.mode,bar-send"
+	want := "bar-plus,omp.composer.model,omp.composer.mode,context,bar-send"
 	if strings.Join(keys, ",") != want {
 		t.Fatalf("bar order = %v, want %s", keys, want)
 	}

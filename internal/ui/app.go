@@ -358,7 +358,7 @@ func (a *App) renderLoop(ctx context.Context) {
 				focusEditor:   a.focusEditor,
 				toggleThought: a.toggleThought,
 				thoughtOpen:   a.thoughtOpen,
-				openUsage:     func() { a.openUsage("usage") },
+				openUsage:     func() { a.openUsage("context") },
 				usage:         a.usageNodeLocked(),
 				detail:        a.detailNodeLocked(),
 				version:       a.opts.Version,

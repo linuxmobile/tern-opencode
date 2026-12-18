@@ -53,6 +53,8 @@ func countKind(el tern.Element, counts map[string]int) {
 		counts["chart"]++
 	case ui.Table:
 		counts["table"]++
+	case ui.Meter:
+		counts["meter"]++
 	case ui.Overlay:
 		for _, c := range n.Children {
 			countKind(c, counts)
@@ -79,6 +81,8 @@ func countKind(el tern.Element, counts map[string]int) {
 func TestUsageSheetHasGraphics(t *testing.T) {
 	app := testApp()
 	app.model.Model = "anthropic/claude-x"
+	app.model.ContextSize = 100_000
+	app.model.ContextUsed = 5_000
 	for i := 0; i < 3; i++ {
 		app.model.addStepTokens(stepUsage(100, 900, 10), int64(1000+i*1000))
 	}
@@ -88,8 +92,8 @@ func TestUsageSheetHasGraphics(t *testing.T) {
 	app.mu.Unlock()
 	counts := map[string]int{}
 	countKind(node, counts)
-	if counts["stats"] != 1 || counts["chart"] < 1 || counts["table"] != 1 {
-		t.Fatalf("sheet graphics = %v, want stats strip, donut chart, requests table", counts)
+	if counts["stats"] != 1 || counts["chart"] < 1 || counts["table"] < 1 || counts["meter"] < 1 {
+		t.Fatalf("sheet graphics = %v, want stats strip, donut chart, requests and session tables, context meters", counts)
 	}
 }
 
@@ -200,29 +204,29 @@ func TestCacheTTLSeconds(t *testing.T) {
 	}
 }
 
-func TestCacheChipLabels(t *testing.T) {
+func TestContextButtonCacheLabels(t *testing.T) {
 	noData := &Model{Model: "anthropic/claude-x"}
-	if chip := cacheChip(noData, handlers{}); chip != nil {
-		t.Fatalf("chip without cache data = %T, want nil", chip)
+	if btn := contextButton(noData, handlers{}); btn != nil {
+		t.Fatalf("button without cache data = %T, want nil", btn)
 	}
 	now := timeNowMs()
 	warm := &Model{Model: "anthropic/claude-x", LastAtMs: now, LastRead: 900, LastInput: 100}
-	badge, ok := cacheChip(warm, handlers{}).(ui.Badge)
+	btn, ok := contextButton(warm, handlers{}).(ui.Button)
 	if !ok {
-		t.Fatalf("chip = %T, want ui.Badge", cacheChip(warm, handlers{}))
+		t.Fatalf("button = %T, want ui.Button", contextButton(warm, handlers{}))
 	}
-	if !strings.Contains(badge.Text, "90.0%") || badge.Text == "⛁ cold" {
-		t.Fatalf("warm chip = %q, want countdown + 90.0%%", badge.Text)
+	if !strings.Contains(btn.Text, "90.0%") || btn.Text == "⛁ cold" {
+		t.Fatalf("warm button = %q, want countdown + 90.0%%", btn.Text)
 	}
 	cold := &Model{Model: "anthropic/claude-x", LastAtMs: now - 301_000, LastRead: 900, LastInput: 100}
-	badge = cacheChip(cold, handlers{}).(ui.Badge)
-	if badge.Text != "⛁ cold" {
-		t.Fatalf("cold chip = %q, want ⛁ cold", badge.Text)
+	btn = contextButton(cold, handlers{}).(ui.Button)
+	if btn.Text != "⛁ cold" {
+		t.Fatalf("cold button = %q, want ⛁ cold", btn.Text)
 	}
 	unknown := &Model{Model: "openai/gpt-x", LastAtMs: now, LastRead: 900, LastInput: 100}
-	badge = cacheChip(unknown, handlers{}).(ui.Badge)
-	if badge.Text != "⛁ 90.0%" {
-		t.Fatalf("unknown-ttl chip = %q, want ⛁ 90.0%%", badge.Text)
+	btn = contextButton(unknown, handlers{}).(ui.Button)
+	if btn.Text != "⛁ 90.0%" {
+		t.Fatalf("unknown-ttl button = %q, want ⛁ 90.0%%", btn.Text)
 	}
 }
 

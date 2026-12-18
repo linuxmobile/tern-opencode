@@ -167,7 +167,7 @@ func TestSendBarButton(t *testing.T) {
 	}
 
 	empty := sendBarButton(&Model{}, true, h)
-	if empty.Icon != ui.IconArrowUp || empty.Disabled.IsZero() {
+	if empty.Icon != ui.IconCornerDownRight || empty.Disabled.IsZero() {
 		t.Fatalf("empty button = %+v", empty)
 	}
 	ready := sendBarButton(&Model{Draft: "hi"}, true, h)

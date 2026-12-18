@@ -1544,3 +1544,28 @@ superseded ones get a strike-through note pointing at the replacement.
   as the one string that must never become a display name.
 - **Verified:** unit tests (name fallback order never yields the
   id; `agent`/`description` inputs land on the tool and its head).
+
+## D80. Context lives in a bar button; the sheet leads with the window
+
+- **Decision:** The meter row above the editor is gone. The bar
+  carries a quiet gauge button (`composerPart="usage"`, so Tern's
+  responsive folding owns its narrow-pane life) showing the used
+  share of the window — the prompt-cache glance (stage countdown,
+  hit rate) while no window is known — opening the context sheet.
+  The sheet leads with the window: ring meter, used-of-total line
+  with the session cache hit, free space, and the last request's
+  prompt split as stacked parts of the window; then the existing
+  cache stats, stage countdown, split donut and request table; the
+  session block becomes a table (rows scaled to the largest, share
+  of session tokens) with mode/effort/cost/session as one muted
+  meta line. The send button's arrow-up becomes Tern's return
+  glyph (`corner-down-right`, ⏎). Supersedes the meter placement
+  in D63/D75 (facts and sheet unchanged).
+- **Why:** The meter line cost a row above every draft for one
+  number, and its chip duplicated the sheet's first fact. A button
+  in the bar is where omp-scale composers keep usage, and the
+  sheet's old key/value block buried the window share under
+  session trivia.
+- **Verified:** unit tests (button label/title/tone and nil cases,
+  bar order with the button beside send, sheet graphics counts,
+  return glyph on the send button).

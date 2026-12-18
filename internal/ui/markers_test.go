@@ -289,9 +289,8 @@ func TestComposerPartMarkers(t *testing.T) {
 	if parts["omp.composer.mode"] != "extras" {
 		t.Fatalf("mode part = %v, want extras (foldable at narrow widths)", parts["omp.composer.mode"])
 	}
-	meter := contextMeter(m).(ui.Meter)
-	if meter.Props["composerPart"] != "usage" {
-		t.Fatalf("meter props = %v", meter.Props)
+	if parts["context"] != "usage" {
+		t.Fatalf("bar parts = %v, want context button marked usage", parts)
 	}
 	staged := composerNode(m, true, []stagedAttachment{{Name: "a.png", Mime: "image/png", Data: []byte("x")}}, h, false, false).(ui.Col)
 	row := staged.Children[0].(ui.Row)
@@ -304,19 +303,22 @@ func TestComposerPartMarkers(t *testing.T) {
 	}
 }
 
-func TestContextMeterShowsUsedOverWindow(t *testing.T) {
-	meter, ok := contextMeter(&Model{ContextUsed: 242_000, ContextSize: 4_194_304}).(ui.Meter)
+func TestContextButtonShowsUsedShare(t *testing.T) {
+	btn, ok := contextButton(&Model{ContextUsed: 242_000, ContextSize: 4_194_304}, handlers{}).(ui.Button)
 	if !ok {
-		t.Fatal("context meter missing with usage")
+		t.Fatal("context button missing with usage")
 	}
-	if got := meter.Label.String(); got != "242k" {
-		t.Fatalf("meter label = %q, want the used tokens", got)
+	if btn.Text != "6%" {
+		t.Fatalf("button label = %q, want the used share", btn.Text)
 	}
-	if got := meter.Total.String(); got != "/ 4.2M" {
-		t.Fatalf("meter total = %q, want the window size", got)
+	if !strings.Contains(btn.Title, "242k of 4.2M") {
+		t.Fatalf("button title = %q, want used of window", btn.Title)
 	}
-	if contextMeter(&Model{ContextSize: 100}) != nil {
-		t.Fatal("meter shows with no usage")
+	if btn.Icon != ui.IconGauge || btn.Variant != ui.ButtonQuiet {
+		t.Fatalf("button = icon %q variant %q, want gauge quiet", btn.Icon, btn.Variant)
+	}
+	if contextButton(&Model{ContextSize: 100}, handlers{}) != nil {
+		t.Fatal("button shows with no usage")
 	}
 }
 

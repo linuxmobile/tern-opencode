@@ -825,11 +825,6 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 			Children: ui.Nodes(chips...),
 		})
 	}
-	if meter := contextMeter(m); meter != nil {
-		children = append(children, meterRow(m, meter, h))
-	} else if chip := cacheChip(m, h); chip != nil {
-		children = append(children, chip)
-	}
 	displayText, cursor16 := editorDisplay(m, h)
 	children = append(children,
 		ui.Row{
@@ -915,7 +910,7 @@ func sendBarButton(m *Model, sendable bool, h handlers) ui.Button {
 				}
 			},
 		},
-		Icon:    ui.IconArrowUp,
+		Icon:    ui.IconCornerDownRight,
 		Variant: ui.ButtonPrimary,
 	}
 	if !sendable || strings.TrimSpace(m.Draft) == "" {
@@ -1268,97 +1263,70 @@ func planHUD(m *Model) tern.Element {
 	return nil
 }
 
-// contextMeter renders the context-window meter above the editor.
-func contextMeter(m *Model) tern.Element {
-	if m.ContextSize <= 0 || m.ContextUsed <= 0 {
+// contextButton is the bar's context-usage button, next to send: the
+// used share of the window, or the prompt-cache glance while no window
+// is known. It opens the context sheet.
+func contextButton(m *Model, h handlers) tern.Element {
+	if !(m.ContextSize > 0 && m.ContextUsed > 0) && m.LastAtMs <= 0 && m.CacheRead <= 0 && m.CacheWrite <= 0 {
 		return nil
 	}
-	frac := float64(m.ContextUsed) / float64(m.ContextSize)
-	if frac > 1 {
-		frac = 1
+	label := ""
+	title := ""
+	var tone ui.Tone
+	if m.ContextSize > 0 && m.ContextUsed > 0 {
+		pct := (m.ContextUsed*100 + m.ContextSize/2) / m.ContextSize
+		label = fmt.Sprintf("%d%%", pct)
+		title = fmt.Sprintf("Context: %s of %s tokens · cache hit %s (session) — open context",
+			shortTokens(int64(m.ContextUsed)), shortTokens(int64(m.ContextSize)), pctText(m.sessionHitPct()))
+		switch frac := float64(m.ContextUsed) / float64(m.ContextSize); {
+		case frac >= 0.9:
+			tone = ui.ToneError
+		case frac >= 0.75:
+			tone = ui.ToneWarning
+		}
+	} else {
+		ttlSeconds := int64(cacheTTLSeconds(m.Model, os.Getenv("TOPENCODE_CACHE_TTL")))
+		stage, leftMs := cacheStage(m, ttlSeconds, timeNowMs())
+		last := cacheReq{Input: m.LastInput, Read: m.LastRead, Write: m.LastWrite}
+		hit := pctText(last.hitPct())
+		if m.LastAtMs <= 0 {
+			hit = pctText(m.sessionHitPct())
+		}
+		label = "⛁ " + hit
+		tone = ui.ToneMuted
+		switch stage {
+		case "warm":
+			label = "⛁ " + cacheClock(leftMs) + " · " + hit
+			tone = ui.ToneSuccess
+		case "expiring":
+			label = "⛁ " + cacheClock(leftMs) + " · " + hit
+			tone = ui.ToneWarning
+		case "cold":
+			label = "⛁ cold"
+			tone = ui.ToneError
+		case "compacted":
+			label = "⛁ compacted"
+			tone = ui.ToneAccent
+		}
+		title = fmt.Sprintf("Prompt cache: last request read %s · wrote %s · new %s · session hit %s — open context",
+			shortTokens(m.LastRead), shortTokens(m.LastWrite), shortTokens(m.LastInput), pctText(m.sessionHitPct()))
 	}
-	warn, bad := 0.75, 0.9
-	title := fmt.Sprintf("%s / %s tokens · /compact to free context", shortTokens(int64(m.ContextUsed)), shortTokens(int64(m.ContextSize)))
-	if m.LastAtMs > 0 || m.CacheRead > 0 || m.CacheWrite > 0 {
-		title += fmt.Sprintf(" · cache %s hit (session)", pctText(m.sessionHitPct()))
-	}
-	return ui.Meter{
+	return ui.Button{
 		Common: ui.Common{
 			Key:   "context",
-			Role:  "omp.composer.context",
-			Title: title,
-			Props: map[string]any{"composerPart": "usage"},
-		},
-		Value:      &frac,
-		Thresholds: &ui.Thresholds{Warn: &warn, Bad: &bad},
-		Label:      ui.T(shortTokens(int64(m.ContextUsed))),
-		Total:      ui.T("/ " + shortTokens(int64(m.ContextSize))),
-	}
-}
-
-// cacheChip renders the prompt-cache glance chip beside the context
-// meter: stage countdown or hit rate, opening the usage sheet.
-func cacheChip(m *Model, h handlers) tern.Element {
-	if m.LastAtMs <= 0 && m.CacheRead <= 0 && m.CacheWrite <= 0 {
-		return nil
-	}
-	ttlSeconds := int64(cacheTTLSeconds(m.Model, os.Getenv("TOPENCODE_CACHE_TTL")))
-	stage, leftMs := cacheStage(m, ttlSeconds, timeNowMs())
-	last := cacheReq{Input: m.LastInput, Read: m.LastRead, Write: m.LastWrite}
-	hit := pctText(last.hitPct())
-	if m.LastAtMs <= 0 {
-		hit = pctText(m.sessionHitPct())
-	}
-	label := "⛁ " + hit
-	tone := ui.ToneMuted
-	switch stage {
-	case "warm":
-		label = "⛁ " + cacheClock(leftMs) + " · " + hit
-		tone = ui.ToneSuccess
-	case "expiring":
-		label = "⛁ " + cacheClock(leftMs) + " · " + hit
-		tone = ui.ToneWarning
-	case "cold":
-		label = "⛁ cold"
-		tone = ui.ToneError
-	case "compacted":
-		label = "⛁ compacted"
-		tone = ui.ToneAccent
-	}
-	title := fmt.Sprintf("Prompt cache: last request read %s · wrote %s · new %s · session hit %s — open usage",
-		shortTokens(m.LastRead), shortTokens(m.LastWrite), shortTokens(m.LastInput), pctText(m.sessionHitPct()))
-	return ui.Badge{
-		Common: ui.Common{
-			Key:   "cache-chip",
-			Role:  "topencode.composer.cache",
+			Role:  "topencode.composer.context",
 			Title: title,
 			Tone:  tone,
-			Props: map[string]any{"composerPart": "extras"},
+			Props: map[string]any{"composerPart": "usage"},
 			OnClick: func(*tern.Action) {
 				if h.openUsage != nil {
 					h.openUsage()
 				}
 			},
 		},
-		Text: label,
-	}
-}
-
-// meterRow lays the context meter and cache chip on one row.
-func meterRow(m *Model, meter tern.Element, h handlers) tern.Element {
-	chip := cacheChip(m, h)
-	if chip == nil {
-		return meter
-	}
-	mt, ok := meter.(ui.Meter)
-	if !ok {
-		return meter
-	}
-	mt.Common.Grow = 1
-	return ui.Row{
-		Common:   ui.Common{Key: "meter-row"},
-		Align:    ui.AlignCenter,
-		Children: ui.Nodes(mt, chip),
+		Text:    label,
+		Icon:    ui.IconGauge,
+		Variant: ui.ButtonQuiet,
 	}
 }
 
@@ -1411,8 +1379,8 @@ func modelButton(m *Model, h handlers) []tern.Element {
 }
 
 // barNode renders the composer control bar: + menu, model and
-// effort button, mode, then the send button pinned right. Usage
-// lives only in the meter above the editor.
+// effort button, mode, then the context button and send button
+// pinned right.
 func barNode(m *Model, h handlers, sendable bool) tern.Element {
 	children := []tern.Element{plusMenu(h)}
 	children = append(children, modelButton(m, h)...)
@@ -1422,6 +1390,9 @@ func barNode(m *Model, h handlers, sendable bool) tern.Element {
 	}
 	children = append(children, ui.Text{Common: ui.Common{Key: "bar-spacer", Grow: 1}})
 	children = append(children, ui.Spinner{Common: ui.Common{Role: "omp.composer.working", Hidden: !m.Working}})
+	if btn := contextButton(m, h); btn != nil {
+		children = append(children, btn)
+	}
 	children = append(children, sendBarButton(m, sendable, h))
 	return ui.Row{
 		Common:   ui.Common{Key: "bar", Role: "omp.composer.bar", Props: map[string]any{"composerPart": "bar", "hostChips": []string{}}},

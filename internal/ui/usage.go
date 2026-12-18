@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/stencil-hq/tern-sdk/go/tern"
@@ -79,6 +80,58 @@ func (a *App) usageNodeLocked() tern.Element {
 		head = "Context & cache"
 	}
 	children := []tern.Element{}
+
+	if m.ContextSize > 0 {
+		frac := float64(m.ContextUsed) / float64(m.ContextSize)
+		if frac > 1 {
+			frac = 1
+		}
+		pct := (m.ContextUsed*100 + m.ContextSize/2) / m.ContextSize
+		warn, bad := 0.75, 0.9
+		spans := []ui.Span{
+			{T: fmt.Sprintf("%d%%", pct), S: "strong"},
+			{T: fmt.Sprintf(" · %s of %s", shortTokens(int64(m.ContextUsed)), shortTokens(int64(m.ContextSize))), S: "muted"},
+		}
+		if hasCache {
+			spans = append(spans, ui.Span{T: " · Cache hit " + pctText(m.sessionHitPct()), S: "dim"})
+		}
+		children = append(children, ui.Row{
+			Common: ui.Common{Key: "context-summary"},
+			Align:  ui.AlignCenter,
+			Gap:    ui.GapMD,
+			Children: ui.Nodes(
+				ui.Meter{
+					Common:     ui.Common{Key: "context-ring", Title: "Context used"},
+					Style:      ui.MeterRing,
+					Size:       ui.SizeMD,
+					Value:      &frac,
+					Thresholds: &ui.Thresholds{Warn: &warn, Bad: &bad},
+				},
+				ui.Col{
+					Common: ui.Common{Key: "context-summary-text", Grow: 1},
+					Children: ui.Nodes(
+						ui.Text{Common: ui.Common{Key: "context-summary-line"}, Spans: spans},
+						ui.Text{Common: ui.Common{Key: "context-free", Tone: ui.ToneMuted},
+							Text: fmt.Sprintf("Free %s · /compact frees context", shortTokens(int64(m.ContextSize-m.ContextUsed)))},
+					),
+				},
+			),
+		})
+		if prompt := m.LastInput + m.LastRead + m.LastWrite; prompt > 0 {
+			size := float64(m.ContextSize)
+			children = append(children, ui.Meter{
+				Common: ui.Common{Key: "context-split", Title: fmt.Sprintf("Last request prompt: read %s · wrote %s · new %s",
+					shortTokens(m.LastRead), shortTokens(m.LastWrite), shortTokens(m.LastInput))},
+				Parts: []ui.Part{
+					{Value: float64(m.LastRead) / size, Token: "success", Label: "read " + shortTokens(m.LastRead)},
+					{Value: float64(m.LastWrite) / size, Token: "accent", Label: "write " + shortTokens(m.LastWrite)},
+					{Value: float64(m.LastInput) / size, Token: "warning", Label: "new " + shortTokens(m.LastInput)},
+				},
+				Label: ui.T(shortTokens(prompt)),
+				Total: ui.T("/ " + shortTokens(int64(m.ContextSize))),
+			})
+		}
+	}
 
 	if !hasCache {
 		children = append(children, ui.Empty{
@@ -234,31 +287,74 @@ func (a *App) usageNodeLocked() tern.Element {
 		}
 	}
 
-	ctxStr := "unknown yet"
-	if m.ContextSize > 0 {
-		ctxStr = fmt.Sprintf("%d%% · %s of %s", m.ContextUsed*100/m.ContextSize, shortTokens(int64(m.ContextUsed)), shortTokens(int64(m.ContextSize)))
+	if total := m.TokInput + m.TokOutput + m.TokReasoning + m.CacheRead + m.CacheWrite; total > 0 {
+		type sessionRow struct {
+			id, label string
+			v         int64
+			tone      ui.Tone
+		}
+		rowsData := []sessionRow{
+			{"read", "Cache read", m.CacheRead, ui.ToneSuccess},
+			{"write", "Cache written", m.CacheWrite, ui.ToneAccent},
+			{"input", "Uncached input", m.TokInput, ui.ToneWarning},
+			{"output", "Output", m.TokOutput, ""},
+			{"reasoning", "Reasoning", m.TokReasoning, ""},
+		}
+		var maxV int64
+		for _, r := range rowsData {
+			maxV = max(maxV, r.v)
+		}
+		var tableRows []ui.TableRow
+		for _, r := range rowsData {
+			if r.v <= 0 {
+				continue
+			}
+			frac := float64(r.v) / float64(maxV)
+			tableRows = append(tableRows, ui.TableRow{
+				ID: "session-" + r.id,
+				Cells: map[string]ui.Cell{
+					"name":   ui.T(r.label),
+					"bar":    ui.MeterCell{Value: &frac, Tone: r.tone, Title: fmt.Sprintf("%s of %s session tokens", shortTokens(r.v), shortTokens(total))},
+					"tokens": ui.T(shortTokens(r.v)),
+					"share":  ui.T(fmt.Sprintf("%d%%", r.v*100/total)),
+				},
+			})
+		}
+		metaParts := []string{}
+		if m.Mode != "" {
+			metaParts = append(metaParts, m.Mode)
+		}
+		if m.Effort != "" {
+			metaParts = append(metaParts, m.Effort)
+		}
+		if m.Cost > 0 {
+			metaParts = append(metaParts, fmt.Sprintf("$%.4f cost", m.Cost))
+		}
+		if sid := a.getSession(); sid != "" {
+			metaParts = append(metaParts, sid)
+		}
+		children = append(children,
+			ui.Text{Common: ui.Common{Key: "usage-session-head"}, Spans: []ui.Span{
+				{T: "Session", S: "strong muted"},
+				{T: " · " + shortTokens(total) + " tokens", S: "dim"},
+			}},
+			ui.Table{
+				Common: ui.Common{Key: "usage-session"},
+				Cols: []ui.Column{
+					{ID: "name", Grow: 1, Priority: 8},
+					{ID: "bar", Grow: 1, Priority: 3},
+					{ID: "tokens", Align: ui.AlignEnd, Mono: true, Priority: 9},
+					{ID: "share", Align: ui.AlignEnd, Mono: true, Priority: 2},
+				},
+				Rows: tableRows,
+			})
+		if len(metaParts) > 0 {
+			children = append(children, ui.Text{
+				Common: ui.Common{Key: "usage-session-meta", Tone: ui.ToneMuted},
+				Text:   strings.Join(metaParts, " · "),
+			})
+		}
 	}
-	costStr := "—"
-	if m.Cost > 0 {
-		costStr = fmt.Sprintf("$%.4f", m.Cost)
-	}
-	mono := func(s string) ui.Rich { return ui.Spans(ui.Span{T: s, S: "mono"}) }
-	children = append(children,
-		ui.Text{Common: ui.Common{Key: "usage-session-head"}, Spans: []ui.Span{{T: "Session", S: "strong muted"}}},
-		ui.KV{
-			Common: ui.Common{Key: "usage-session"},
-			Items: []ui.Pair{
-				{K: ui.T("Session"), V: mono(a.getSession())},
-				{K: ui.T("Title"), V: ui.T(m.Title)},
-				{K: ui.T("Model"), V: mono(m.Model)},
-				{K: ui.T("Mode"), V: ui.T(m.Mode)},
-				{K: ui.T("Effort"), V: ui.T(m.Effort)},
-				{K: ui.T("Context"), V: mono(ctxStr)},
-				{K: ui.T("Cost"), V: mono(costStr)},
-				{K: ui.T("Input total"), V: mono(shortTokens(m.TokInput))},
-				{K: ui.T("Output total"), V: mono(shortTokens(m.TokOutput) + " (" + shortTokens(m.TokReasoning) + " reasoning)")},
-			},
-		})
 
 	return ui.Overlay{
 		Common: ui.Common{
