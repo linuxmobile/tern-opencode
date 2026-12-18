@@ -73,6 +73,34 @@ func TestShellSessionEvents(t *testing.T) {
 	}
 }
 
+func TestShellsFromOtherSessionsIgnored(t *testing.T) {
+	app := testApp()
+	app.cwd = "/ws"
+	app.setSession("ses_parent")
+
+	// A subagent child's shell in the same directory is not this pane's.
+	app.applyServiceEvent(svcEvent("shell.created", `{"info":{"id":"sh_child","status":"running","command":"cargo check","cwd":"/ws","metadata":{"sessionID":"ses_child"},"time":{"started":100}}}`))
+	if app.model.shellByID("sh_child") != nil {
+		t.Fatal("child session shell tracked")
+	}
+	app.applyServiceEvent(svcEvent("session.shell.started", `{"sessionID":"ses_child","shell":{"id":"sh_child2","status":"running","command":"make","cwd":"/ws","metadata":{},"time":{"started":100}}}`))
+	if app.model.shellByID("sh_child2") != nil {
+		t.Fatal("child session shell started tracked")
+	}
+	if shellsMenu(&app.model, handlers{}) != nil {
+		t.Fatal("chip shown for another session's shells")
+	}
+
+	// A shell a tool here references stays owned whatever its record says.
+	app.model.Entries = []Entry{{Kind: EntryTool, ID: "call_1", Tool: &Tool{
+		ID: "call_1", Name: "bash", Status: "completed", ShellID: "sh_ref", ShellRunning: true,
+	}}}
+	app.applyServiceEvent(svcEvent("shell.created", `{"info":{"id":"sh_ref","status":"running","command":"dev server","cwd":"/ws","metadata":{"sessionID":"ses_child"},"time":{"started":100}}}`))
+	if sh := app.model.shellByID("sh_ref"); sh == nil || !sh.running() {
+		t.Fatalf("referenced shell = %+v, want tracked running", sh)
+	}
+}
+
 func TestShellToolChip(t *testing.T) {
 	app := testApp()
 	app.cwd = "/ws"

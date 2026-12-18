@@ -247,6 +247,20 @@ func shellEventType(typ string) bool {
 	return false
 }
 
+// shellOwnedLocked reports whether a shell record belongs to this pane:
+// a tool here references it, its session is this pane's session, or the
+// record carries no session to judge by. Caller holds mu.
+func (a *App) shellOwnedLocked(id, sessionID string) bool {
+	if id != "" && a.model.referencesShell(id) {
+		return true
+	}
+	if sessionID == "" {
+		return true
+	}
+	cur := a.getSession()
+	return cur == "" || sessionID == cur
+}
+
 // settleShellMenuLocked keeps the shells menu honest as shells come and
 // go: closed when none run, one row active otherwise.
 func (a *App) settleShellMenuLocked() {
@@ -279,7 +293,7 @@ func (a *App) applyShellEvent(ev server.Event) {
 			return
 		}
 		a.mu.Lock()
-		if sameOrUnder(a.cwd, d.Info.CWD) {
+		if sameOrUnder(a.cwd, d.Info.CWD) && a.shellOwnedLocked(d.Info.ID, d.Info.SessionID()) {
 			sh := a.model.putShell(shellFromInfo(d.Info))
 			sh.applyInfo(d.Info)
 			a.model.pruneShells(a.shellDetail)
@@ -347,7 +361,7 @@ func (a *App) applyShellEvent(ev server.Event) {
 			return
 		}
 		a.mu.Lock()
-		if a.model.shellByID(d.Shell.ID) != nil || sameOrUnder(a.cwd, d.Shell.CWD) {
+		if a.shellOwnedLocked(d.Shell.ID, d.SessionID) && (a.model.shellByID(d.Shell.ID) != nil || sameOrUnder(a.cwd, d.Shell.CWD)) {
 			sh := a.model.putShell(shellFromInfo(d.Shell))
 			sh.applyInfo(d.Shell)
 			if d.SessionID != "" {
@@ -368,7 +382,7 @@ func (a *App) applyShellEvent(ev server.Event) {
 			return
 		}
 		a.mu.Lock()
-		if a.model.shellByID(d.Shell.ID) != nil || sameOrUnder(a.cwd, d.Shell.CWD) {
+		if a.shellOwnedLocked(d.Shell.ID, d.SessionID) && (a.model.shellByID(d.Shell.ID) != nil || sameOrUnder(a.cwd, d.Shell.CWD)) {
 			sh := a.model.putShell(shellFromInfo(d.Shell))
 			sh.applyInfo(d.Shell)
 			if d.SessionID != "" {
@@ -569,7 +583,7 @@ func (a *App) refreshShells() {
 	a.mu.Lock()
 	for _, info := range list {
 		running[info.ID] = true
-		if !sameOrUnder(a.cwd, info.CWD) {
+		if !sameOrUnder(a.cwd, info.CWD) || !a.shellOwnedLocked(info.ID, info.SessionID()) {
 			continue
 		}
 		sh := a.model.putShell(shellFromInfo(info))

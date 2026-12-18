@@ -1512,3 +1512,19 @@ superseded ones get a strike-through note pointing at the replacement.
   ~20 ms, and `renderLoop` coalesces bursts.
 - **Verified:** `go test ./...` and `go vet ./...` pass; the stale-len
   edit case keeps the model draft (unit test).
+
+## D78. Shells are owned per session, not per directory
+
+- **Decision:** A shell record reaches tracking (events and the
+  reconcile list) only when it belongs to this pane: its recorded
+  session is the pane's session, a tool in this session references
+  it, or the record carries no session. Amends D71's directory
+  tracking.
+- **Why:** The directory filter admitted subagent children's shells
+  (same cwd): every short command a child ran flashed the `1 shell`
+  chip in the parent, show/hide constantly, while the parent session
+  itself ran nothing. Shells of other sessions in the same folder
+  blinked the same way.
+- **Verified:** unit tests (child-session `shell.created` and
+  `session.shell.started` ignored and no chip; a tool-referenced
+  shell stays tracked).
