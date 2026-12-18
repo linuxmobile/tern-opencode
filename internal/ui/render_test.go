@@ -309,6 +309,8 @@ func TestBarOrderSendAtRightNoUsageText(t *testing.T) {
 			}
 		case ui.Button:
 			keys = append(keys, c.Key)
+		case ui.Kbd:
+			keys = append(keys, c.Key)
 		case ui.Text:
 			if c.Key == "bar-usage" {
 				t.Fatalf("bar must not carry usage text: %v", c.Spans)
@@ -368,8 +370,8 @@ func TestRenderCompletionIsAnchoredPicker(t *testing.T) {
 		t.Fatalf("picker search = %v modal = %v, want bar and not modal", pk.Search, pk.Modal)
 	}
 	anchor, _ := tern.Marshal(pk.Anchor)
-	if !strings.Contains(string(anchor), composerFocusID) || strings.Contains(string(anchor), "query") {
-		t.Fatalf("anchor = %s, want caret %q without a query range (editor display splices instead)", anchor, composerFocusID)
+	if !strings.Contains(string(anchor), composerFocusID) || !strings.Contains(string(anchor), `"query":[1,2]`) {
+		t.Fatalf("anchor = %s, want caret %q with the /h query range [1,2] for Tern to elide", anchor, composerFocusID)
 	}
 	if pk.Query == nil || *pk.Query != "h" || pk.Selected != "help" {
 		t.Fatalf("query/selected = %v/%q, want h/help", pk.Query, pk.Selected)

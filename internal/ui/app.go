@@ -2061,29 +2061,6 @@ func (a *App) handle(input tern.Input) error {
 			}
 			a.model.Draft = next
 			a.model.Cursor = runeIndexAtUTF16(next, ev.Cursor)
-		} else if c, _, shown := completionShown(&a.model, handlers{compDismiss: a.compDismiss}); shown {
-			// The editor shows the token-spliced text (D40), so map the
-			// edit's display range back onto the draft.
-			display, _ := editorDisplay(&a.model, handlers{compDismiss: a.compDismiss})
-			if ev.Len == utf16Len(display) && !(ev.From < c.from && ev.To > c.from) {
-				hidden := c.to - c.from
-				from, to := ev.From, ev.To
-				shifted := from >= c.from
-				if shifted {
-					from += hidden
-					to += hidden
-				}
-				next := spliceUTF16(a.model.Draft, from, to, ev.Text)
-				if next != a.model.Draft {
-					a.pushUndoLocked()
-				}
-				a.model.Draft = next
-				cursor := ev.Cursor
-				if cursor > c.from {
-					cursor += hidden
-				}
-				a.model.Cursor = runeIndexAtUTF16(next, cursor)
-			}
 		}
 		a.mu.Unlock()
 		a.render()

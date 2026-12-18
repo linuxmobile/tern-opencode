@@ -63,30 +63,6 @@ func TestCompletionKeysMovePickDismiss(t *testing.T) {
 	}
 }
 
-func TestEditorDisplaySplicesToken(t *testing.T) {
-	m := &Model{Files: []string{"internal/ui/model.go"}}
-	m.SetDraft("see @internal/ui/mo")
-	text, cursor := editorDisplay(m, handlers{})
-	if text != "see @" || cursor != 5 {
-		t.Fatalf("display = %q cursor %d, want %q/5", text, cursor, "see @")
-	}
-	m.SetDraft("/new")
-	text, cursor = editorDisplay(m, handlers{})
-	if text != "/" || cursor != 1 {
-		t.Fatalf("display = %q cursor %d, want %q/1", text, cursor, "/")
-	}
-	m.SetDraft("/new")
-	text, _ = editorDisplay(m, handlers{compDismiss: "command:new:4"})
-	if text != "/new" {
-		t.Fatalf("dismissed display = %q, want full draft", text)
-	}
-	m.SetDraft("hello world")
-	text, cursor = editorDisplay(m, handlers{})
-	if text != "hello world" || cursor != 11 {
-		t.Fatalf("plain display = %q cursor %d", text, cursor)
-	}
-}
-
 func TestSubmitQueuesWhilePrompting(t *testing.T) {
 	app := testApp()
 	app.cwd = t.TempDir()
@@ -206,18 +182,18 @@ func TestCompletionTabPicksSelected(t *testing.T) {
 	}
 }
 
-func TestEditUnderCompletionMapsToDraft(t *testing.T) {
+func TestEditUnderCompletionAppliesToDraft(t *testing.T) {
 	app := testApp()
 	app.model.Files = []string{"src/main.go"}
 	app.model.SetDraft("see @src/ma")
-	if err := app.handle(&tern.Edit{Len: 5, From: 0, To: 3, Text: "Look", Cursor: 4}); err != nil {
+	if err := app.handle(&tern.Edit{Len: 11, From: 0, To: 3, Text: "Look", Cursor: 4}); err != nil {
 		t.Fatal(err)
 	}
 	if app.model.Draft != "Look @src/ma" {
 		t.Fatalf("before-token edit draft = %q", app.model.Draft)
 	}
 	app.model.SetDraft(app.model.Draft)
-	if err := app.handle(&tern.Edit{Len: 6, From: 6, To: 6, Text: "x", Cursor: 7}); err != nil {
+	if err := app.handle(&tern.Edit{Len: 12, From: 12, To: 12, Text: "x", Cursor: 13}); err != nil {
 		t.Fatal(err)
 	}
 	if app.model.Draft != "Look @src/max" {

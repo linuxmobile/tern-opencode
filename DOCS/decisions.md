@@ -1569,3 +1569,25 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Verified:** unit tests (button label/title/tone and nil cases,
   bar order with the button beside send, sheet graphics counts,
   return glyph on the send button).
+
+## D81. Completion elision is the picker's query anchor, not a splice
+
+- **Decision:** The completion picker anchors with
+  `AtCaretQuery(editor, from, to)` over the token's UTF-16 query
+  range, and the editor node always carries the full draft.
+  `editorDisplay` splicing and the edit-range remapping under
+  completion are deleted; native edits apply to the full draft.
+  Supersedes the display half of D40.
+- **Why:** Splicing our own copy of the text meant two buffers for
+  one field: the frontend's typed-ahead draw kept the token drawn
+  in the editor while the pill also carried it, and every raw-op
+  variant explored under D38–D40 corrupted that parting. The
+  query anchor is the documented mechanism (the editor elides
+  that range itself, `.sf-editor.elides`), and with reconciler-only
+  frames (D77) there is no second buffer left to part.
+- **Verified:** unit tests (anchor carries the query range; edits
+  under completion apply in full-draft coordinates).
+- Also in this change: the send button is Tern's native `enter`
+  keycap (`ui.Kbd`, the tern-agy shape) — a button icon, `Keys`,
+  or the ⏎ text glyph all draw the same bent arrow pointing
+  right at bar size, correcting D80's icon choice.

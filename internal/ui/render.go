@@ -825,7 +825,7 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 			Children: ui.Nodes(chips...),
 		})
 	}
-	displayText, cursor16 := editorDisplay(m, h)
+	cursor16 := utf16Offset(m.Draft, m.Cursor)
 	children = append(children,
 		ui.Row{
 			Common: ui.Common{Key: "body", Role: "omp.composer.line"},
@@ -845,7 +845,7 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 					},
 				},
 				Field: ui.Field{
-					Text:        displayText,
+					Text:        m.Draft,
 					Cursor:      &cursor16,
 					Placeholder: ui.T("Ask anything, / for commands, @ for context…"),
 					Sendable:    sendable,
@@ -882,8 +882,10 @@ func barBadge(role, text, fallback string) []tern.Element {
 	return []tern.Element{ui.Badge{Common: ui.Common{Role: role}, Text: text}}
 }
 
-// sendBarButton is the bar's bottom-right send/stop button.
-func sendBarButton(m *Model, sendable bool, h handlers) ui.Button {
+// sendBarButton is the bar's bottom-right send/stop button: a Tern
+// enter keycap while idle (the tern-agy shape), a stop button while
+// a turn runs.
+func sendBarButton(m *Model, sendable bool, h handlers) tern.Element {
 	if m.Working {
 		return ui.Button{
 			Common: ui.Common{
@@ -899,24 +901,27 @@ func sendBarButton(m *Model, sendable bool, h handlers) ui.Button {
 			Icon: ui.IconStop,
 		}
 	}
-	b := ui.Button{
+	var tone ui.Tone
+	var onClick func(*tern.Action)
+	if sendable && strings.TrimSpace(m.Draft) != "" {
+		onClick = func(*tern.Action) {
+			if h.sendNow != nil {
+				h.sendNow()
+			}
+		}
+	} else {
+		tone = ui.ToneMuted
+	}
+	return ui.Kbd{
 		Common: ui.Common{
-			Key:   "bar-send",
-			Role:  "topencode.composer.send",
-			Title: "Send",
-			OnClick: func(*tern.Action) {
-				if h.sendNow != nil {
-					h.sendNow()
-				}
-			},
+			Key:     "bar-send",
+			Role:    "topencode.composer.send",
+			Title:   "Send  \u21b5",
+			Tone:    tone,
+			OnClick: onClick,
 		},
-		Icon:    ui.IconCornerDownRight,
-		Variant: ui.ButtonPrimary,
+		Keys: []string{"enter"},
 	}
-	if !sendable || strings.TrimSpace(m.Draft) == "" {
-		b.Disabled = ui.Off
-	}
-	return b
 }
 
 func boolPtr(b bool) *bool { return &b }
@@ -1037,9 +1042,6 @@ type completionState struct {
 	query string
 	from  int // UTF-16 range of query in the draft
 	to    int
-	// Rune range of the query, for display splicing.
-	fromRune int
-	toRune   int
 }
 
 func (c completionState) dismissKey() string {
@@ -1050,10 +1052,10 @@ func activeCompletion(m *Model) (completionState, bool) {
 	runes := []rune(m.Draft)
 	cursor := clamp(m.Cursor, 0, len(runes))
 	if start, query, ok := atToken(m.Draft, cursor); ok {
-		return completionState{kind: "file", query: query, from: utf16Offset(m.Draft, start+1), to: utf16Offset(m.Draft, cursor), fromRune: start + 1, toRune: cursor}, true
+		return completionState{kind: "file", query: query, from: utf16Offset(m.Draft, start+1), to: utf16Offset(m.Draft, cursor)}, true
 	}
 	if strings.HasPrefix(m.Draft, "/") && !strings.ContainsAny(m.Draft, " \t\n") && cursor == len(runes) {
-		return completionState{kind: "command", query: string(runes[1:]), from: utf16Offset(m.Draft, 1), to: utf16Offset(m.Draft, cursor), fromRune: 1, toRune: cursor}, true
+		return completionState{kind: "command", query: string(runes[1:]), from: utf16Offset(m.Draft, 1), to: utf16Offset(m.Draft, cursor)}, true
 	}
 	return completionState{}, false
 }
@@ -1107,8 +1109,8 @@ func completionPickerItems(c completionState, its []completionItem) []ui.PickerI
 }
 
 // completionPicker renders the inline Picker anchored at the
-// editor caret: search bar take over the @// token, sheet at the
-// caret line. Anchor/search/modal ride Props (no SDK fields yet).
+// editor caret over the token's query range: the search bar takes
+// over the token and Tern elides that range in the editor itself.
 // completionShown resolves the completion state the UI actually
 // shows (active token, not dismissed, has items).
 func completionShown(m *Model, h handlers) (completionState, []completionItem, bool) {
@@ -1121,25 +1123,6 @@ func completionShown(m *Model, h handlers) (completionState, []completionItem, b
 		return completionState{}, nil, false
 	}
 	return c, its, true
-}
-
-// editorDisplay is the text/cursor the editor node shows: while
-// completion shows, the query range is spliced out (the pill
-// carries it). The draft itself is untouched.
-func editorDisplay(m *Model, h handlers) (string, int) {
-	c, _, shown := completionShown(m, h)
-	if !shown {
-		return m.Draft, utf16Offset(m.Draft, m.Cursor)
-	}
-	runes := []rune(m.Draft)
-	if c.fromRune < 0 || c.fromRune > len(runes) || c.toRune < c.fromRune || c.toRune > len(runes) {
-		return m.Draft, utf16Offset(m.Draft, m.Cursor)
-	}
-	out := make([]rune, 0, len(runes)-(c.toRune-c.fromRune))
-	out = append(out, runes[:c.fromRune]...)
-	out = append(out, runes[c.toRune:]...)
-	text := string(out)
-	return text, utf16Offset(text, c.fromRune)
 }
 
 func completionPicker(m *Model, h handlers) tern.Element {
@@ -1170,7 +1153,7 @@ func completionPicker(m *Model, h handlers) tern.Element {
 			},
 		},
 		Size:     ui.SizeMD,
-		Anchor:   ui.AtCaret(composerFocusID),
+		Anchor:   ui.AtCaretQuery(composerFocusID, c.from, c.to),
 		Search:   ui.SearchBar,
 		Modal:    boolPtr(false),
 		Preview:  ui.PaneNone,

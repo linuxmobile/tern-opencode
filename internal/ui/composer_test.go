@@ -157,8 +157,8 @@ func TestSendBarButton(t *testing.T) {
 	var sent, stopped bool
 	h := handlers{sendNow: func() { sent = true }, stopTurn: func() { stopped = true }}
 
-	working := sendBarButton(&Model{Working: true, Draft: "x"}, true, h)
-	if working.Icon != ui.IconStop || !working.Disabled.IsZero() {
+	working, ok := sendBarButton(&Model{Working: true, Draft: "x"}, true, h).(ui.Button)
+	if !ok || working.Icon != ui.IconStop || !working.Disabled.IsZero() {
 		t.Fatalf("working button = %+v", working)
 	}
 	working.Common.OnClick(&tern.Action{})
@@ -166,20 +166,20 @@ func TestSendBarButton(t *testing.T) {
 		t.Fatal("working button did not stop the turn")
 	}
 
-	empty := sendBarButton(&Model{}, true, h)
-	if empty.Icon != ui.IconCornerDownRight || empty.Disabled.IsZero() {
+	empty, ok := sendBarButton(&Model{}, true, h).(ui.Kbd)
+	if !ok || len(empty.Keys) != 1 || empty.Keys[0] != "enter" || empty.Tone != ui.ToneMuted || empty.OnClick != nil {
 		t.Fatalf("empty button = %+v", empty)
 	}
-	ready := sendBarButton(&Model{Draft: "hi"}, true, h)
-	if ready.Variant != ui.ButtonPrimary || !ready.Disabled.IsZero() {
+	ready, ok := sendBarButton(&Model{Draft: "hi"}, true, h).(ui.Kbd)
+	if !ok || len(ready.Keys) != 1 || ready.Keys[0] != "enter" || ready.Tone != "" || ready.OnClick == nil {
 		t.Fatalf("ready button = %+v", ready)
 	}
 	ready.Common.OnClick(&tern.Action{})
 	if !sent {
 		t.Fatal("ready button did not send")
 	}
-	notReady := sendBarButton(&Model{Draft: "hi"}, false, h)
-	if notReady.Disabled.IsZero() {
+	notReady, ok := sendBarButton(&Model{Draft: "hi"}, false, h).(ui.Kbd)
+	if !ok || notReady.Tone != ui.ToneMuted || notReady.OnClick != nil {
 		t.Fatal("button enabled while not sendable")
 	}
 }
