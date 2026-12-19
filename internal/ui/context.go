@@ -931,7 +931,7 @@ func (a *App) ctxMapLocked(snap *ctxSnap) tern.Element {
 				Key:   "ctx-tile-" + t.id,
 				Grow:  1,
 				Basis: ui.BasisFrac(t.share),
-				Min:   &ui.Bounds{W: ui.Ch(16)},
+				Min:   &ui.Bounds{W: ui.Ch(16), H: ui.Lines(5)},
 				Tone:  tone,
 				Title: fmt.Sprintf("%s · %s (%s)", t.label, ctxFmtTok(t.value), ctxFmtPct(t.share)),
 				OnClick: func(*tern.Action) {
@@ -954,7 +954,7 @@ func (a *App) ctxMapLocked(snap *ctxSnap) tern.Element {
 	return ui.Col{
 		Common:   ui.Common{Key: "ctx-map"},
 		Gap:      ui.GapSM,
-		Children: ui.Nodes(ui.Text{Common: ui.Common{Key: "ctx-map-title", Tone: ui.ToneMuted}, Text: "Context used"}, ui.Row{Common: ui.Common{Key: "ctx-map-row"}, Gap: ui.GapSM, Align: ui.AlignStart, Wrap: true, Children: ui.Nodes(kids...)}),
+		Children: ui.Nodes(ui.Text{Common: ui.Common{Key: "ctx-map-title", Tone: ui.ToneMuted}, Text: "Context used"}, ui.Row{Common: ui.Common{Key: "ctx-map-row"}, Gap: ui.GapSM, Align: ui.AlignStretch, Wrap: true, Children: ui.Nodes(kids...)}),
 	}
 }
 

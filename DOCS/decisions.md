@@ -1717,3 +1717,14 @@ superseded ones get a strike-through note pointing at the replacement.
   done card after failed/running; dismissing `done` clears it
   and a later finish re-forms it; dismissing a card ref removes
   only that card).
+
+## D87. Context tiles share one height
+
+- **Decision:** The Context used tile row stretches its wrapped
+  lines (`align: stretch`) and every tile carries a 5-line
+  minimum height, enough for a two-line label plus the value
+  line, so tiles render at one height across rows.
+- **Why:** The row aligned start, so a tile whose label wrapped
+  (a file bucket) stood taller than its one-line neighbours.
+- **Verified:** unit test (map row wraps with stretch alignment;
+  every tile's min bounds are 16ch × 5lines).

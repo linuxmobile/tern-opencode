@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -114,6 +115,31 @@ func TestContextSheetHasGraphics(t *testing.T) {
 	ov, ok := node.(ui.Overlay)
 	if !ok || ov.Common.Key != "context" {
 		t.Fatalf("node = %T key %q, want context overlay", node, ov.Common.Key)
+	}
+}
+
+func TestCtxMapTilesUniformHeight(t *testing.T) {
+	app := testApp()
+	col, ok := app.ctxMapLocked(snapshotFromUsage(fakeCtxUsage(), 0)).(ui.Col)
+	if !ok || len(col.Children) != 2 {
+		t.Fatalf("map node = %T, want col(title,row)", col)
+	}
+	row, ok := col.Children[1].(ui.Row)
+	if !ok || row.Common.Key != "ctx-map-row" || !row.Wrap || row.Align != ui.AlignStretch {
+		t.Fatalf("map row = %+v, want wrapping stretch row", row)
+	}
+	if len(row.Children) == 0 {
+		t.Fatal("map row has no tiles")
+	}
+	for _, kid := range row.Children {
+		card, ok := kid.(ui.Card)
+		if !ok {
+			t.Fatalf("tile = %T, want card", kid)
+		}
+		raw, _ := json.Marshal(card.Common.Min)
+		if string(raw) != `{"w":"16ch","h":"5lines"}` {
+			t.Fatalf("tile %s min = %s, want w16ch h5lines", card.Common.Key, raw)
+		}
 	}
 }
 
