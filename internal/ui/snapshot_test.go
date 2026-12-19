@@ -85,6 +85,41 @@ func TestBuildSnapshotSubagentChildRunning(t *testing.T) {
 	}
 }
 
+func TestBuildSnapshotAbortedAssistant(t *testing.T) {
+	cases := []struct {
+		name string
+		msg  string
+		want []string // entry kinds
+	}{
+		{"aborted with text", `{"id":"msg_a1","time":{"created":100,"completed":200},"type":"assistant","finish":"error","error":{"type":"aborted","message":"Step interrupted"},"content":[{"type":"text","text":"partial"}]}`, []string{EntryUser, EntryReply}},
+		{"aborted empty content", `{"id":"msg_a1","time":{"created":100,"completed":200},"type":"assistant","finish":"error","error":{"type":"aborted","message":"Step interrupted"},"content":[]}`, []string{EntryUser, EntryReply}},
+		{"aborted reasoning only", `{"id":"msg_a1","time":{"created":100,"completed":200},"type":"assistant","finish":"error","error":{"type":"aborted","message":"Step interrupted"},"content":[{"type":"reasoning","text":"thinking"}]}`, []string{EntryUser, EntryThought, EntryReply}},
+		{"aborted v1 shape", `{"id":"msg_a1","time":{"created":100,"completed":200},"type":"assistant","error":{"name":"MessageAbortedError","data":{"message":"Aborted"}},"content":[{"type":"text","text":"partial"}]}`, []string{EntryUser, EntryReply}},
+		{"provider error not aborted", `{"id":"msg_a1","time":{"created":100,"completed":200},"type":"assistant","finish":"error","error":{"type":"provider.rate-limit","message":"slow down"},"content":[{"type":"text","text":"partial"}]}`, []string{EntryUser, EntryReply}},
+	}
+	for _, tc := range cases {
+		raw := `[{"id":"msg_u1","time":{"created":50},"type":"user","text":"hi"},` + tc.msg + `]`
+		var msgs []server.Message
+		if err := json.Unmarshal([]byte(raw), &msgs); err != nil {
+			t.Fatal(err)
+		}
+		m := &Model{Dir: "/ws"}
+		buildSnapshot(m, msgs)
+		kinds := []string{}
+		for _, e := range m.Entries {
+			kinds = append(kinds, e.Kind)
+		}
+		if strings.Join(kinds, ",") != strings.Join(tc.want, ",") {
+			t.Fatalf("%s: kinds = %v, want %v (entries %+v)", tc.name, kinds, tc.want, m.Entries)
+		}
+		last := m.Entries[len(m.Entries)-1]
+		wantInterrupted := tc.name != "provider error not aborted"
+		if last.Kind != EntryReply || last.Interrupted != wantInterrupted {
+			t.Fatalf("%s: last = %+v, want reply interrupted=%v", tc.name, last, wantInterrupted)
+		}
+	}
+}
+
 func TestBuildSnapshotUserFiles(t *testing.T) {
 	raw := `[
 	 {"id":"msg_u1","time":{"created":100},"type":"user","text":"@pasted-image-1.png hi","files":[

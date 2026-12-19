@@ -56,8 +56,11 @@ func TestChatPartMarkers(t *testing.T) {
 		t.Fatalf("reply props = %v", reply.Props)
 	}
 	cancelled := entryNode(2, Entry{Kind: EntryReply, Text: "partial", Interrupted: true}, h, "").(ui.Message)
-	if cancelled.Props["interrupted"] != true {
-		t.Fatalf("cancelled reply props = %v", cancelled.Props)
+	if cancelled.Props["interrupted"] != true || cancelled.Status != "Interrupted" {
+		t.Fatalf("cancelled reply props = %v status = %q", cancelled.Props, cancelled.Status)
+	}
+	if reply.Status != "" {
+		t.Fatalf("plain reply status = %q, want empty", reply.Status)
 	}
 	notice := entryNode(3, Entry{Kind: EntryNotice, Text: "note"}, h, "").(ui.Text)
 	if notice.Props["chatPart"] != "notice" {
@@ -243,6 +246,14 @@ func TestMergeReplayEntries(t *testing.T) {
 	got = mergeReplayEntries(current, shorter)
 	if len(got) != 1 {
 		t.Fatalf("shorter replay = %+v", got)
+	}
+	interruptedReplay := []Entry{
+		{Kind: EntryUser, Text: "q1"},
+		{Kind: EntryReply, Text: "a1", Interrupted: true},
+	}
+	got = mergeReplayEntries(current, interruptedReplay)
+	if len(got) != 2 || !got[1].Interrupted {
+		t.Fatalf("interrupted replay merge = %+v, want retained reply enriched interrupted", got)
 	}
 	liveTool := []Entry{{Kind: EntryTool, Tool: &Tool{ID: "t1", Status: "in_progress"}}}
 	replayedTool := []Entry{{Kind: EntryTool, Tool: &Tool{ID: "t1", Status: "completed", Output: "done"}}}

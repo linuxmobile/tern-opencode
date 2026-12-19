@@ -289,6 +289,9 @@ func mergeReplayEntries(current, replayed []Entry) []Entry {
 // (a tool result read by another client, say) without touching
 // the entry the transcript already shows.
 func enrichEntryMedia(to, from *Entry) {
+	if from.Interrupted && !to.Interrupted {
+		to.Interrupted = true
+	}
 	if len(to.Attachments) == 0 && len(from.Attachments) > 0 {
 		to.Attachments = from.Attachments
 	}

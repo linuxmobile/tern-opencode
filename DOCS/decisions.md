@@ -1739,3 +1739,24 @@ superseded ones get a strike-through note pointing at the replacement.
   shorter than the fixed height.
 - **Verified:** unit test (stretch row; tile min bounds are
   width-only, no fixed height).
+
+## D89. Aborted steps replay as interrupted replies
+
+- **Decision:** Snapshot replay reads the assistant message's
+  stored `error` (`type: "aborted"`, v1 `MessageAbortedError`
+  likewise): its text reply is marked interrupted, and an
+  aborted step with no text part (empty or reasoning/tool only)
+  gains an empty interrupted reply entry. Interrupted replies
+  render the `interrupted` prop plus an `Interrupted` status
+  line. The live `session.execution.interrupted` event marks
+  the streaming reply the same way, and replay merging enriches
+  a retained live reply with the replayed interrupted flag.
+- **Why:** Killing and restarting the server left no trace in
+  the transcript: replay produced no entry at all for an aborted
+  step with empty content, and an unmarked partial reply
+  otherwise — while OpenCode desktop shows Interrupted.
+- **Verified:** unit tests (snapshot aborted with text, empty,
+  reasoning-only, and v1 shape; provider errors stay unmarked;
+  live interrupted event settles the streaming reply as
+  interrupted; replay merge enriches the flag; interrupted
+  reply renders the status line).

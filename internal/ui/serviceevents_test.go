@@ -265,12 +265,16 @@ func TestServiceInterruptedTurnIsNotAPromptError(t *testing.T) {
 	app.mu.Lock()
 	app.prompting = true
 	app.model.Working = true
+	app.model.AppendChunk(EntryReply, "m1", "partial")
 	app.mu.Unlock()
 	app.applyServiceEvent(svcEvent("session.execution.interrupted", `{"sessionID":"ses_1","reason":"user"}`))
 	app.mu.Lock()
 	defer app.mu.Unlock()
 	if app.prompting || app.model.Working {
 		t.Fatalf("prompting=%v working=%v", app.prompting, app.model.Working)
+	}
+	if e := lastEntry(&app.model, EntryReply); e == nil || !e.Interrupted || e.Streaming {
+		t.Fatalf("reply = %+v, want settled interrupted", e)
 	}
 	if e := lastEntry(&app.model, EntryNotice); e != nil && strings.Contains(e.Text, "prompt error") {
 		t.Fatalf("interrupt shown as an error: %+v", e)

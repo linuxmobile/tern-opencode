@@ -64,6 +64,8 @@ func buildSnapshot(m *Model, msgs []server.Message) {
 				at = msg.Time.Created
 			}
 			m.addStepTokens(msg.Tokens, at)
+			aborted := msg.Error.Aborted()
+			reply := false
 			for _, part := range msg.Content {
 				switch part.Type {
 				case "reasoning":
@@ -87,13 +89,20 @@ func buildSnapshot(m *Model, msgs []server.Message) {
 					if id == "" {
 						id = msg.ID
 					}
+					reply = true
 					m.Entries = append(m.Entries, Entry{
-						Kind: EntryReply, ID: id, Text: text,
+						Kind: EntryReply, ID: id, Text: text, Interrupted: aborted,
 						StartedMs: partStart(part, msg), FinishedMs: partEnd(part, msg),
 					})
 				case "tool":
 					m.addSnapshotTool(msg, part)
 				}
+			}
+			if aborted && !reply {
+				m.Entries = append(m.Entries, Entry{
+					Kind: EntryReply, ID: msg.ID, Interrupted: true,
+					StartedMs: msg.Time.Created, FinishedMs: msg.Time.Completed,
+				})
 			}
 		case "compaction":
 			switch msg.Status {

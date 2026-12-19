@@ -305,6 +305,12 @@ func (a *App) applyServiceEvent(ev server.Event) {
 			usageNotice = a.svcUsageNoticeLocked()
 		}
 	case "session.execution.interrupted":
+		for i := len(target.Entries) - 1; i >= 0; i-- {
+			if e := &target.Entries[i]; e.Kind == EntryReply && e.Streaming {
+				e.Interrupted = true
+				break
+			}
+		}
 		target.FinishStreaming()
 		target.Working = false
 		if !isChild && a.prompting {

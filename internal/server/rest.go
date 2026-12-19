@@ -119,6 +119,23 @@ type MessageSkill struct {
 	Text string `json:"text"`
 }
 
+// MessageError is an assistant message's stored error, v2 shape
+// ({"type":"aborted","message":…}) or v1 shape
+// ({"name":"MessageAbortedError","data":{"message":…}}).
+type MessageError struct {
+	Type    string `json:"type"`
+	Name    string `json:"name"`
+	Message string `json:"message"`
+	Data    struct {
+		Message string `json:"message"`
+	} `json:"data"`
+}
+
+// Aborted reports whether the error is an abort/interruption.
+func (e *MessageError) Aborted() bool {
+	return e != nil && (e.Type == "aborted" || e.Name == "MessageAbortedError")
+}
+
 // Message is one v2 session message (lenient subset).
 type Message struct {
 	ID       string          `json:"id"`
@@ -129,6 +146,7 @@ type Message struct {
 	Cost     float64         `json:"cost"`
 	Tokens   TokenUsage      `json:"tokens"`
 	Finish   string          `json:"finish"`
+	Error    *MessageError   `json:"error"`
 	Status   string          `json:"status"`
 	Reason   string          `json:"reason"`
 	Summary  string          `json:"summary"`

@@ -317,6 +317,10 @@ func entryNode(i int, e Entry, h handlers, cwd string) tern.Element {
 		if e.StartedMs > 0 {
 			props["at"] = e.StartedMs
 		}
+		status := ""
+		if e.Interrupted {
+			status = "Interrupted"
+		}
 		return ui.Message{
 			CommonWithoutActions: ui.CommonWithoutActions{
 				Key:   entryKey("r", e, i),
@@ -327,6 +331,7 @@ func entryNode(i int, e Entry, h handlers, cwd string) tern.Element {
 			Author:  "OpenCode",
 			Actions: []ui.IconAction{{Act: "copy", Icon: "clipboard", Title: "Copy"}},
 			Pending: e.Streaming,
+			Status:  status,
 			Children: ui.Nodes(ui.Md{
 				Common: ui.Common{Key: "body"},
 				Text:   stripBackgroundWait(e.Text, e.Streaming),
