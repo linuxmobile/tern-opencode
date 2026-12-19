@@ -118,7 +118,7 @@ func TestContextSheetHasGraphics(t *testing.T) {
 	}
 }
 
-func TestCtxMapTilesUniformHeight(t *testing.T) {
+func TestCtxMapTilesStretchToTallest(t *testing.T) {
 	app := testApp()
 	col, ok := app.ctxMapLocked(snapshotFromUsage(fakeCtxUsage(), 0)).(ui.Col)
 	if !ok || len(col.Children) != 2 {
@@ -137,8 +137,8 @@ func TestCtxMapTilesUniformHeight(t *testing.T) {
 			t.Fatalf("tile = %T, want card", kid)
 		}
 		raw, _ := json.Marshal(card.Common.Min)
-		if string(raw) != `{"w":"16ch","h":"5lines"}` {
-			t.Fatalf("tile %s min = %s, want w16ch h5lines", card.Common.Key, raw)
+		if string(raw) != `{"w":"16ch"}` {
+			t.Fatalf("tile %s min = %s, want w16ch with no fixed height", card.Common.Key, raw)
 		}
 	}
 }

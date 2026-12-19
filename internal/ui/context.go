@@ -931,7 +931,7 @@ func (a *App) ctxMapLocked(snap *ctxSnap) tern.Element {
 				Key:   "ctx-tile-" + t.id,
 				Grow:  1,
 				Basis: ui.BasisFrac(t.share),
-				Min:   &ui.Bounds{W: ui.Ch(16), H: ui.Lines(5)},
+				Min:   &ui.Bounds{W: ui.Ch(16)},
 				Tone:  tone,
 				Title: fmt.Sprintf("%s · %s (%s)", t.label, ctxFmtTok(t.value), ctxFmtPct(t.share)),
 				OnClick: func(*tern.Action) {

@@ -1728,3 +1728,14 @@ superseded ones get a strike-through note pointing at the replacement.
   (a file bucket) stood taller than its one-line neighbours.
 - **Verified:** unit test (map row wraps with stretch alignment;
   every tile's min bounds are 16ch × 5lines).
+
+## D88. Context tiles take their line's tallest height
+
+- **Decision:** Supersedes D87's fixed minimum. Tiles carry no
+  height bound; the wrapping stretch row sizes each line to its
+  tallest tile (the one whose label wrapped).
+- **Why:** The 5-line minimum left empty space under the value
+  in every one-line tile, in lines whose tallest tile was
+  shorter than the fixed height.
+- **Verified:** unit test (stretch row; tile min bounds are
+  width-only, no fixed height).
