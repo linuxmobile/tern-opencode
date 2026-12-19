@@ -184,6 +184,7 @@ type Model struct {
 	Skills          []skillEntry
 	Shells          map[string]*shellEntry
 	ShellOrder      []string
+	trayDismissed   map[string]bool
 }
 
 // MaxDraftLines caps the composer height.

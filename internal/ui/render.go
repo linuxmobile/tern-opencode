@@ -105,6 +105,7 @@ type handlers struct {
 	queue         []queuedPrompt
 	dequeue       func(ref string)
 	trayOpen      func(ref string)
+	trayDismiss   func(ref string)
 	trayStop      func(ref string)
 	trayOK        bool
 	suggest       func(text string)
@@ -1764,20 +1765,29 @@ func trayNode(cards []trayCard, m *Model, h handlers) tern.Element {
 	children := make([]tern.Element, 0, len(cards))
 	for _, c := range cards {
 		ref := c.Ref
+		item := c.Item
+		if item == "" {
+			item = "agent"
+		}
+		props := map[string]any{
+			"item":   item,
+			"ref":    c.Ref,
+			"status": c.Status,
+			"look":   false,
+		}
+		if c.Count > 0 {
+			props["count"] = c.Count
+		}
 		children = append(children, ui.Col{
 			Common: ui.Common{
-				Key:  "tray-card-" + c.Ref,
-				Role: "omp.tray.card",
-				Props: map[string]any{
-					"item":   "agent",
-					"ref":    c.Ref,
-					"status": c.Status,
-					"look":   false,
-				},
+				Key:   "tray-card-" + c.Ref,
+				Role:  "omp.tray.card",
+				Props: props,
 				OnAction: map[string]func(*tern.Action){
-					"tray.open": func(*tern.Action) { h.trayOpen(ref) },
-					"tray.peek": func(*tern.Action) { h.trayOpen(ref) },
-					"tray.stop": func(*tern.Action) { h.trayStop(ref) },
+					"tray.open":    func(*tern.Action) { h.trayOpen(ref) },
+					"tray.peek":    func(*tern.Action) { h.trayOpen(ref) },
+					"tray.dismiss": func(*tern.Action) { h.trayDismiss(ref) },
+					"tray.stop":    func(*tern.Action) { h.trayStop(ref) },
 				},
 			},
 			Children: ui.Nodes(
@@ -1801,9 +1811,10 @@ func trayNode(cards []trayCard, m *Model, h handlers) tern.Element {
 				"quiet": trayQuiet(cards),
 			},
 			OnAction: map[string]func(*tern.Action){
-				"tray.open": func(ev *tern.Action) { h.trayOpen(scopeValue(ev.Value)) },
-				"tray.peek": func(ev *tern.Action) { h.trayOpen(scopeValue(ev.Value)) },
-				"tray.stop": func(ev *tern.Action) { h.trayStop(scopeValue(ev.Value)) },
+				"tray.open":    func(ev *tern.Action) { h.trayOpen(scopeValue(ev.Value)) },
+				"tray.peek":    func(ev *tern.Action) { h.trayOpen(scopeValue(ev.Value)) },
+				"tray.dismiss": func(ev *tern.Action) { h.trayDismiss(scopeValue(ev.Value)) },
+				"tray.stop":    func(ev *tern.Action) { h.trayStop(scopeValue(ev.Value)) },
 			},
 		},
 		Children: ui.Nodes(children...),

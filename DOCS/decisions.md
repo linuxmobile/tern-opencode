@@ -1696,3 +1696,24 @@ superseded ones get a strike-through note pointing at the replacement.
   it and closes; a scope select only filters); headless Tern — one
   click on a non-selected row logged `select` + `close` and
   dismissed the sheet.
+
+## D86. Finished subagents fold into the tray's done card
+
+- **Decision:** Tray cards are individual only while failed or
+  running. Every finished agent collapses into one
+  `item:"done"` card (ref `done`, `count` = finished total, line =
+  latest finished agent), sent last; quiet still folds the tray
+  to its dots. `tray.dismiss` on the done card clears the
+  finished agents it stands for (per-ref, so a later finish
+  forms a fresh done card); dismissing a failed card removes
+  just that card.
+- **Why:** The tray derived one card per subagent tool in the
+  whole transcript, so a long session accumulated dozens of
+  finished cards and a new subagent hours later re-unfolded the
+  entire history (2 running beside 71 done in the lane). Tern's
+  tray protocol already defines the fold: individual live cards,
+  one done card with a count, quiet dots at rest.
+- **Verified:** unit tests (finished agents fold to one counted
+  done card after failed/running; dismissing `done` clears it
+  and a later finish re-forms it; dismissing a card ref removes
+  only that card).

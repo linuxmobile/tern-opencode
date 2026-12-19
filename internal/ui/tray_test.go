@@ -19,8 +19,8 @@ func TestTrayCards(t *testing.T) {
 	if cards[1].ToolID != "c3" || cards[1].Status != "running" || cards[1].Ref != "c3" {
 		t.Fatalf("second = %+v want running c3", cards[1])
 	}
-	if cards[2].Ref != "ses_kid" || cards[2].Name != "Haiku" || cards[2].Line != "second line" {
-		t.Fatalf("third = %+v", cards[2])
+	if cards[2].Ref != "done" || cards[2].Item != "done" || cards[2].Count != 1 || cards[2].Name != "1 done" || cards[2].Line != "second line" {
+		t.Fatalf("third = %+v want folded done card for the finished agent", cards[2])
 	}
 	if trayQuiet(cards) {
 		t.Fatal("quiet with live cards")
@@ -71,6 +71,44 @@ func TestTrayOpenUnknownRef(t *testing.T) {
 	// No client: stop must be a no-op, not a panic.
 	app.trayStop("ses_kid")
 	app.trayStop("call_x")
+}
+
+func TestTrayFoldsFinishedAndDismisses(t *testing.T) {
+	m := &Model{Entries: []Entry{
+		{Kind: EntryTool, Tool: &Tool{ID: "d1", Name: "task", Status: "completed", ChildID: "ses_1", Intent: "First"}},
+		{Kind: EntryTool, Tool: &Tool{ID: "d2", Name: "task", Status: "completed", ChildID: "ses_2", Intent: "Second"}},
+		{Kind: EntryTool, Tool: &Tool{ID: "r1", Name: "task", Status: "in_progress", ChildID: "ses_3", Intent: "Running"}},
+	}}
+	cards := trayCards(m)
+	if len(cards) != 2 || cards[0].Ref != "ses_3" || cards[0].Status != "running" {
+		t.Fatalf("cards = %+v, want one running card", cards)
+	}
+	if cards[1].Ref != "done" || cards[1].Item != "done" || cards[1].Count != 2 || cards[1].Line != "Second" {
+		t.Fatalf("done card = %+v, want count 2 over latest finished", cards[1])
+	}
+	if trayQuiet(cards) {
+		t.Fatal("not quiet expected with running card")
+	}
+	app := testApp()
+	app.model = *m
+	app.trayDismiss("done")
+	cards = trayCards(&app.model)
+	if len(cards) != 1 || cards[0].Ref != "ses_3" {
+		t.Fatalf("after dismiss done: cards = %+v, want running only", cards)
+	}
+	app.model.Entries = append(app.model.Entries, Entry{Kind: EntryTool, Tool: &Tool{ID: "d3", Name: "task", Status: "completed", ChildID: "ses_4", Intent: "Third"}})
+	cards = trayCards(&app.model)
+	if len(cards) != 2 || cards[1].Ref != "done" || cards[1].Count != 1 || cards[1].Line != "Third" {
+		t.Fatalf("after new finish: cards = %+v, want fresh done card count 1", cards)
+	}
+	app.trayDismiss("ses_4")
+	if cards = trayCards(&app.model); len(cards) != 1 {
+		t.Fatalf("after dismiss done ref target: cards = %+v, want running only", cards)
+	}
+	app.trayDismiss("ses_3")
+	if cards = trayCards(&app.model); len(cards) != 0 {
+		t.Fatalf("after dismiss running ref: cards = %+v, want none", cards)
+	}
 }
 
 func TestTrayDedupesRefs(t *testing.T) {

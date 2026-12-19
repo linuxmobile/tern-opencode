@@ -2,17 +2,23 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 )
+
+// trayDoneRef is the ref of the folded finished-agents card.
+const trayDoneRef = "done"
 
 // trayCard is one dock tray card for a subagent tool.
 type trayCard struct {
 	Ref    string
 	ToolID string
+	Item   string
 	Name   string
 	Status string
 	Line   string
+	Count  int
 }
 
 // trayStatusRank orders tray cards most urgent first.
@@ -29,6 +35,8 @@ func trayStatusRank(status string) int {
 }
 
 // trayCards derives tray cards from subagent tools, urgent first.
+// Finished agents fold into one done card carrying their count;
+// only failed and running agents keep individual cards.
 func trayCards(m *Model) []trayCard {
 	var out []trayCard
 	for _, e := range m.Entries {
@@ -59,7 +67,7 @@ func trayCards(m *Model) []trayCard {
 			line = t.Title
 		}
 		line = truncateRunes(line, 80)
-		out = append(out, trayCard{Ref: ref, ToolID: t.ID, Name: name, Status: status, Line: line})
+		out = append(out, trayCard{Ref: ref, ToolID: t.ID, Item: "agent", Name: name, Status: status, Line: line})
 	}
 	for i := 1; i < len(out); i++ {
 		for j := i; j > 0 && trayStatusRank(out[j].Status) < trayStatusRank(out[j-1].Status); j-- {
@@ -75,7 +83,35 @@ func trayCards(m *Model) []trayCard {
 		seen[c.Ref] = true
 		unique = append(unique, c)
 	}
-	return unique
+	cards := unique[:0]
+	doneCount := 0
+	var lastDone trayCard
+	for _, c := range unique {
+		if m.trayDismissed[c.Ref] {
+			continue
+		}
+		if c.Status == "done" {
+			doneCount++
+			lastDone = c
+			continue
+		}
+		cards = append(cards, c)
+	}
+	if doneCount > 0 {
+		line := lastDone.Line
+		if line == "" {
+			line = lastDone.Name
+		}
+		cards = append(cards, trayCard{
+			Ref:    trayDoneRef,
+			Item:   "done",
+			Name:   fmt.Sprintf("%d done", doneCount),
+			Status: "done",
+			Line:   line,
+			Count:  doneCount,
+		})
+	}
+	return cards
 }
 
 // toolOutputLine returns the last meaningful output line,
@@ -132,6 +168,9 @@ func (a *App) findToolByRef(ref string) *Tool {
 
 // trayOpen drills into the subagent named by a tray card ref.
 func (a *App) trayOpen(ref string) {
+	if ref == trayDoneRef {
+		return
+	}
 	debugf("tray: open %q", ref)
 	a.mu.Lock()
 	tool := a.findToolByRef(ref)
@@ -145,6 +184,40 @@ func (a *App) trayOpen(ref string) {
 		return
 	}
 	a.openChild(id)
+}
+
+// trayDismiss removes a settled card from the tray: the folded
+// done card clears every finished agent it stands for, later
+// finishes form a fresh done card.
+func (a *App) trayDismiss(ref string) {
+	debugf("tray: dismiss %q", ref)
+	a.mu.Lock()
+	if a.model.trayDismissed == nil {
+		a.model.trayDismissed = map[string]bool{}
+	}
+	if ref == trayDoneRef || ref == "" {
+		for _, e := range a.model.Entries {
+			if e.Kind != EntryTool || e.Tool == nil {
+				continue
+			}
+			t := e.Tool
+			if t.ChildID == "" && !isSubagentTool(t) {
+				continue
+			}
+			if t.Status != "completed" || t.ChildRunning {
+				continue
+			}
+			r := t.ChildID
+			if r == "" {
+				r = t.ID
+			}
+			a.model.trayDismissed[r] = true
+		}
+	} else {
+		a.model.trayDismissed[ref] = true
+	}
+	a.mu.Unlock()
+	a.render()
 }
 
 // trayStop cancels the subagent session named by a tray card ref.

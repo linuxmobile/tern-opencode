@@ -339,6 +339,7 @@ func (a *App) renderLoop(ctx context.Context) {
 				queue:         append([]queuedPrompt{}, a.queue...),
 				dequeue:       a.dequeuePrompt,
 				trayOpen:      a.trayOpen,
+				trayDismiss:   a.trayDismiss,
 				trayStop:      a.trayStop,
 				trayOK:        a.sess != nil && a.sess.Caps().HasFeature("tray"),
 				suggest:       a.suggestPrompt,
