@@ -269,8 +269,8 @@ func TestApprovalReplyInvalidatesTranscript(t *testing.T) {
 	}
 	app.resolveApproval("t1", "allow", "")
 	nodes := frozenTranscript(&app.model, handlers{})
-	node, ok := nodes[0].(tern.Node)
-	if !ok || node.Props["approved"] != string(ui.ApprovedOnce) || node.Props["status"] == string(ui.Asking) {
+	node := nodes[0].Node()
+	if node.Props["approved"] != string(ui.ApprovedOnce) || node.Props["status"] == string(ui.Asking) {
 		t.Fatalf("tool node = %+v", nodes[0])
 	}
 }

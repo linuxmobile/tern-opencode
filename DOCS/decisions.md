@@ -1785,6 +1785,8 @@ superseded ones get a strike-through note pointing at the replacement.
   (ready), `tern plugin reload` exit 0, `luau-lsp analyze`
   clean, `go test ./...` and `go vet ./...` pass on the new
   pin.
+  > The `Memo` sentence above is superseded by D92; the rest
+  > stands.
 
 ## D91. Attachment trays wrap instead of overflowing
 
@@ -1803,3 +1805,37 @@ superseded ones get a strike-through note pointing at the replacement.
 - **Verified:** unit tests (staged row wraps with the `sm`
   gap; a three-image prompt renders one wrapping `sm` row of
   tiles ahead of its text).
+
+## D92. Tern 1.0.3–1.0.5 audit: Memo adopted, the rest needs nothing
+
+- **Decision:** The frozen transcript's nodes are now wrapped
+  in the SDK's `tern.Memo` (the Dec 20 pin's reconciler fast
+  path): unchanged subtrees are compiled once and reused,
+  which is the compile cost D38 measured at 165–530 ms on a
+  3100-entry session. Cache invalidation is unchanged — a
+  full `touchEntries` rebuilds fresh memos, a tail-only touch
+  keeps prefix memos whose entry keys (hence node ids) are
+  stable. The remaining 1.0.3–1.0.5 plugin/SDK items need no
+  code here, verified one by one: keypad Enter decodes to
+  `enter` and F13–F20/Alt+Escape arrive as named keys the
+  existing `onKey` consumes (pinned SDK `keys.go`); the
+  1.0.4 sound and Dock badge ride the OSC 7501
+  `working`/`blocked`/`done`/`error` records already
+  reported; the 1.0.5 missed-event fixes are host-side, and
+  this plugin subscribes only to `spawn`/`reopen`/`unload`;
+  `cx.git:review`/`annotate`, block-scoped commands and the
+  strike style are optional APIs with no surface here (`/diff`
+  renders session records in the companion; annotating Tern's
+  Review pane would need the deferred window↔companion
+  bridge).
+- **Why:** Memo is the one release change that maps onto
+  this codebase's known hot path; adopting it under the
+  existing cache invalidation keeps events and ops identical
+  while removing per-render recompilation of the transcript.
+  The rest are host-side fixes the plugin inherits by running
+  on Tern 1.0.5 and the new pin.
+- **Verified:** unit tests (incremental transcript ops equal
+  a full rebuild across streaming chunks, prefix memo
+  identity survives tail appends, approval replies still
+  invalidate the cached tool node); `go test ./...` and
+  `go vet ./...` pass.

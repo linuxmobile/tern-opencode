@@ -752,8 +752,9 @@ func freezeNode(el tern.Element) tern.Element {
 	return n
 }
 
-// frozenTranscript returns the transcript as frozen nodes, rebuilt only
-// when the transcript cache is, and only from the first dirty entry on.
+// frozenTranscript returns the transcript as memoized frozen nodes,
+// rebuilt only when the transcript cache is, and only from the first
+// dirty entry on; unchanged prefixes keep their Memo wrappers.
 func frozenTranscript(m *Model, h handlers) []tern.Element {
 	dirty := m.dirtyFrom
 	nodes := transcript(m, h)
@@ -777,7 +778,7 @@ func frozenTranscript(m *Model, h handlers) []tern.Element {
 	frozen := make([]tern.Element, 0, len(nodes))
 	frozen = append(frozen, m.frozenCache[:from]...)
 	for i := from; i < len(nodes); i++ {
-		frozen = append(frozen, freezeNode(nodes[i]))
+		frozen = append(frozen, tern.Memo(freezeNode(nodes[i])))
 	}
 	m.frozenCache = frozen
 	m.frozenSeq = m.transcriptSeq

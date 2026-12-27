@@ -50,10 +50,14 @@ func TestIncrementalTranscriptMatchesFull(t *testing.T) {
 	if got, want := renderOps(t, m), renderOps(t, freshModel(m)); !reflect.DeepEqual(got, want) {
 		t.Fatal("warm cache diverges from full rebuild")
 	}
+	first := frozenTranscript(m, handlers{})[0]
 	for _, chunk := range []string{"one ", "two ", "```\ncode\n```"} {
 		m.AppendChunk(EntryReply, "stream", chunk)
 		if got, want := renderOps(t, m), renderOps(t, freshModel(m)); !reflect.DeepEqual(got, want) {
 			t.Fatalf("after %q incremental diverges from full rebuild", chunk)
+		}
+		if got := frozenTranscript(m, handlers{})[0]; got != first {
+			t.Fatalf("after %q the prefix memo was rebuilt", chunk)
 		}
 	}
 	m.FinishStreaming()
