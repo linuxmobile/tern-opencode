@@ -1760,3 +1760,28 @@ superseded ones get a strike-through note pointing at the replacement.
   live interrupted event settles the streaming reply as
   interrupted; replay merge enriches the flag; interrupted
   reply renders the status line).
+
+## D90. Tern 1.0.5: notes, SDK pin, regenerated types
+
+- **Decision:** `DOCS/tern-release-notes.md` gains 1.0.5, 1.0.4
+  and 1.0.3 verbatim. The Go SDK pin moves from the Dec 15
+  pseudo-version to Dec 20 (`a8267a4291ec`, the current main
+  tip): a paste-scan fix in `keys.go` (slow pastes finish
+  sooner; cut-off clipboard data no longer blocks input) and a
+  reconciler fast path for unchanged subtrees. The 1.0.5
+  hang-on-input-close fix is Tern-side (`session.go` is
+  unchanged between the pins). `tern.d.luau` is regenerated
+  under Tern 1.0.5 (the 1.0.3 luau-lsp rejection is gone).
+  The new optional plugin APIs (`cx.git:review`/`annotate`,
+  block-scoped commands, the strike style) are not adopted:
+  Review Changes delegates to the built-in command, no command
+  is block-scoped, and nothing here strikes text. The SDK's
+  new `Memo` is likewise not adopted; the frozen-transcript
+  cache (D37) already covers the hot path.
+- **Why:** The plugin must track the host it runs on: a stale
+  SDK pin misses the paste and reconcile fixes, and stale
+  types let Luau drift from the 1.0.5 API unchecked.
+- **Verified:** `tern plugin types .`, `tern plugin list`
+  (ready), `tern plugin reload` exit 0, `luau-lsp analyze`
+  clean, `go test ./...` and `go vet ./...` pass on the new
+  pin.
