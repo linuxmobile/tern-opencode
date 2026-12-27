@@ -1650,6 +1650,13 @@ func (a *App) applyCatalog(cat *catalogData) {
 			a.model.Mode = a.pendingMode
 		}
 	} else {
+		if a.model.Mode == "" {
+			for _, o := range opts {
+				if o.ID == "mode" && o.CurrentValue != "" {
+					a.model.Mode = o.CurrentValue
+				}
+			}
+		}
 		a.effortChoicesFor()
 	}
 	a.refreshContextSizeLocked()

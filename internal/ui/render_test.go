@@ -94,6 +94,18 @@ func TestTranscriptWelcomeIsDirectCard(t *testing.T) {
 	}
 }
 
+func TestModeMenuLabelFallback(t *testing.T) {
+	opts := []configChoice{{Value: "build", Label: "Build"}, {Value: "plan", Label: "Plan"}}
+	menu, ok := modeMenu(&Model{ModeOpts: opts}, handlers{}).(ui.Menu)
+	if !ok || menu.Text != "Build" {
+		t.Fatalf("empty mode menu text = %q, want first option Build", menu.Text)
+	}
+	menu, ok = modeMenu(&Model{Mode: "plan", ModeOpts: opts}, handlers{}).(ui.Menu)
+	if !ok || menu.Text != "Plan" {
+		t.Fatalf("plan mode menu text = %q, want Plan", menu.Text)
+	}
+}
+
 func TestUserAttachmentsWrapInRow(t *testing.T) {
 	e := Entry{Kind: EntryUser, Text: "look", Attachments: []entryAttachment{
 		{Name: "pasted-image-1.png", Mime: "image/png", Blob: "b1"},
@@ -458,7 +470,7 @@ func TestTranscriptCacheInvalidation(t *testing.T) {
 }
 
 func TestSurfaceCSS(t *testing.T) {
-	for _, want := range []string{"topencode.notice", "topencode.child.head", "omp.composer.bar", ".sf-place", ".sf-btn-label", "text-overflow: ellipsis", "topencode.composer.send", "order: 10", ".sf-menu-pop"} {
+	for _, want := range []string{"topencode.notice", "topencode.child.head", "omp.composer.bar", ".sf-place", ".sf-btn-label", "text-overflow: ellipsis", "topencode.composer.send", "order: 10", ".sf-menu-pop", "[data-role='topencode.composer.mode'] .sf-menu-trigger { flex-shrink: 0; }", "[data-role='topencode.composer.model'] .sf-text { min-width: 0; }"} {
 		if !strings.Contains(surfaceCSS, want) {
 			t.Fatalf("surfaceCSS missing %s", want)
 		}

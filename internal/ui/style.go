@@ -16,6 +16,10 @@ var surfaceCSS = `
 .sf-row[data-role='omp.composer.bar'] .sf-menu-anchor { align-self: center !important; }
 .sf-row[data-role='omp.composer.bar'] .sf-menu-caret { position: static; margin: 0; align-self: center; }
 .sf-row[data-role='omp.composer.bar'] .sf-btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-row[data-role='omp.composer.bar'] .sf-menu[data-role='topencode.composer.mode'] { flex-shrink: 0; }
+.sf-row[data-role='omp.composer.bar'] .sf-menu[data-role='topencode.composer.mode'] .sf-menu-trigger { flex-shrink: 0; }
+.sf-row[data-role='omp.composer.bar'] [data-role='topencode.composer.model'] { flex-shrink: 1; min-width: 0; }
+.sf-row[data-role='omp.composer.bar'] [data-role='topencode.composer.model'] .sf-text { min-width: 0; }
 .sf-place { display: none !important; }
 .sf-caption { display: none !important; }
 .sf-row[data-role='omp.composer.bar'] [data-role='omp.composer.working'] { order: 9; }

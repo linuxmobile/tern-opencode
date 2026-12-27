@@ -255,6 +255,28 @@ func TestSetConfigArgQueuesWithoutSession(t *testing.T) {
 	}
 }
 
+func TestApplyCatalogDefaultsModeWithSessionConfig(t *testing.T) {
+	app := testApp()
+	app.sessionConfig = true
+	cat := &catalogData{
+		Models:  []catalogModel{{ProviderID: "p", ID: "def", Name: "Def", Enabled: true}},
+		Default: &catalogModel{ProviderID: "p", ID: "def"},
+		Modes: []catalogAgent{
+			{ID: "build", Name: "Build", Mode: "primary"},
+			{ID: "plan", Name: "Plan", Mode: "primary"},
+		},
+	}
+	app.applyCatalog(cat)
+	if app.model.Mode != "build" {
+		t.Fatalf("mode = %q, want catalog default build", app.model.Mode)
+	}
+	app.model.Mode = "plan"
+	app.applyCatalog(cat)
+	if app.model.Mode != "plan" {
+		t.Fatalf("mode = %q, want session mode plan kept", app.model.Mode)
+	}
+}
+
 func TestCycleModeWithoutSession(t *testing.T) {
 	app := testApp()
 	app.model.Mode = "plan"

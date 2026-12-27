@@ -1050,6 +1050,12 @@ func modeMenu(m *Model, h handlers) tern.Element {
 			break
 		}
 	}
+	if label == "" && len(m.ModeOpts) > 0 {
+		label = m.ModeOpts[0].Label
+		if label == "" {
+			label = m.ModeOpts[0].Value
+		}
+	}
 	items := make([]ui.MenuEntry, 0, len(m.ModeOpts))
 	for _, o := range m.ModeOpts {
 		items = append(items, ui.MenuItem{ID: o.Value, Label: o.Label, Radio: "mode", Checked: boolPtr(o.Value == m.Mode)})

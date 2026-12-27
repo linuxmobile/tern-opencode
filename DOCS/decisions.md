@@ -1839,3 +1839,25 @@ superseded ones get a strike-through note pointing at the replacement.
   identity survives tail appends, approval replies still
   invalidate the cached tool node); `go test ./...` and
   `go vet ./...` pass.
+
+## D93. The mode label never renders empty or squeezed
+
+- **Decision:** `applyCatalog` defaults `Mode` from the
+  catalog's mode option whenever it is empty, including when
+  session config already landed (a service session record
+  may carry no agent, and the catalog can arrive after the
+  attach). `modeMenu` additionally falls back to the first
+  option's label, so its trigger text is never empty while
+  modes are known. The bar stylesheet keeps the mode menu
+  and its trigger unshrunk (`flex-shrink: 0`) and lets the
+  model button and its label truncate instead
+  (`min-width: 0`).
+- **Why:** A menu trigger with no text and no icon draws as
+  a square `…` button (elements docs), which is what a pane
+  showed instead of Build/Plan; at narrow widths the
+  shrinkable mode trigger also ellipsized before the long
+  model label gave up any room.
+- **Verified:** unit tests (catalog defaults the mode with
+  session config landed and keeps a session mode; menu
+  label falls back to the first option; surface CSS carries
+  the mode/model shrink rules).
