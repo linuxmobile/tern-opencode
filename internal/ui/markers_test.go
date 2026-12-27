@@ -308,6 +308,9 @@ func TestComposerPartMarkers(t *testing.T) {
 	if row.Props["composerPart"] != "attachments" {
 		t.Fatalf("staged props = %v", row.Props)
 	}
+	if !row.Wrap || row.Gap != ui.GapSM {
+		t.Fatalf("staged row wrap = %v gap = %q, want wrapping with sm gap", row.Wrap, row.Gap)
+	}
 	asking := composerNode(m, true, nil, h, true, false).(ui.Col)
 	if asking.Props["composerPart"] != "composer" || asking.Props["ask"] != true {
 		t.Fatalf("ask composer props = %v", asking.Props)

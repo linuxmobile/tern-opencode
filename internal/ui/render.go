@@ -276,8 +276,17 @@ func entryNode(i int, e Entry, h handlers, cwd string) tern.Element {
 	switch e.Kind {
 	case EntryUser:
 		children := []tern.Element{}
-		for j, att := range e.Attachments {
-			children = append(children, attachmentNode(fmt.Sprintf("u%d-a%d", i, j), att))
+		if len(e.Attachments) > 0 {
+			tiles := make([]tern.Element, 0, len(e.Attachments))
+			for j, att := range e.Attachments {
+				tiles = append(tiles, attachmentNode(fmt.Sprintf("u%d-a%d", i, j), att))
+			}
+			children = append(children, ui.Row{
+				Common:   ui.Common{Key: entryKey("u", e, i) + "-atts"},
+				Gap:      ui.GapSM,
+				Wrap:     true,
+				Children: ui.Nodes(tiles...),
+			})
 		}
 		if e.Text != "" {
 			children = append(children, ui.Text{Text: e.Text})
@@ -847,6 +856,8 @@ func composerNode(m *Model, sendable bool, pending []stagedAttachment, h handler
 		}
 		children = append(children, ui.Row{
 			Common:   ui.Common{Key: "staged", Props: map[string]any{"composerPart": "attachments"}},
+			Gap:      ui.GapSM,
+			Wrap:     true,
 			Children: ui.Nodes(chips...),
 		})
 	}

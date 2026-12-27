@@ -1785,3 +1785,21 @@ superseded ones get a strike-through note pointing at the replacement.
   (ready), `tern plugin reload` exit 0, `luau-lsp analyze`
   clean, `go test ./...` and `go vet ./...` pass on the new
   pin.
+
+## D91. Attachment trays wrap instead of overflowing
+
+- **Decision:** Both attachment containers are wrapping rows
+  with the `sm` gap: the composer's staged-paste tray
+  (`composerPart="attachments"`) and the sent user bubble's
+  tiles, which move out of the message's direct children into
+  one wrapping row ahead of the prompt text. Tern's data
+  kinds page documents exactly this shape for a composer tray
+  (`{gap: "sm", wrap: true}`), and the queue pills (D45)
+  already wrap the same way.
+- **Why:** The staged row had neither `wrap` nor a gap, so a
+  handful of pasted images ran past the composer card's edge
+  and overlapped it; sent tiles stacked as direct message
+  children, one full-width slot each.
+- **Verified:** unit tests (staged row wraps with the `sm`
+  gap; a three-image prompt renders one wrapping `sm` row of
+  tiles ahead of its text).

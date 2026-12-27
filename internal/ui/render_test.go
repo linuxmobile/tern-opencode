@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -90,6 +91,34 @@ func TestTranscriptWelcomeIsDirectCard(t *testing.T) {
 	}
 	if !sawSuggestions {
 		t.Fatal("welcome card missing suggestions")
+	}
+}
+
+func TestUserAttachmentsWrapInRow(t *testing.T) {
+	e := Entry{Kind: EntryUser, Text: "look", Attachments: []entryAttachment{
+		{Name: "pasted-image-1.png", Mime: "image/png", Blob: "b1"},
+		{Name: "pasted-image-2.png", Mime: "image/png", Blob: "b2"},
+		{Name: "pasted-image-3.png", Mime: "image/png", Blob: "b3"},
+	}}
+	msg, ok := entryNode(0, e, handlers{}, "/tmp/ws").(ui.Message)
+	if !ok {
+		t.Fatal("user entry is not a message")
+	}
+	row, ok := msg.Children[0].(ui.Row)
+	if !ok {
+		t.Fatalf("first child = %T, want wrapping row", msg.Children[0])
+	}
+	if !row.Wrap || row.Gap != ui.GapSM || len(row.Children) != 3 {
+		t.Fatalf("row wrap = %v gap = %q children = %d, want wrapping sm row of 3", row.Wrap, row.Gap, len(row.Children))
+	}
+	for j, child := range row.Children {
+		att, ok := child.(ui.Attachment)
+		if !ok || att.Key != fmt.Sprintf("u0-a%d", j) || att.Variant != ui.AttachmentTile {
+			t.Fatalf("tile %d = %+v", j, child)
+		}
+	}
+	if _, ok := msg.Children[1].(ui.Text); !ok {
+		t.Fatalf("second child = %T, want the prompt text", msg.Children[1])
 	}
 }
 
